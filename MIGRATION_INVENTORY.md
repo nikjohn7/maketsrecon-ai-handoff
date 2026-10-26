@@ -1,6 +1,7 @@
 # Migration inventory - POC to product
 
-Status: M0 inventory, prepared 2026-10-26. Nothing has been copied yet.
+Status: approved 2026-10-26; working document for task 01. Once the seed
+lands, `SEED_PROVENANCE.md` supersedes this file and it moves to `docs/`.
 Source tree: `/Users/nikhil/Documents/nik-coding/marketsRecon/poc/` (read-only).
 Baseline: POC commit `5eb569955efe7890b2b42d47b932c4f2bee6e76f` (merge of PR #7,
 2026-10-25). POC `HEAD` is `b419404`, one docs-only commit later; `git diff
@@ -161,16 +162,11 @@ No POC test calls a model CLI or the network; all model calls use injected fake 
 
 ## 7. Data, runs and client material (all REMAIN)
 
-| Path | Why it stays |
-| --- | --- |
-| `client-inputs/` (git-ignored) | Original client documents. See `FIXTURE_INVENTORY.md` for the private-fixture decision. |
-| `client-runs/runs-23102026-16rows/` | The qv3 regression reference and its comparison runs. Referenced by hash, never copied into the source tree. |
-| `client-runs/master-combined-15072026/` | Frozen July master; not the product baseline. |
-| `client-runs/runs-07072026-37rows/`, `runs-07072026-98rows/`, `runs-13072026-145rows/`, `checker-context/`, `model-revamp/` | History and comparison runs. |
-| `runs/` (pilot and test2 runs) | Pilot history; `tests/test_eval.py` depends on `runs/pilot-05`. |
-| `ground-truth/` | Pilot/test2 ground truth plus two PDFs; not yet approved as product ground truth (plan section 10). |
-| `prev-excel/` | Pilot PDFs and `pilot.csv`. |
-| `tmp/rerun-quality-prompts/` | Handoff notes from the October revision. |
+`client-inputs/`, every `client-runs/` batch (including the qv3 reference and
+the frozen July master), `runs/`, `ground-truth/`, `prev-excel/` and
+`tmp/rerun-quality-prompts/` stay in the POC. The qv3 reference is read in
+place by the regression suite (`FIXTURE_INVENTORY.md` section 5); nothing is
+copied.
 
 ## 8. Dependency notes that shape the seed order
 

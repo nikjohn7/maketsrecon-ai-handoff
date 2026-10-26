@@ -1,6 +1,6 @@
 # Task 01 - Seed the engine package from the verified POC baseline
 
-Status: NOT STARTED. Ready once the user approves `MIGRATION_INVENTORY.md`.
+Status: READY. Inventory approved 2026-10-26.
 Milestone: M1 (seed). Lead: one agent; at most one worker for test porting.
 
 ## Objective
@@ -13,17 +13,17 @@ regression boundary.
 
 ## Dependencies
 
-- User approval of `MIGRATION_INVENTORY.md` (decision 1 in `STATE.md`).
-- Decision on the three client-derived test fixtures (decision 2). Until
-  decided, exclude them: skip `JanusHendersonQuoteGateFixtureTest` and the two
-  word-box tests with a visible skip reason, and do not copy the JSON files.
+- `MIGRATION_INVENTORY.md` approved (done 2026-10-26).
+- Fixture decision (done): do not copy the two word-box JSON files or the
+  Janus Henderson excerpt. Rewrite those tests with synthetic data where
+  practical; otherwise skip them with a visible reason naming the excluded
+  fixture.
 - Python 3.11 available for the product venv (POC uses 3.11.15; system
   `python3` is 3.9 and is not acceptable).
 
 ## Scope
 
-1. Repository layout: `src/marketsrecon/` package (or keep `src/` flat if the
-   user prefers; record the choice), `prompts/`, `taxonomy/`, `tests/`,
+1. Repository layout: `src/marketsrecon/` package, `prompts/`, `taxonomy/`, `tests/`,
    `requirements.txt` pinned from `requirements.remote-lock.txt`, optional
    extras for playwright, URL ingestion and python-docx, `README.md` with
    setup and test commands.
@@ -76,6 +76,7 @@ regression boundary.
 - Any model call, control run or fixture retrieval.
 - Behavior changes, prompt edits, threshold or model changes.
 - The API adapter, job state, usage capture (tasks 03 and M3).
+- Packaging, Dockerfile, dashboard (later milestones).
 - Porting `scout`, `datefill`, `crosscheck` report, `eval` CLI.
 - Remote repository creation, pushing, CI configuration.
 

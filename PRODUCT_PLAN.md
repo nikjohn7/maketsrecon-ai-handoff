@@ -1,6 +1,6 @@
 # Markets Recon - Product Master Plan
 
-Status: amended planning baseline, before code migration.
+Status: amended planning baseline, M0 decisions recorded, before code migration.
 Updated: 2026-10-26 (Australia/Melbourne).
 Product directory: `/Users/nikhil/Documents/nik-coding/marketsRecon/product`.
 Intended repository name: `maketsrecon-ai-handoff`.
@@ -59,7 +59,13 @@ Copy the agreed modules, prompts, taxonomy and matching tests, with fresh produc
 
 The working module scope includes Markdown/PDF ingestion, PDF inventory, a reduced runner, assembly, page checks, confidence, commentary, taxonomy, schemas, reconciliation, shared-evidence checks, export, summaries, model execution, provenance, CSV handling and relevant preflight checks. Evaluation functionality is retained where useful; normalization and row-loading helpers currently shared through evaluation/crosscheck modules should move into appropriate common modules. This is provisional scope, not the approved file list.
 
-### Fixture access is an M0 gate
+### Fixture access is an M0 gate (decided 2026-10-26)
+
+Decision: no POC run artifact or client document is copied into this
+repository or elsewhere. The qv3 reference stays in `../poc/` and the
+regression suite reads it in place through an environment variable, after a
+hash check; absent artifacts make those checks error visibly. Client-derived
+POC test fixtures are not copied. Details in `FIXTURE_INVENTORY.md` section 5.
 
 Meaningful regression fixtures may contain client-derived content. Decide their storage and access before seeding a package that depends on them. Private external storage is acceptable; fixtures need not be committed to Git. The plan must specify retrieval, integrity checks and the command that runs the regression suite. A missing private fixture must not silently turn a required regression check into a passing check.
 
@@ -77,6 +83,20 @@ Persistent storage holds job state, results and analyst decisions. File storage 
 The backend and CLI invoke the same engine functions. Business decisions do not live in frontend code. Job state, checkpointing and usage records sit above the provider adapter so they can support either CLI or API execution.
 
 Choose frameworks, database and hosting during the implementation planning that follows the client environment discussion. Avoid multiple services unless a specific requirement justifies them.
+
+### Delivery packaging (decided 2026-10-26)
+
+The client receives one packaged application, not a repository to replicate.
+Target: a single container image holding the backend, the background worker
+and the built dashboard, with an embedded database (SQLite unless a
+requirement forces otherwise), file storage on a mounted volume, Python and
+the PDF tools baked in, and API keys supplied through one `.env` file. Setup
+is Docker plus a handful of documented commands. Whether that image runs on
+the client's machine or on hosting operated for them is decided with the
+client (section 14). The CLI is a development and automation tool and is not
+the client interface. The client release depends on the M3 API adapter: the
+POC's `claude`/`codex` CLI execution on the developer's subscription never
+ships to the client.
 
 M2 and M3 must deliver a usable batch pipeline through the CLI. Dashboard delivery must not gate engine hardening.
 
@@ -254,7 +274,7 @@ Use reviewable commits and record checks and material limitations. Keep structur
 
 ## 14. Client decisions and dependencies
 
-- Standalone dashboard or integration into an existing application?
+- Standalone dashboard or integration into an existing application? Packaged image runs on their machine or hosted for them?
 - Repository and application ownership and hosting?
 - Number of analysts and required access controls?
 - Review primarily by firm, document or call?
@@ -262,7 +282,7 @@ Use reviewable commits and record checks and material limitations. Keep structur
 - URLs or PDF-only documents required at launch?
 - Acceptable providers, credentials and execution methods? Needed for M3 API completion.
 - Expected volumes and turnaround times?
-- Document retention and client-derived fixture access? Fixture arrangement is an M0 gate.
+- Document retention? (Fixture access was decided on 2026-10-26: POC artifacts read in place, nothing copied.)
 - Analyst decision actions and summary outputs required at launch?
 
 Record answers in the plan and affected task briefs. Do not let unresolved client choices silently become implementation assumptions.

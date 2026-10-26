@@ -37,22 +37,34 @@ _Last updated: 2026-10-26_
 - Three POC test fixtures look client-derived (two word-box JSON files and a
   Janus Henderson excerpt in `test_confidence.py`).
 
-## Decisions needed from the user (blocking)
+## Decisions recorded 2026-10-26
 
-1. Approve `MIGRATION_INVENTORY.md` dispositions (or amend).
-2. Private fixture storage and access arrangement (`FIXTURE_INVENTORY.md`
-   section 5), including the treatment of the three POC test fixtures.
-3. Confirm the critical acceptance cases proposed in `FIXTURE_INVENTORY.md`
-   section 4 before any control run is authorized.
-4. Client questions in `PRODUCT_PLAN.md` section 14 remain open; none has
-   been assumed.
+1. `MIGRATION_INVENTORY.md` dispositions approved.
+2. Fixtures: no POC artifact or client document is copied anywhere. The
+   regression suite reads the qv3 reference in place under the POC root via
+   an environment variable, after a hash check; absent means error, not pass.
+   The three client-derived POC test fixtures are not copied.
+3. Delivery: one packaged container image (backend, worker, dashboard,
+   embedded database, `.env` for API keys); run location decided with the
+   client. CLI is development-only. Client release depends on the M3 API
+   adapter. See `PRODUCT_PLAN.md` section 5.
+4. Git identity for this repo: Nikhil John <nikhiljohn.ai@gmail.com>. No AI
+   attribution in commit messages.
+
+## Still open
+
+- Critical acceptance cases for the first control run (proposals in
+  `FIXTURE_INVENTORY.md` section 4) await confirmation before any run is
+  authorized.
+- Client questions in `PRODUCT_PLAN.md` section 14, including whether the
+  packaged image runs on their machine or hosted for them.
 
 ## Next work
 
 | Task | Status | Blocked on |
 | --- | --- | --- |
-| `tasks/01-seed-engine-package.md` | ready once inventory is approved | decision 1; decision 2 only for the three fixtures (seed excludes them until decided) |
-| `tasks/02-deterministic-regression-checks.md` | BLOCKED | decision 2, task 01 |
+| `tasks/01-seed-engine-package.md` | READY | nothing |
+| `tasks/02-deterministic-regression-checks.md` | not started | task 01 |
 | `tasks/03-model-artifact-recording.md` | ready after task 01 | task 01; the control run itself is excluded and needs separate authorization |
 
 ## Limitations
