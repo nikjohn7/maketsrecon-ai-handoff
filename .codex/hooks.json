@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|shell|exec_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/.venv/bin/python\" \"$(git rev-parse --show-toplevel)/scripts/agent_policy.py\"",
+            "statusMessage": "Checking project Python and commit rules"
+          }
+        ]
+      }
+    ]
+  }
+}

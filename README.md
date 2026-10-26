@@ -1,0 +1,90 @@
+# Markets Recon
+
+Python 3.11 engine package seeded from the verified qv3 baseline. The client
+application, batch recovery and API adapter are later milestones. See
+`PRODUCT_PLAN.md`, `STATE.md` and the active brief under `tasks/` before work.
+
+## Development setup
+
+Use an installed Python 3.11 interpreter, not macOS's system Python 3.9:
+
+```sh
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev]'
+git config core.hooksPath .githooks
+.venv/bin/python -m pytest
+```
+
+On this machine the Python 3.11 interpreter is
+`/Users/nikhil/.local/share/uv/python/cpython-3.11-macos-aarch64-none/bin/python3.11`.
+The product owns its venv. `requirements.txt` pins runtime dependencies from
+`requirements.remote-lock.txt`; the dev extra adds the pinned test and
+Playwright packages. URL-ingestion dependencies remain installed because the
+seed imports them eagerly. Playwright browser downloads are unnecessary for
+unit tests.
+
+The unit suite uses synthetic inputs and fake model runners. It needs no POC,
+network, model CLI, browser, OCR or PDF rendering binaries. Agent hook settings
+require venv Python commands; the local Git `commit-msg` hook checks message
+content, including messages supplied with `--file`, for model identifiers and
+AI self-attribution. Hook setup requires the venv first. Codex may require trust
+review before enabling repository hooks; see the
+[official hook documentation](https://learn.chatgpt.com/docs/hooks).
+
+## Package and resources
+
+The installable package is `src/marketsrecon/`. Prompts and the locked taxonomy
+ship as package data; `resources.py` supplies their paths without depending on
+a checkout. Relative source-file paths and fallback work paths resolve from
+the invocation directory; use absolute paths when invoking elsewhere.
+`SEED_PROVENANCE.md` lists source hashes and deliberate exclusions. Product
+implementation hashes cover the new package paths and file set, so they are
+not comparable to the POC implementation hash.
+
+Read-only CLI discovery, without invoking a model:
+
+```sh
+.venv/bin/python -m marketsrecon.run --help
+.venv/bin/python -m marketsrecon.reconcile --help
+.venv/bin/python -m marketsrecon.export --help
+.venv/bin/python -m marketsrecon.pagecheck --help
+.venv/bin/python -m marketsrecon.pdfinventory --help
+.venv/bin/python -m marketsrecon.preflight --help
+.venv/bin/python -m marketsrecon.summarize --help
+.venv/bin/python scripts/check_seed_assets.py
+```
+
+`run` requires an explicit `--sources` CSV. Built-in source-list aliases were
+removed. Extraction settings and safeguards retain qv3 behavior. Real model
+execution requires explicit authorization in a task brief. The development
+adapter uses the external model CLIs; OCR uses `tesseract` and `pdftoppm`, and
+HTML printing uses a Playwright browser. Install those tools only when their
+features are needed and authorized.
+
+## Explicit regression suite
+
+Default pytest discovery runs `tests/unit` only. Task 02 will implement the
+qv3 regression checks. The current regression directory contains only a guard;
+with the variable unset, this command must fail with `qv3 reference unavailable`:
+
+```sh
+env -u MR_POC_ROOT .venv/bin/python -m pytest tests/regression
+```
+
+The task 02 command is:
+
+```sh
+MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -m pytest tests/regression
+```
+
+The private reference stays in the POC and must pass its recorded hashes before
+regression checks read it. Missing references error visibly. Do not copy client
+inputs, POC run artifacts or private fixtures into this repository.
+
+## Installed-package acceptance
+
+Build a wheel and install it in a fresh venv outside the checkout; invoke
+`scripts/check_installed_package.py` from outside the checkout using that
+venv's Python. It checks all seven help entry points, packaged assets, 396
+leaves, provenance hashes and absence of deferred modules. Task 01 records the
+exact verified commands and output in its completion evidence.
