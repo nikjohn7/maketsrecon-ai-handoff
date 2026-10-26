@@ -1,81 +1,33 @@
 # Markets Recon product - State
 
-_Last updated: 2026-10-26_
+_Last updated: 2026-10-27_
 
-## What exists
+## Current State
 
-- Planning only. No engine code has been migrated; no model has been run; no
-  remote repository, hosting or deployment exists.
-- `PRODUCT_PLAN.md` is the approved planning baseline (M0 through M6).
-- `MIGRATION_INVENTORY.md`: one disposition per POC file (22 modules, 17
-  prompt files, taxonomy, 24 test files, 3 fixtures, scripts, docs, data).
-  Core engine modules are COPY or COPY-REDUCE; `eval`/`crosscheck` helpers
-  are EXTRACT into common `normalize`, `rows` and `engine_settings` modules;
-  `scout`, `datefill`, the crosscheck report and the evaluation CLI are DEFER;
-  run history, client material and launcher scripts REMAIN in the POC.
-- `FIXTURE_INVENTORY.md`: the qv3 baseline is verified at POC commit
-  `5eb5699`, clean tree, implementation hash `43120761b0b1...` (recomputed
-  from the current POC tree, exact match with all three split manifests).
-  Reference files are listed with SHA-256. Eleven deterministic checks
-  (D1 to D11) are identified; extraction, checker, arbiter, gate and summary
-  model stages have no replayable record in qv3.
-- `AGENTS.md` and `CLAUDE.md`: shared development rules.
-- `tasks/01` to `tasks/03`: the next implementation chunks, amended after an
-  independent review on 2026-10-26.
-- `reference/qv3_reference.json`: complete hash gate for the qv3 reference
-  (199 files plus 32 intake documents), read in place under the POC root.
-- Local Git repository with the planning files committed on `main`.
+The product has an installable Python 3.11 engine under `src/marketsrecon`,
+seeded from the verified POC commit recorded in `SEED_PROVENANCE.md`.
+The 13 runtime prompts and locked 396-leaf taxonomy are unchanged; shared
+normalization, row loading and engine-setting helpers no longer require the
+deferred evaluation and crosscheck modules. Relative operational paths use
+the invocation directory, while assets and provenance hashes use the installed
+package. The unit suite passes 478 tests and 460 subtests with no skips, and
+a wheel installed in a fresh external venv passes all seven CLI help and
+resource checks. Default pytest discovery is unit-only; explicit regression
+collection errors when `MR_POC_ROOT` is unavailable, and task 02 still needs
+to implement the deterministic checks. The qv3 private reference remains in
+place in the unchanged POC; no client document, private fixture or run artifact
+was copied. No model run, remote repository, deployment or client application
+has been created.
 
-## Verified facts worth remembering
+## Recent Changes
 
-- POC `HEAD` `b419404` differs from `5eb5699` only in docs; seeding from
-  either gives identical code, prompts and taxonomy.
-- The qv3 run outputs, work dirs, digests and client package are not in POC
-  git. They live only under `../poc/client-runs/runs-23102026-16rows/` on this
-  machine.
-- The POC persists no raw model requests, responses, candidate JSON or
-  checker verdicts. `memory.md` ledgers, output/failure CSVs and reconcile
-  audit CSVs are the only traces.
-- The POC CLI adapter captures no token usage and reads no env vars.
-- Three POC test fixtures look client-derived (two word-box JSON files and a
-  Janus Henderson excerpt in `test_confidence.py`).
+- 2026-10-27: Seeded and independently reviewed the engine package, synthetic unit fixtures, package resources and local development hooks; recorded acceptance evidence in task 01.
+- 2026-10-26: Approved migration and fixture boundaries, pinned the qv3 reference hashes, and recorded packaged-application delivery decisions.
 
-## Decisions recorded 2026-10-26
+## Next / Open
 
-1. `MIGRATION_INVENTORY.md` dispositions approved.
-2. Fixtures: no POC artifact or client document is copied anywhere. The
-   regression suite reads the qv3 reference in place under the POC root via
-   an environment variable, after a hash check; absent means error, not pass.
-   The three client-derived POC test fixtures are not copied.
-3. Delivery: one packaged container image (backend, worker, dashboard,
-   embedded database, `.env` for API keys); run location decided with the
-   client. CLI is development-only. Client release depends on the M3 API
-   adapter. See `PRODUCT_PLAN.md` section 5.
-4. Content boundary: tests derived from documents or run outputs
-   (including `Pilot05RescoreTest`) are synthesized or skipped; `brain.md`
-   is an approved engine asset copied hash-identical.
-5. Git identity for this repo: Nikhil John <nikhiljohn.ai@gmail.com>. No AI
-   attribution in commit messages.
-
-## Still open
-
-- Critical acceptance cases for the first control run (proposals in
-  `FIXTURE_INVENTORY.md` section 4) await confirmation before any run is
-  authorized.
-- Client questions in `PRODUCT_PLAN.md` section 14, including whether the
-  packaged image runs on their machine or hosted for them.
-
-## Next work
-
-| Task | Status | Blocked on |
-| --- | --- | --- |
-| `tasks/01-seed-engine-package.md` | READY | nothing |
-| `tasks/02-deterministic-regression-checks.md` | not started | task 01 |
-| `tasks/03-model-artifact-recording.md` | ready after task 01 | task 01; the control run itself is excluded and needs separate authorization |
-
-## Limitations
-
-- Counts and hashes in the inventories were computed on 2026-10-26 from the
-  local POC tree; re-verify (D1) before copying anything.
-- No POC test suite was run during M0 (POC `STATE.md` reports 565 tests,
-  1 skip, at `5eb5699`).
+- Recommended next: `tasks/02-deterministic-regression-checks.md` (READY). Implement the mandatory deterministic checks and explicit replay coverage inventory against the in-place qv3 reference.
+- `tasks/03-model-artifact-recording.md` is also READY after task 01; it authorizes fake-runner recording work only, with any real control run requiring separate authorization.
+- Full extraction/checker/reconciliation/summary replay remains unavailable from qv3 because the original model requests and verdicts were not recorded.
+- Proposed critical cases for a future control run await confirmation in `FIXTURE_INVENTORY.md` section 4.
+- Client questions in `PRODUCT_PLAN.md` section 14 remain open, including providers, application run location, access and retention. The private fixture access decision is settled in `FIXTURE_INVENTORY.md` section 5.

@@ -1,6 +1,6 @@
 # Task 03 - Persist model-call artifacts for future replay
 
-Status: NOT STARTED. Depends on task 01. Amended 2026-10-26 after independent
+Status: READY. Task 01 completed 2026-10-27. Amended 2026-10-26 after independent
 review (recording context, stage coverage, test scope, record destination).
 Milestone: M1 (recording verified). The control run that uses this recording
 is a separate, explicitly authorized task and is excluded here.
