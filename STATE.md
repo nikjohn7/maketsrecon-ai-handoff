@@ -20,7 +20,10 @@ _Last updated: 2026-10-26_
   (D1 to D11) are identified; extraction, checker, arbiter, gate and summary
   model stages have no replayable record in qv3.
 - `AGENTS.md` and `CLAUDE.md`: shared development rules.
-- `tasks/01` to `tasks/03`: the next implementation chunks (see below).
+- `tasks/01` to `tasks/03`: the next implementation chunks, amended after an
+  independent review on 2026-10-26.
+- `reference/qv3_reference.json`: complete hash gate for the qv3 reference
+  (199 files plus 32 intake documents), read in place under the POC root.
 - Local Git repository with the planning files committed on `main`.
 
 ## Verified facts worth remembering
@@ -48,7 +51,10 @@ _Last updated: 2026-10-26_
    embedded database, `.env` for API keys); run location decided with the
    client. CLI is development-only. Client release depends on the M3 API
    adapter. See `PRODUCT_PLAN.md` section 5.
-4. Git identity for this repo: Nikhil John <nikhiljohn.ai@gmail.com>. No AI
+4. Content boundary: tests derived from documents or run outputs
+   (including `Pilot05RescoreTest`) are synthesized or skipped; `brain.md`
+   is an approved engine asset copied hash-identical.
+5. Git identity for this repo: Nikhil John <nikhiljohn.ai@gmail.com>. No AI
    attribution in commit messages.
 
 ## Still open

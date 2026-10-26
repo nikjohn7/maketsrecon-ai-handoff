@@ -86,7 +86,7 @@ Each prompt's 12-hex SHA-256 prefix is recorded in the qv3 split manifests, so e
 | `prompts/crosscheck_conflicts.md` | v1.1 | crosscheck | DEFER with crosscheck | `27b61313673a` |
 | `prompts/REGISTRY.md` | catalog | nobody (hand-written changelog) | COPY | not hashed |
 
-`brain.md` holds few-shot examples; confirm at seed that none quote client documents beyond what the POC already committed publicly. Prompts carry no version field; versions exist only in `REGISTRY.md`, so the registry must travel with them and gain a product section.
+`brain.md` holds few-shot examples distilled from analyst-reviewed sources. It is an approved engine asset under plan section 4 and is copied hash-identical; changing its examples is a prompt-policy change for a separate task. Prompts carry no version field; versions exist only in `REGISTRY.md`, so the registry must travel with them and gain a product section.
 
 ## 3. Taxonomy and workbook (`excel-file/`)
 
@@ -107,7 +107,7 @@ Each prompt's 12-hex SHA-256 prefix is recorded in the qv3 split manifests, so e
 | `tests/test_taxonomy.py` | taxonomy | COPY | Needs the product taxonomy path. |
 | `tests/test_csvio.py` | csvio | COPY | openpyxl. |
 | `tests/test_commentary.py` | commentary | COPY | |
-| `tests/test_confidence.py` | confidence | COPY with modification | `JanusHendersonQuoteGateFixtureTest` (around line 216) embeds real snapshot text from `client-runs/runs-07072026-98rows/work/98b-split1/janus-henderson-.../snapshot.txt`. That class must move to the private fixture set or be rewritten with synthetic text before seeding. `Pilot05RescoreTest` uses inline values only. |
+| `tests/test_confidence.py` | confidence | COPY with modification | `JanusHendersonQuoteGateFixtureTest` (around line 216) embeds real snapshot text from `client-runs/runs-07072026-98rows/work/98b-split1/janus-henderson-.../snapshot.txt`. That class must move to the private fixture set or be rewritten with synthetic text before seeding. `Pilot05RescoreTest` reconstructs values from the frozen `runs/pilot-05/output.csv` and is treated the same way (synthesize or skip). |
 | `tests/test_provenance.py` | provenance | COPY | Runs real `git` in a temp dir; fine. |
 | `tests/test_ingest.py` | ingest | COPY with modification | Uses `tests/fixtures/*` (see below), `prev-excel/pilot.csv` and `prev-excel/PIMCO.pdf` through `load_pilot_sources()`; those references go with the dropped `pilot` alias. pdftoppm/tesseract are mocked. |
 | `tests/test_pdfinventory.py` | pdfinventory | COPY | pdfplumber patched. |
@@ -131,8 +131,8 @@ Fixtures:
 | File | Bytes | Used by | Disposition | Notes |
 | --- | ---: | --- | --- | --- |
 | `tests/fixtures/printed_page.pdf` | 23,609 | test_ingest, test_run | COPY | Synthetic ("Fixture outlook page", Chromium-generated). |
-| `tests/fixtures/ab_clean_p7_words.json` | 87,073 | test_ingest | DECISION NEEDED | Comment says "Real word boxes from AB pilot-04 p.7": word boxes from a pilot publication. Treat as client-derived until the fixture policy says otherwise; candidate for the private fixture set. |
-| `tests/fixtures/jpm_scrambled_p2_words.json` | 108,233 | test_ingest | DECISION NEEDED | "Real word boxes extracted from JPM pilot-04 p.2". Same treatment. The scrambled-layer detection test depends on it. |
+| `tests/fixtures/ab_clean_p7_words.json` | 87,073 | test_ingest | EXCLUDE (decided 2026-10-26) | Comment says "Real word boxes from AB pilot-04 p.7": word boxes from a pilot publication. Not copied; the test is rewritten with synthetic word boxes or skipped visibly. |
+| `tests/fixtures/jpm_scrambled_p2_words.json` | 108,233 | test_ingest | EXCLUDE (decided 2026-10-26) | "Real word boxes extracted from JPM pilot-04 p.2". Not copied; same treatment. The scrambled-layer detection test depends on it. |
 
 No POC test calls a model CLI or the network; all model calls use injected fake runners. The suite is 565 tests, 1 skip, per POC `STATE.md` (not re-run here).
 
@@ -168,7 +168,16 @@ the frozen July master), `runs/`, `ground-truth/`, `prev-excel/` and
 place by the regression suite (`FIXTURE_INVENTORY.md` section 5); nothing is
 copied.
 
-## 8. Dependency notes that shape the seed order
+## 8. Resource roots
+
+Twelve modules define `PROJECT_ROOT = Path(__file__).resolve().parents[1]`
+or a prompt path from it (`run`, `summarize`, `reconcile`, `preflight`,
+`sharedevidence`, `taxonomy`, `ingest`, `provenance`, `eval`, `scout`,
+`crosscheck`, `datefill`). Moving into `src/marketsrecon/` breaks every one
+of them; task 01 re-points them through a single resources helper. This is
+the one permitted change beyond import paths.
+
+## 9. Dependency notes that shape the seed order
 
 1. Leaf modules first: `schemas`, `taxonomy`, `csvio`, `commentary`, `provenance`, then the new `normalize`, `rows`, `engine_settings` modules.
 2. Then `confidence`, `ingest`, `pdfinventory`, `pagecheck`, `llm`, `sharedevidence`, `assemble`, `export`, `run`, `reconcile`, `summarize`, `preflight`.

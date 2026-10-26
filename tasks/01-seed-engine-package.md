@@ -1,6 +1,8 @@
 # Task 01 - Seed the engine package from the verified POC baseline
 
-Status: READY. Inventory approved 2026-10-26.
+Status: READY. Inventory approved 2026-10-26; brief amended 2026-10-26 after
+independent review (resource roots, dependencies, content boundary, test
+discovery).
 Milestone: M1 (seed). Lead: one agent; at most one worker for test porting.
 
 ## Objective
@@ -23,20 +25,35 @@ regression boundary.
 
 ## Scope
 
-1. Repository layout: `src/marketsrecon/` package, `prompts/`, `taxonomy/`, `tests/`,
-   `requirements.txt` pinned from `requirements.remote-lock.txt`, optional
-   extras for playwright, URL ingestion and python-docx, `README.md` with
-   setup and test commands.
+1. Repository layout: `src/marketsrecon/` package with `prompts/` and
+   `taxonomy/` as package data, `tests/unit/`, `tests/regression/` (empty
+   until task 02), a `pyproject.toml` that installs the package in editable
+   mode (`pip install -e .[dev]`), `requirements.txt` pinned from
+   `requirements.remote-lock.txt`, `README.md` with setup and test commands.
+   Dependencies: keep every POC runtime dependency required at seed
+   (pdfplumber, requests, trafilatura, htmldate, python-docx, openpyxl);
+   `ingest.py` imports the URL stack at module load, so optional extras and
+   lazy imports are deferred to the ingest reduction task. Playwright is a
+   dev extra only. The test install is the full set.
 2. Copy the COPY and COPY-REDUCE modules listed in `MIGRATION_INVENTORY.md`
    section 1 (`schemas`, `taxonomy`, `csvio`, `commentary`, `confidence`,
    `provenance`, `ingest`, `pdfinventory`, `pagecheck`, `llm`,
    `sharedevidence`, `assemble`, `run`, `reconcile`, `export`, `summarize`,
-   `preflight`), fixing import paths only.
+   `preflight`). Permitted changes: import paths; the twelve
+   `PROJECT_ROOT = Path(__file__).resolve().parents[1]` resource roots and
+   the prompt/taxonomy path constants (run, summarize, reconcile, preflight,
+   sharedevidence, taxonomy, ingest, provenance and the extracted modules)
+   must be re-pointed through one `resources` helper that resolves the
+   package's `prompts/` and `taxonomy/` directories; `provenance.TRACKED_GLOBS`
+   and its taxonomy path follow the new layout. No other logic changes.
 3. Extract the shared helpers into new common modules: `normalize`
    (`normalize_firm`, `leaf_key`, `leaf_tokens`, `token_overlap`), `rows`
-   (`Row`, `load_rows`), `engine_settings` (`resolve_engine_settings`, one
-   `resolve_model`, public `extract_json`). Update every consumer. Do not
-   copy `eval.py`, `crosscheck.py`, `scout.py` or `datefill.py`.
+   (`Row`, `load_rows`), `engine_settings` (`resolve_engine_settings`,
+   `resolve_model`, public `extract_json`). Update every consumer. The
+   private `_resolve_model` copies differ in signature and defaults per
+   stage: preserve each stage's default behavior (covered by
+   `test_model_matrix.py`), do not unify defaults. Do not copy `eval.py`,
+   `crosscheck.py`, `scout.py` or `datefill.py`.
 4. Reduce `run.py` and `preflight.py` only as far as removing references to
    POC-only files (`prev-excel/pilot.csv`, `Target Ingestion List.csv`,
    `pilot`/`target` aliases). Keep every default model, threshold and prompt.
@@ -46,10 +63,22 @@ regression boundary.
 6. Copy the COPY tests and the modified tests listed in section 4, plus
    `printed_page.pdf`. Replace the POC-file-dependent inputs in
    `test_preflight.py` and `test_ingest.py` with synthetic CSVs.
-7. Add `SEED_PROVENANCE.md`: POC commit, implementation hash, per-file POC
+   Content boundary (decided 2026-10-26): tests built from documents or run
+   outputs are not copied as they stand. That covers
+   `JanusHendersonQuoteGateFixtureTest`, `Pilot05RescoreTest` (values
+   reconstructed from `runs/pilot-05/output.csv`) and the two word-box JSON
+   fixtures. Rewrite each with synthetic text that exercises the same code
+   path, or skip with a reason naming the excluded source. `prompts/brain.md`
+   is an approved engine asset under plan section 4 ("copy the agreed
+   modules, prompts, taxonomy") and is copied hash-identical; any future
+   change to its examples is a prompt-policy change handled in its own task.
+7. Pytest configuration: `pytest` with no arguments collects `tests/unit`
+   only. `tests/regression` runs only when named explicitly and errors (never
+   skips) when `MR_POC_ROOT` is unset.
+8. Add `SEED_PROVENANCE.md`: POC commit, implementation hash, per-file POC
    hashes of everything copied, the date, and the list of files deliberately
    not copied with their dispositions.
-8. Re-create the two POC hooks as product settings: block AI self-attribution
+9. Re-create the two POC hooks as product settings: block AI self-attribution
    in commit messages; require the venv for Python commands.
 
 ## Acceptance checks
@@ -63,11 +92,18 @@ regression boundary.
   preflight claude/claude-sonnet-5-5/low, digest and firm pages pinned sonnet).
 - A hash script shows every copied prompt and the taxonomy match the POC
   prefixes; `SEED_PROVENANCE.md` contains the full hashes.
-- `python -m <package>.run --help`, `.reconcile --help`, `.export --help`,
-  `.pagecheck --help`, `.pdfinventory --help`, `.summarize --help` run without
-  importing deferred modules.
-- `git grep -n "client-runs\|prev-excel\|runs/pilot"` returns nothing in
-  the source tree.
+- `python -m marketsrecon.run --help` and the reconcile, export, pagecheck,
+  pdfinventory, preflight and summarize entry points run from an installed
+  package in a fresh venv outside the repo directory, without importing
+  deferred modules.
+- Resource loading test: from that installed package, `Taxonomy` loads 396
+  leaves, every prompt path constant resolves to an existing file, and
+  `provenance.collect()` hashes the package's prompts and taxonomy.
+- `git grep -n "client-runs\|prev-excel\|runs/pilot" -- src tests` returns
+  nothing.
+- `pytest` (unit only) passes; `pytest tests/regression` with `MR_POC_ROOT`
+  unset exits non-zero with the unavailable message (empty suite at this
+  point, so the guard is a conftest check).
 - Independent review by the other tool of the extraction diff (pure move,
   no logic change).
 

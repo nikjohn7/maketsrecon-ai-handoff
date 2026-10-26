@@ -1,6 +1,8 @@
 # Task 02 - Deterministic qv3 regression checks and replay coverage inventory
 
-Status: NOT STARTED. Depends on task 01 only; the fixture decision is made.
+Status: NOT STARTED. Depends on task 01 only. Amended 2026-10-26 after
+independent review (scratch policy, complete D1 scope, narrowed D6/D9/D10,
+mandatory versus conditional checks).
 Milestone: M1 (bounded deterministic regression checks).
 
 ## Objective
@@ -19,23 +21,39 @@ the plan requires for M1.
 
 ## Scope
 
-1. `tests/regression/qv3_reference.json`: the section 2 file list with
-   bytes and sha256, committed (hashes only, no content).
+1. `reference/qv3_reference.json` (already generated in M0: 199 files,
+   73.7 MB, every file under the three qv3 split dirs, their logs and exit
+   files, the three qv3 work dirs, combined, digests, firm pages, pdf
+   inventory, splits, intake manifest, source list and taxonomy, plus the 32
+   intake documents via the intake manifest's own hashes). D1 verifies all
+   of it. Regenerate only if the user approves a change to the reference.
 2. `MR_POC_ROOT` environment variable (final name recorded in `README.md`)
    pointing at the POC checkout, with the exact command that runs the suite.
-   Nothing is copied out of the POC.
+   Nothing is copied out of the POC into any durable location.
+   Scratch policy: checks that must write (ingest copies the Markdown and PDF
+   into its work directory; export and bind write files) use pytest's
+   `tmp_path` or the session scratch directory, never a path under this
+   repository or under `../poc/`, and the temporary files are removed at test
+   end. Comparisons that can run in memory do so.
 3. Regression tests under `tests/regression/`:
    - D1 integrity gate runs first; if the variable is unset, a file is
      missing or a hash differs, every regression test errors with "qv3
      reference unavailable". Never skip silently, never pass.
-   - D2 combine, D3 failure folding, D4 export replay, D8 structure audit
-     (port of the POC `audit.py` checks), D11 binder text compare.
-   - D5 pdf-inventory replay and D6 ingest replay against the work dirs.
-   - D7 page-check replay on post-check rows and audit before-locators.
-   - D9 confidence rescoring where rubric inputs are recoverable; report the
-     rows that are not.
-   - D10 reconcile merge replay with stubbed verdicts from the audit CSVs,
-     only if the audit covers every judged key; otherwise document why not.
+   Mandatory (must pass; no waiver): D1, D2 combine, D3 failure folding,
+   D4 export replay, D5 pdf-inventory replay, D6 ingest replay (with the
+   generated PDF path and work-dir paths in `ingest_meta.json` and
+   `chunks.json` normalized before comparison), D7 page-check replay on
+   post-check rows and audit before-locators, D8 structure audit (port of the
+   POC `audit.py`), D11 binder text compare.
+   Conditional (implement if the stated precondition holds, otherwise record
+   the boundary as unavailable with evidence): D9 confidence rescoring only
+   for rows whose full rubric inputs are recoverable from columns and
+   `ingest_meta.json`; saved confidence or commentary never substitute for
+   a missing input. D10 reconcile merge replay only if the near-leaf audit
+   allows unambiguous reconstruction of cluster membership
+   (`member_row_ids`) and `primary_row_id` for every judged group in this
+   dataset; the audit columns do not record those ids, so the default
+   expectation is "unavailable" unless demonstrated.
 4. Normalized comparison helper (BOM, newlines, whitespace, dict rows,
    order-insensitive, cell-by-cell XLSX). No byte comparison of XLSX or DOCX.
 5. `REPLAY_COVERAGE.md`: for each pipeline stage, inputs available, exercised
@@ -43,9 +61,12 @@ the plan requires for M1.
 
 ## Acceptance checks
 
-- With the POC present: all D-checks pass or are individually documented
-  as not replayable with the reason; D4 reproduces 225 client rows, 45 review
-  rows and 88 failure rows.
+- With the POC present: every mandatory check passes; each conditional
+  check either passes or has a written unavailability statement with the
+  evidence; D4 reproduces 225 client rows, 45 review rows and 88 failure
+  rows.
+- No file is created under this repository or `../poc/` by the suite
+  (checked by comparing directory listings before and after).
 - With the variable unset or a tampered file: the suite errors and prints the
   unavailable message; exit status non-zero.
 - Unit tests still pass without the POC.

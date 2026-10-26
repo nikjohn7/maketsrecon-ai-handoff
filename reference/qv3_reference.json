@@ -1,0 +1,933 @@
+{
+ "description": "qv3 regression reference: every file the deterministic checks read, hashed in place under the POC root. Generated 2026-10-26 read-only. Paths are relative to the POC root (MR_POC_ROOT).",
+ "poc_commit": "5eb569955efe7890b2b42d47b932c4f2bee6e76f",
+ "implementation_hash": "43120761b0b181ad94dcf2e0fde239ff0de554975dbd814252b5b9a42104a1f2",
+ "files": {
+  "client-runs/runs-23102026-16rows/digests-qv3/allianz-house-view-q4-2026-renewed-momentum.json": {
+   "bytes": 7699,
+   "sha256": "29cfd9bfac293175df38b1409003d37297c38041d207863dca2286296ef2fc45"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/amova-global-investment-strategy-committee-outlook-q4-2026.json": {
+   "bytes": 17561,
+   "sha256": "e17f0aee85044fd610f80e365745071a2851aa133e85492aa74e739c5fdd20fd"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/blackrock-equity-market-outlook-q4-2026.json": {
+   "bytes": 10730,
+   "sha256": "a9873a76fc8e0c5313e4164c39b289bb9bda1f3feada908e2b9fe291c18126b7"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind.json": {
+   "bytes": 12120,
+   "sha256": "f78531de571f8ddde062c6ea7241d27db10f3a8f1900b6d6250a61f00eff89c4"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/digest.log": {
+   "bytes": 237,
+   "sha256": "cf2d55c4ce6dddbd0ce8e9e434f7a608d8fa1ed0b6cbd4f6eefbc56e172afc9c"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/franklin-templeton-hedge-fund-strategy-outlook-q4-2026.json": {
+   "bytes": 12081,
+   "sha256": "18ad837a3160280ead04c68011bc32606121167e4d7fee6e0cb86a0cb17bf36d"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/l-g-q4-2026-etf-outlook-getting-more-from-core.json": {
+   "bytes": 5538,
+   "sha256": "f5af459b44f9e6da987ded13f87714bd3069336be8819ef7b39fbc228c49373a"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion.json": {
+   "bytes": 7886,
+   "sha256": "468932d7c32a09d53ab3588decc61e1e136870a14668dfb593312df787be6aba"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/metlife-im-relative-value-tactical-asset-allocation-q4-2026.json": {
+   "bytes": 15019,
+   "sha256": "53ff1594685a08f9076f2e33f8a4e37af69334bfe592d58ce0703c3349009023"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure.json": {
+   "bytes": 17104,
+   "sha256": "97f5938130cd773f90401e0bcb59ee239a9df3ce5c6afab9be3ef3288d59b7b9"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks.json": {
+   "bytes": 17383,
+   "sha256": "240b4db87220831074c7c4f9a06f3d1846f506c063f6f11a759189dbbbdd2ecb"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape.json": {
+   "bytes": 11348,
+   "sha256": "76930c2df43f3c9fafb7354a907748ffee65d5f4ae4b18961e04ecbe841c211b"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds.json": {
+   "bytes": 11546,
+   "sha256": "7ff3d8d850f4749e6709d489e74d5a357c84e08a27af63ebe8a824ae4f4d8d25"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook.json": {
+   "bytes": 7875,
+   "sha256": "5a16de4e288a319c784b375e7001945dd7282d5af1905310fe3e4d6cc34e627a"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/state-street-investment-management-sector-market-perspectives-q4-2026.json": {
+   "bytes": 11902,
+   "sha256": "fbd8d9b6011d5fa80d2451db72844bcb0cddff2bb3f794f350eac3fec4bffc74"
+  },
+  "client-runs/runs-23102026-16rows/digests-qv3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle.json": {
+   "bytes": 15458,
+   "sha256": "bc020173275d9a9b835e7f3b4020b663a4e6c6370231c8696902356413fd7f23"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/allianz.md": {
+   "bytes": 4523,
+   "sha256": "78376793d1840a4bad629fbf37c9c80a670cfe33a6755410e704160fc4b3a3a2"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/amova.md": {
+   "bytes": 5721,
+   "sha256": "5b217757d5220a19c871bab9683b4f945e8b66ce6315ba60752d0d7c0422fe52"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/blackrock.md": {
+   "bytes": 5247,
+   "sha256": "3663ddd3439d5306bd2922c76b76b53c20c9378d62d3aa282934cfa6cca64755"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/columbia-threadneedle-investments.md": {
+   "bytes": 5089,
+   "sha256": "95fc9a5a30588c1c3e0d19bfaf601c5251d4621021a3c0925127b9fb0e1f3ed4"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/franklin-templeton.md": {
+   "bytes": 6020,
+   "sha256": "83993752e08e07364d5add3c02028bc1f51675db2dbb04e0b7e8006f6c389d93"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/l-g.md": {
+   "bytes": 4030,
+   "sha256": "84dde823e05e83193900bbd884b33f5874eb6130e8613272aa95064c684e332c"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/lombard-odier.md": {
+   "bytes": 4981,
+   "sha256": "0f9a90eb1fbaec4795caab09ea79915a0ca91aac90f38ce4dbb40e520c90782d"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/metlife-im.md": {
+   "bytes": 6258,
+   "sha256": "06df175fdc25127ca255f5ac217ef5c4d551c673d34fb36885557bb05e9248b5"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/neuberger-berman.md": {
+   "bytes": 5509,
+   "sha256": "414d28bd0f13c1c68e530ea69ff7289b40631e952e697067fa96f633af726fae"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/nyl-investment-management.md": {
+   "bytes": 5447,
+   "sha256": "9c72ce67fec416dc60c61e6013dc592616067e72e523f312889d926178de7c36"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/robeco.md": {
+   "bytes": 4932,
+   "sha256": "a7ff6a92a729ef9fb76029295cc05248c26ad2bc408b1d837ecd12b34a183ab4"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/state-street-investment-management.md": {
+   "bytes": 5844,
+   "sha256": "d571be20ffbf97696ac4f6a9b16c6238744887a6b7157eae97e0823045a2967c"
+  },
+  "client-runs/runs-23102026-16rows/firmpages-qv3/tikehau-capital.md": {
+   "bytes": 5821,
+   "sha256": "43b4ea1aec7ce2e1557ae59a2f37861b4a2fdda7f6065087826a76e67c681247"
+  },
+  "client-runs/runs-23102026-16rows/intake-manifest.json": {
+   "bytes": 13480,
+   "sha256": "cae0fd7793b9e74a37de2bd5b72e0bd61d42e49da7135eeea3f264cdc9b0052f"
+  },
+  "client-runs/runs-23102026-16rows/md-sources-15.csv": {
+   "bytes": 3870,
+   "sha256": "dc83851fec96d5845e29ea061d76551d6eed2c4fb7fb2a26c95c5371e86de2c6"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/client-package/failures-client.csv": {
+   "bytes": 45359,
+   "sha256": "17ef276d1e95d765a8d2605d544a79f9026d7e5828a9b1d8dabfd0385a412fff"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/client-package/failures-client.xlsx": {
+   "bytes": 13496,
+   "sha256": "87d1c5b2f18490ff20f2798d422eadd86b73d23e0ed491fe8d2eb7b2af0721aa"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/client-package/firm-summaries.docx": {
+   "bytes": 63308,
+   "sha256": "3851f68833de1cbbdfcd77c1991df661fb59bd924da8876eba8a34209503f601"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/client-package/output-client.csv": {
+   "bytes": 270543,
+   "sha256": "7bd40b90bfb70330396c59baa172fcf320a4aa63ea5d9094f69f0d12d6504c69"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/client-package/output-client.xlsx": {
+   "bytes": 69149,
+   "sha256": "eb15978588ecd14417353de0ad4427890512365ccdbc98e8c0e1477b41dcb76b"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/client-package/output-guide.pdf": {
+   "bytes": 132281,
+   "sha256": "773e393c3525110ce33b15acf2682e4608eca07046fe03c9688fe2945346e9ad"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/export-report.md": {
+   "bytes": 601,
+   "sha256": "cf0cb520517d6e72cb6e2e617d91b915fd26a6febbf4b689bfdc98e8bde25696"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/failures-client.csv": {
+   "bytes": 45359,
+   "sha256": "17ef276d1e95d765a8d2605d544a79f9026d7e5828a9b1d8dabfd0385a412fff"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/failures-client.splits.csv": {
+   "bytes": 38437,
+   "sha256": "ac83bf36ec4b99c969895af4c98728e3d5d6bd636eb1ea6bfd63d3567b4cadd4"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/failures-client.xlsx": {
+   "bytes": 13496,
+   "sha256": "87d1c5b2f18490ff20f2798d422eadd86b73d23e0ed491fe8d2eb7b2af0721aa"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/failures.csv": {
+   "bytes": 189116,
+   "sha256": "89ea44b10d8f42e8ae3cd1aaa907cc5561ce6857d8be06ad46617d87252c48e3"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/firm-summaries.docx": {
+   "bytes": 63308,
+   "sha256": "3851f68833de1cbbdfcd77c1991df661fb59bd924da8876eba8a34209503f601"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/firmpages-crosscheck-empty.csv": {
+   "bytes": 59,
+   "sha256": "22a6543c600e2b3e01bc14251be6d83c46e8a643317464712a43dce49454a035"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/firmpages.log": {
+   "bytes": 81,
+   "sha256": "efc975fa0dbe2ce92dfb0f77e576291da95710d55fa8ac0f2ba53315146853de"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/output-client.csv": {
+   "bytes": 270543,
+   "sha256": "7bd40b90bfb70330396c59baa172fcf320a4aa63ea5d9094f69f0d12d6504c69"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/output-client.xlsx": {
+   "bytes": 69149,
+   "sha256": "eb15978588ecd14417353de0ad4427890512365ccdbc98e8c0e1477b41dcb76b"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/output.csv": {
+   "bytes": 486264,
+   "sha256": "5a9bd742de911474cce5490e7785288ac4ad303c5932480d0370f7eb63059a07"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/output.pre-reconcile.csv": {
+   "bytes": 484705,
+   "sha256": "f1ae5fc5ca9e30dbf939226e1268dfd0bf86276e2e3d6aa842f61c3d2e9097a2"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/reconcile-audit.csv": {
+   "bytes": 12787,
+   "sha256": "0001f157cb48a646353825cd1c3ac4668f0692f57910bc06e27983043adde2e8"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/reconcile-failures-client.csv": {
+   "bytes": 7013,
+   "sha256": "2e160877594fd7ea40d3afc191ca3888f66884da5cacfb4b2467460064d4cdcf"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/reconcile-nearleaf-audit.csv": {
+   "bytes": 10765,
+   "sha256": "b4fdc68f470111ca8856477c37aa43cbfe0610127866fe2df9781fc55bbd570a"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/reconcile-summary.md": {
+   "bytes": 2252,
+   "sha256": "60eca80954d891238529cc2b9ded939d75602a75c90854040a99312c8905be27"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/reconcile.log": {
+   "bytes": 776,
+   "sha256": "3063115a77db8e20a71a7f52819fb6d93ee85ee0e9526544c9ef292bcf5fe6f1"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-combined/taxonomy-coverage-review.csv": {
+   "bytes": 3377,
+   "sha256": "72f8ebe7e3e58245a9c7a561ca3d31566c235f622b1d50f408ce809803bfcd47"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1.exit": {
+   "bytes": 2,
+   "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1.log": {
+   "bytes": 333,
+   "sha256": "6cc2ab7385da9ef9e6cd32e57dee93f2933c8c0095275701e69ea69107877b3d"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/failures-client.csv": {
+   "bytes": 33264,
+   "sha256": "68dd3be8e110f26de41a31f0d659c44330221da74e98c730923ddc66c970c690"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/failures-client.xlsx": {
+   "bytes": 11437,
+   "sha256": "b60c1cdf043362c1c46e75d519e843507df5bd4de8f1eecd259af7eced594322"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/failures.csv": {
+   "bytes": 143653,
+   "sha256": "0b6348ed37db19fb086ae33ef8384d8487747edc4363a797fef2d105fcf3f862"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/manifest.md": {
+   "bytes": 3316,
+   "sha256": "e58d4441d8da62ec54daf30826aa402331b43a454fb8377d148419b618b38bb2"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/output-client.csv": {
+   "bytes": 150620,
+   "sha256": "7a6347be2618251f8f87b336275a710033821c0b74b36479035a5e59d966b6f8"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/output-client.xlsx": {
+   "bytes": 37007,
+   "sha256": "95d5b13e57693bcaf4e5454a9d3ff0e98bca52a0c3db479eb824c9e6403433f6"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/output.csv": {
+   "bytes": 261927,
+   "sha256": "ab31bb8933e7dba98aa10718b0e03dc292defa35142a5d27826c8b1779ec90c9"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/pagecheck-audit.csv": {
+   "bytes": 79342,
+   "sha256": "552ca2e4687d35e41c3946a5acc37ae5d5bb5bdf66c8874bd88398fc9ef51647"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split1/quality-audit.json": {
+   "bytes": 1813,
+   "sha256": "6e8781b402132f0e34b5cafa81b1d8842c785a96d2a0a51bf2a543f093fd528c"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2.exit": {
+   "bytes": 2,
+   "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2.log": {
+   "bytes": 331,
+   "sha256": "5f366c61f5dc539cc7c0fd7bf8e917c0749ce57a06c8d83a15f11db140ba47d7"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/failures-client.csv": {
+   "bytes": 1367,
+   "sha256": "8da158b7a76f45cadb6bb5d1418e9c22177c227ac158074461b02443975d643e"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/failures-client.xlsx": {
+   "bytes": 5578,
+   "sha256": "7a9afc73dddd08b565dd2121f70c7cdfae03e6b98d8f072dc98793ce1b547251"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/failures.csv": {
+   "bytes": 18596,
+   "sha256": "13d27f2aa60a3f2c4856074b1ab259af369b819faeb8e3a7d62f5cab23de7612"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/manifest.md": {
+   "bytes": 3093,
+   "sha256": "0167e40e3e576aa7b96db90bd91022fc2a52a8c18487b5a065524f4d14542b0f"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/output-client.csv": {
+   "bytes": 53557,
+   "sha256": "e8bf8e29b07af3557a20a74039f49ced966f605f9032b09097b81184e7fcb780"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/output-client.xlsx": {
+   "bytes": 19356,
+   "sha256": "af961c695dd7479ce8876786f548d3700b5037d059469c904bd4ae25cf1a6481"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/output.csv": {
+   "bytes": 98058,
+   "sha256": "0de4d986fcc8b0080b349e84c6936325b2e8203460f9e34f34438e335e1a08ee"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/pagecheck-audit.csv": {
+   "bytes": 25372,
+   "sha256": "57b64361d294c5f73ee4bb1ebc4c5865dc7891d3f1d532a25b092af8033a2037"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split2/quality-audit.json": {
+   "bytes": 1502,
+   "sha256": "fc4c04cf419c6435fc2f501556a079d2a72508397d0395c26cecfccee1e4a11d"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3.exit": {
+   "bytes": 2,
+   "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3.log": {
+   "bytes": 331,
+   "sha256": "935e196c019f263212e1f68755238f808c1bc2081adb4a824c5e965ccc5f8d32"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/failures-client.csv": {
+   "bytes": 3988,
+   "sha256": "9722d1fd43ef045c97cf71c9aa5a055b4a651075d6e0608073fbda49dcdaa34a"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/failures-client.xlsx": {
+   "bytes": 6697,
+   "sha256": "351112e584e51f0c0003c83165751339158370755e724039127d744d379b1d94"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/failures.csv": {
+   "bytes": 27221,
+   "sha256": "338dca58d3e8e9b91b6b56cacdf1779f213ccacbf7ee9ce7b6e0ea4ec4de06bd"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/manifest.md": {
+   "bytes": 3170,
+   "sha256": "832da68edc9f69b3d08a0c49d6be000404db9cba27e6e4e5947e96eda08e89a4"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/output-client.csv": {
+   "bytes": 67904,
+   "sha256": "b133479dcde6af7a92aed468fd9fa7c2b64e9365fe0eaaad0e304798d0353a2d"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/output-client.xlsx": {
+   "bytes": 24712,
+   "sha256": "452acc8e40f5f99bf732d5972fb301930517d20dbf3d654b3563cecbb6b5b2d7"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/output.csv": {
+   "bytes": 125230,
+   "sha256": "c0f3f5911223cc24c82a6dc1340009723afac3878c9b70967204b545bcf4ca94"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/pagecheck-audit.csv": {
+   "bytes": 35016,
+   "sha256": "f328b48599c533a3784543f28c0216810aba07c9685a29366c9aa40c2c921ddc"
+  },
+  "client-runs/runs-23102026-16rows/oct26md-qv3-split3/quality-audit.json": {
+   "bytes": 1657,
+   "sha256": "e86baa4e1f03059be19f3fef9a9365dbcd372453886bf4018a27de90fbe4f57d"
+  },
+  "client-runs/runs-23102026-16rows/pdf-inventory/pdf-inventory-summary.md": {
+   "bytes": 2797,
+   "sha256": "b07ba75d601a3e352bf21c8da271b6ddfc57ab4e8204bc7deb4c149ce0d79c61"
+  },
+  "client-runs/runs-23102026-16rows/pdf-inventory/pdf-inventory.csv": {
+   "bytes": 109927,
+   "sha256": "b4e108462b6f2d251c315c6ca44861601bd43863ac74cc2facea735ede35adc7"
+  },
+  "client-runs/runs-23102026-16rows/splits/split-1.csv": {
+   "bytes": 1308,
+   "sha256": "5e238aa9495b7d00e71dd6e7d87c2a4905763abc56986a98cfb177c665961562"
+  },
+  "client-runs/runs-23102026-16rows/splits/split-2.csv": {
+   "bytes": 1314,
+   "sha256": "40fd7720eb72c783e1489fe9f30f9f464d5443a1939f9e0d1bf8cf0a5cbbcd46"
+  },
+  "client-runs/runs-23102026-16rows/splits/split-3.csv": {
+   "bytes": 1336,
+   "sha256": "e0af4b7b60c40d9105b76dc32694d99093c3ad1e239167e6ae12487c299016e3"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/House View Q4 2026 _ Allianz Global Investors.md": {
+   "bytes": 7053,
+   "sha256": "550e071f2606a46bc28f8564111d78ccf9cd5cf97dfce07e1402e3ce0737e6cb"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/House View Q4 2026 _ Allianz Global Investors.pdf": {
+   "bytes": 35172689,
+   "sha256": "e31e38eef4056967cc782d2912593582dd25dc0b9258e6f1dec06f0cbca211d8"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/chunks.json": {
+   "bytes": 440,
+   "sha256": "25e6b79661c6f7ccdbba3e2cf7af433003c6a4432ac608d97a919b51503de5b1"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/ingest_meta.json": {
+   "bytes": 653,
+   "sha256": "8d597cf96bf3ad41604da8542369d75caa9a495a7759385d6c1a268e9093479f"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/memory.md": {
+   "bytes": 2013,
+   "sha256": "8957bd5d53ed618ebac01a5ba88217c04362b506bdc9021067648517e3c9df91"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/pdf_snapshot.txt": {
+   "bytes": 6128,
+   "sha256": "95a3af84bdd1fe6b8b82bcca43845a5f1302c5fa1bc9cf2905760ac1ae14079c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/allianz-house-view-q4-2026-renewed-momentum/snapshot.txt": {
+   "bytes": 6644,
+   "sha256": "4724c8f3e37e3dc2c64b32b95b767fc751e6c8bac1730d042ae2b708f886a837"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/chunks.json": {
+   "bytes": 1886,
+   "sha256": "20fd0fe22ef061b1d075f883477d0274265bcb878e726850418dd1ff6499e169"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/hedge-fund-strategy-outlook-fourth-quarter-2026 - Franklin Templeton.md": {
+   "bytes": 45100,
+   "sha256": "394858096921847a1d92e2df5ad4c22551721edbb39f83fa3a7adf74a5ddca56"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/hedge-fund-strategy-outlook-fourth-quarter-2026 - Franklin Templeton.pdf": {
+   "bytes": 3001499,
+   "sha256": "563f2a9774dde044e8ce578dc4b87f2195d7dc5209ca668c85309eea1c42bd29"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/ingest_meta.json": {
+   "bytes": 781,
+   "sha256": "a0076359999071a38a7f94abfe2c835884f0f4f2b10757b39cf7940841d78f24"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/memory.md": {
+   "bytes": 18620,
+   "sha256": "a47d9b67e688dcc676b1cd7aef57d6658b4661da247aea312d8e8804e78054ac"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/pdf_snapshot.txt": {
+   "bytes": 42789,
+   "sha256": "914559c6de0f2d08a97402db73dfc84b8b10d0d20b8b7fb2c716746d99b51b3a"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/franklin-templeton-hedge-fund-strategy-outlook-q4-2026/snapshot.txt": {
+   "bytes": 43883,
+   "sha256": "aa8ac00205d7824428bab16568d04f6e8d0c2bd8f1cedf3284fc536f11d9b00c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/chunks.json": {
+   "bytes": 2930,
+   "sha256": "a8a33db1ab0da9bb3bfafaef59790515389902596cade772e5757f03506ecd54"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/ingest_meta.json": {
+   "bytes": 697,
+   "sha256": "fd3c53d5ef9957368bd5a16fbf8d87372a72b68f0fcad9cf3b8f90a2af11fbd2"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/memory.md": {
+   "bytes": 12663,
+   "sha256": "2997f4849f6d460825f075c55a663ebbda7ca20e34e0eecabf58010ac515c7c5"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/mim-relative-value-tactical-allocation_4Q-2026 - MetLife IM.md": {
+   "bytes": 52915,
+   "sha256": "86821f40c8bebaf2ce6dd065a256ce330cc52d2c0ac6338be32f8cf251d3e371"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/mim-relative-value-tactical-allocation_4Q-2026 - MetLife IM.pdf": {
+   "bytes": 2364891,
+   "sha256": "47933ca0019af2cec552e9f0172691dd7ff9fc7b413a4e59300ed8c5501638ce"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/pdf_snapshot.txt": {
+   "bytes": 51652,
+   "sha256": "f8805ca684f85eb58436dc181d8e6191207153b49015697769350293bfff536f"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/metlife-im-relative-value-tactical-asset-allocation-q4-2026/snapshot.txt": {
+   "bytes": 52147,
+   "sha256": "e22fbec4b9a1489adede2463f691f82dc23b243b21058c858901ba662285a3d5"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/AAO_4Q2026 - Neuberger Berman.pdf": {
+   "bytes": 4680460,
+   "sha256": "b1bde46f3916c67f0faa8f0ef3adf1be4c5c2ca76de5940b8b569733784528d1"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/AAO_4Q2026.md": {
+   "bytes": 27180,
+   "sha256": "5b37693dc8f5cbda31a8181f858f4c8c9ceafbc712ee421c7e097380543244f7"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/chunks.json": {
+   "bytes": 1548,
+   "sha256": "5ec00a1936b4e77156d651b7af53b4d662519ceedae34af5952d38f5d791adc6"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/ingest_meta.json": {
+   "bytes": 763,
+   "sha256": "052386769cd8b9217f58ee766f499314fa4d5324ab9882d07874bb9cf1958116"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/memory.md": {
+   "bytes": 11818,
+   "sha256": "6d466d76a50729ee00a60764d2a6c4214caf6e45fba622ac00a1929032dfaebf"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/pdf_snapshot.txt": {
+   "bytes": 26539,
+   "sha256": "a03c2ea728f22a860ae97a4adcfdded6c9ad65ca9802f9a9482f71eb52521054"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure/snapshot.txt": {
+   "bytes": 26835,
+   "sha256": "445907ba310097acb40e297e6e1a3387e72b338f431e7eed4cd2285fe816e6da"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/4Q_2026_Equity_Market_Outlook_Final_for_Posting_10_12_26 - Neuberger Berman.pdf": {
+   "bytes": 2906938,
+   "sha256": "b2885fece19c6e4edbc771303f50820c3d695150cdb647505bd5497d2f4a9409"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/4Q_2026_Equity_Market_Outlook_Final_for_Posting_10_12_26.md": {
+   "bytes": 54197,
+   "sha256": "8c929ec6c4d31a6c4a414d85642e1a758029c34e50349f7aee6f519d03c7dbb5"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/chunks.json": {
+   "bytes": 3256,
+   "sha256": "abfe1dfbf3559a29e8ecfa5744646c887557cf76d0328b196fa027a990fc3d0d"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/ingest_meta.json": {
+   "bytes": 992,
+   "sha256": "30d268bcad7dbfdbd5500faa514375cee56e43395fcc2dd11e966b888e9f520c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/memory.md": {
+   "bytes": 15020,
+   "sha256": "2522987dd51f203fd08b15a6c2621154080637cafc2a094cc1ac40dfdef0c2ed"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/pdf_snapshot.txt": {
+   "bytes": 53389,
+   "sha256": "5e6ce8e0f85324e16d6f892490a748ae1e09c3fc6b01019e2910c3bd97e384fe"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split1/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks/snapshot.txt": {
+   "bytes": 53186,
+   "sha256": "337ca3c99b3b6334e26eee8c71c0d1bf2c815d2a26be0f1d51a846c7078e3304"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/2610-global-investment-strategy-committee-outlook-q4-2026 - Amova Asset Management.md": {
+   "bytes": 62082,
+   "sha256": "e0515d4f46efd314523cc6711cd9d1863d3c6a16ffca8e9d78e6917f16d03ee7"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/2610-global-investment-strategy-committee-outlook-q4-2026 - Amove Asset Management.pdf": {
+   "bytes": 1046185,
+   "sha256": "d2a2b795e3489e6cc00c479e6967646b84475c3406b0e6df9e0c9937a5b059ed"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/chunks.json": {
+   "bytes": 2978,
+   "sha256": "5abbe8316e2f602a59e70af7469554d304a7df772baa45f428ebc61a44b82ae2"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/ingest_meta.json": {
+   "bytes": 779,
+   "sha256": "37db57b471f4046ab4920e10f2fe209f860fd0f30c4f6e30bf68f502007c07d6"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/memory.md": {
+   "bytes": 9626,
+   "sha256": "1f5112ef5cf40f99a57ab473e7ad1cd5101ee85bf9797e60551917fa4b8b60f3"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/pdf_snapshot.txt": {
+   "bytes": 55505,
+   "sha256": "9197bcb0a923c9ca7c95e95013d240d20425cba48b54cdef04026a598d39a2bf"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/amova-global-investment-strategy-committee-outlook-q4-2026/snapshot.txt": {
+   "bytes": 58737,
+   "sha256": "dec82104c37199f8e62aba25d386bd1c06976fbc38a9d34bc34476ce104cf8ab"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/Q4-2026-ETF-Outlook - L&G.pdf": {
+   "bytes": 1490983,
+   "sha256": "7d42810927a859a9af5c75500e68dc0f2ecf123c4795a308029890e7fe5b3ed2"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/Q4-2026-ETF-Outlook.md": {
+   "bytes": 27326,
+   "sha256": "82fac7c3c44d7829dab88dac45865d9d8fd157f02f00b4c85d6b584b9561f606"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/chunks.json": {
+   "bytes": 1294,
+   "sha256": "1066b6887997231576abbc678b8ab742b1b03dc5744b181028e00211ba09c43c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/ingest_meta.json": {
+   "bytes": 653,
+   "sha256": "756edc204a3b200d969484fd42cec96879ab6124fd21d0a1af95bf3673d681a1"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/memory.md": {
+   "bytes": 4203,
+   "sha256": "d2e1496cb064f25101d1c2b8eb2bc2ac6efbb8e5baf13891484362e52fd0bd5a"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/pdf_snapshot.txt": {
+   "bytes": 25224,
+   "sha256": "e8125fed68d73d2f2032a62c94aa7b25aac3b849342895cead0a763cc6625775"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/l-g-q4-2026-etf-outlook-getting-more-from-core/snapshot.txt": {
+   "bytes": 26654,
+   "sha256": "1525f21df7d646b2c37268e03cb08efd69bf61e5fc114cf8c248d371b9cdd900"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/2026-global-private-markets-outlook - NYLI.pdf": {
+   "bytes": 2637104,
+   "sha256": "c2de82f950a2306611a3c194c097cc966b2297277a012db8cf482c2bfe29041f"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/2026-global-private-markets-outlook.md": {
+   "bytes": 42126,
+   "sha256": "f17cb1f12e40d07564d8d35f3349fcc738bd574ba8b4a37623a1306e61dd4e93"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/chunks.json": {
+   "bytes": 2428,
+   "sha256": "867fb81b2aaba053815e1a1ed623987c79a5ee28c81df679756f82f9c5e909aa"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/ingest_meta.json": {
+   "bytes": 880,
+   "sha256": "817a83ada27292a32b865d1673b94d0861c661a337f58f116a3e6d89adfa8a6c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/memory.md": {
+   "bytes": 7479,
+   "sha256": "46e6b9decfff6abd37136773628a377026234060a4849d89ef971bc3ccb0713f"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/pdf_snapshot.txt": {
+   "bytes": 41946,
+   "sha256": "bdb6b931537783487acc1536bda5ccdb916510302156d139561511717b44503e"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/nyl-investment-management-h2-2026-private-markets-outlook-resilience-in-an-evolving-landscape/snapshot.txt": {
+   "bytes": 41584,
+   "sha256": "6f9b1a3b1ec3b410d957c3633b4a411e209b2433adffd1c463ae5d72e65e7088"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/chunks.json": {
+   "bytes": 1111,
+   "sha256": "e0421905ea8d9e627691d5747d03a7d72a7727ac5942029f367ccbb70f255edf"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/ingest_meta.json": {
+   "bytes": 772,
+   "sha256": "69bead449c03bce492d26f3a897dbdfe61ea18884820c6b023d64d94bd2293bb"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/memory.md": {
+   "bytes": 3341,
+   "sha256": "840f79aaffecf127ee11f67d048a41fc8786bede0aac263e4494c03b850ba19c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/oct-26-emd-outlook-fi-insights (1) - State Street IM.pdf": {
+   "bytes": 264074,
+   "sha256": "f6310d609c664dbc821a13bab5a65fbabfaf6e8ec0e79e895c63f16e576a0a48"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/oct-26-emd-outlook-fi-insights (1).md": {
+   "bytes": 19639,
+   "sha256": "a9e9c1089247ee55d991d84a0e5da02e4ae5bef3abbc5195dc36fb37e797e2cb"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/pdf_snapshot.txt": {
+   "bytes": 19181,
+   "sha256": "563c529d48186634fe78f7633d8336359cabc9d9fc58b675806a92fd4c79baa7"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-emerging-markets-inflation-central-banks-and-near-term-debt-outlook/snapshot.txt": {
+   "bytes": 19258,
+   "sha256": "0f555dff09217683ee8b1bc5ffd8d92a9d12c958a5ede798851f0193609ca916"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/Sector Market Perspectives_ Q4 2026 _ State Street IM.pdf": {
+   "bytes": 642064,
+   "sha256": "3d3b7cd1fcc7bc5beb746e79addbe38f933fed7eb177525fc897b1d87177dcc8"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/Sector Market Perspectives_ Q4 2026 _ State Street.md": {
+   "bytes": 24463,
+   "sha256": "17bf865bf34f239c8f024aec97d2caa5770a87f468725042605647589a1da60e"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/chunks.json": {
+   "bytes": 1488,
+   "sha256": "3fbae71a12b05b909868e6fd121d3a7baae968dbaa2495d35d52645bd2667c68"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/ingest_meta.json": {
+   "bytes": 740,
+   "sha256": "def92d71cbb5ca839e8e9e7b16f40464347adf9699456c40bc0317bca7464be7"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/memory.md": {
+   "bytes": 5676,
+   "sha256": "01f240ae952f745a53ea7744ab6c7c47d285c726e248c4c56a387e3f4218c711"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/pdf_snapshot.txt": {
+   "bytes": 24070,
+   "sha256": "7d0e6346ac47b21243f1802676cce602bd52d95449196988b2cb8dcbdac2504c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split2/state-street-investment-management-sector-market-perspectives-q4-2026/snapshot.txt": {
+   "bytes": 24197,
+   "sha256": "b639f3de65f8e1b6a1cf60ee0c7d35cd409a480999ce8abc36c59dab08e63df0"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/chunks.json": {
+   "bytes": 1694,
+   "sha256": "11e2475f3884546b39ae9435f20a35ab80bb222bde1211b3f8a5c48d54d293a9"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/equity-market-outlook - BlackRock.pdf": {
+   "bytes": 726182,
+   "sha256": "0fba0622442afc39621d0649bcdbdcbe89ba3a3bae3b9ad4316f3346e55b345e"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/equity-market-outlook.md": {
+   "bytes": 44930,
+   "sha256": "44549f120cfbff133b7db98d764d3a3104852723e50ec26fe1114d68aaf4dbc0"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/ingest_meta.json": {
+   "bytes": 659,
+   "sha256": "818b9ae6b09c75f4147442cefc9d2fc26b54b9348bd091463e71dab51a667d60"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/memory.md": {
+   "bytes": 5774,
+   "sha256": "500ba5415c2b9018336380ffb26e2abb8cc89e6e113674fbbc93376d12d2ec11"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/pdf_snapshot.txt": {
+   "bytes": 43353,
+   "sha256": "98611de583410bc8a2f7dd27daf0c5eb80e4d6a9768bd4dcef97d3203e17f543"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/blackrock-equity-market-outlook-q4-2026/snapshot.txt": {
+   "bytes": 43824,
+   "sha256": "34e38e4ca443826ce8562e264ed8bac128b478cc8dd2532f82977cd9a9284717"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/Multi-Asset Investment Outlook 2027 - Technological tailwind, geopolitical headwind - Columbia Threadneedle Investments.pdf": {
+   "bytes": 4626732,
+   "sha256": "20bc84a800b22b3c892dd8e552e7925f8b8e5562888c7f37b12ccb4a96220a9c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/Multi-Asset Investment Outlook 2027 - Technological tailwind, geopolitical headwind.md": {
+   "bytes": 79725,
+   "sha256": "aca47f38b9ae3505f9e394c5d805a495921fc5e38eedd849824e3b99a14a857d"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/chunks.json": {
+   "bytes": 6662,
+   "sha256": "52e32ddbd8b8f50f6fe08c1aa1d8c8af67688e856c8a2dc95f67858bd94ce164"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/ingest_meta.json": {
+   "bytes": 960,
+   "sha256": "8818860bef0ec1c5de75efd779995b6180845dfd3298f82b1cf4f8813742100f"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/memory.md": {
+   "bytes": 17448,
+   "sha256": "1edbe73e8418a8726c20f10e01e49c365c33a5a12e971bdf70aa89abdce68526"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/pdf_snapshot.txt": {
+   "bytes": 75784,
+   "sha256": "2ab659d7e6816b6777c31423d292b09df5394112b947fcd2a0ea60327a6d9039"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/columbia-threadneedle-investments-multi-asset-investment-outlook-2027-technological-tailwind-geopolitical-headwind/snapshot.txt": {
+   "bytes": 77423,
+   "sha256": "0b52331972ff200c579d901509e02a51057e3b93e11e098097935774311d63a9"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/LOIM_Asset_Simply_put___Q4_2026_final - Lombard Odier.pdf": {
+   "bytes": 2485131,
+   "sha256": "64b85f5af6c3c252293ceb280e91c096fb8ddd5cd92e548c80450386982872fe"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/LOIM_Asset_Simply_put___Q4_2026_final.md": {
+   "bytes": 62826,
+   "sha256": "e69da55d4b08e8928dd1a94008ac575d6b2a402eee236736043230f80bc8213b"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/chunks.json": {
+   "bytes": 2833,
+   "sha256": "65f43f75a39147937110f72b97bfa677f3e15f0702a49ba714b308b4eea64e45"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/ingest_meta.json": {
+   "bytes": 894,
+   "sha256": "17947bc39d5732744a98cfa5961ad0f36f6646f011dded098a65b1b8660a5e2f"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/memory.md": {
+   "bytes": 10834,
+   "sha256": "30e7d1e490f723e45d441f77d847e301e423c22e5d488f6afad79f00c54372cd"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/pdf_snapshot.txt": {
+   "bytes": 61030,
+   "sha256": "dad9b89fd89e9702663fd2b2acbcd36f4cb2b426afe958bf2d486ee9c9c893cc"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/lombard-odier-simply-put-q4-2026-multi-asset-adapting-to-an-expensive-expansion/snapshot.txt": {
+   "bytes": 61460,
+   "sha256": "ffa1e263c91c36e49bae8c5542f1215f19ba06b55547d8868ba29cb56ed8d228"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/chunks.json": {
+   "bytes": 1890,
+   "sha256": "4ac3b4c76981f56e64f75ec0778f5299247658ef9c3c2a7b68824fd9309d9a9a"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/docu-20261001-equity-outlook-parallel-worlds - Robeco.pdf": {
+   "bytes": 5167141,
+   "sha256": "747352e692a4a685e4369f2fb45096aad08aa5fb4f5efe776ef1a351268f8158"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/docu-20261001-equity-outlook-parallel-worlds.md": {
+   "bytes": 46901,
+   "sha256": "a01fb8ae64c87513b8b350d665542c125409a26dc3f57536d180e19871837073"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/ingest_meta.json": {
+   "bytes": 756,
+   "sha256": "0697b8906b330a8e51ec2a0ad733bf3acb9e1b55c498c02d0f30d7c39aafd448"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/memory.md": {
+   "bytes": 6328,
+   "sha256": "282fc762183074b329237feda20403b587b7db254d95c50a46dbe60cde0b1e40"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/pdf_snapshot.txt": {
+   "bytes": 46764,
+   "sha256": "09750dc1c23d981a2d77fcb2c2eb2dfd8d66749322d8e41257561162e0c7c32c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/robeco-fundamental-equity-quarterly-q4-2026-parallel-worlds/snapshot.txt": {
+   "bytes": 46695,
+   "sha256": "49862f9d09304a445d0d01123c10f0b6cdeed4630ac73c25ba9396fafb8e10b1"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/chunks.json": {
+   "bytes": 1649,
+   "sha256": "ceed0d1f7884992c33ef2c4ff4a75a86b44092c56366708ab1117bc3541b2d78"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/en-cio-outlook-2027 - Tikehau Capital.pdf": {
+   "bytes": 472463,
+   "sha256": "a5446ffa5f841d414edb7b9ec10969d59e88630d75388051249993c2ff555688"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/en-cio-outlook-2027.md": {
+   "bytes": 53495,
+   "sha256": "fe29f175ec30b905dd665449c0226050fe9ebe95a7ff09b9fc4baf5afc6b0faa"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/ingest_meta.json": {
+   "bytes": 822,
+   "sha256": "2adf686d2f99e8ee4c07efc81d40f9a2df68d504fca22644a651e50f33914b44"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/memory.md": {
+   "bytes": 6460,
+   "sha256": "c4d5e65d96f23b518d939ac18f14a78156cd0f6976ce11a6d77810af0b19527c"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/pdf_snapshot.txt": {
+   "bytes": 52039,
+   "sha256": "7eb817692c24435a8d6ff5955d9febebcb51838616917c220ba59fce029ce388"
+  },
+  "client-runs/runs-23102026-16rows/work/oct26md-qv3-split3/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle/snapshot.txt": {
+   "bytes": 52274,
+   "sha256": "51578b0530e0514098ce9f607324de4ed3e4269d9a8e2bdafad22d3bf5bb183f"
+  },
+  "excel-file/Asset Class List - Locked.csv": {
+   "bytes": 33794,
+   "sha256": "96d04db61b7d4ae4c42629ffaf881921925c650ecfc636202765fa9d886eca15"
+  }
+ },
+ "client_input_documents_from_intake_manifest": {
+  "client-inputs/2026-10-review/markdown/2026-global-private-markets-outlook.md": {
+   "bytes": 42126,
+   "sha256": "f17cb1f12e40d07564d8d35f3349fcc738bd574ba8b4a37623a1306e61dd4e93"
+  },
+  "client-inputs/2026-10-review/pdfs/2026-global-private-markets-outlook - NYLI.pdf": {
+   "bytes": 2637104,
+   "sha256": "c2de82f950a2306611a3c194c097cc966b2297277a012db8cf482c2bfe29041f"
+  },
+  "client-inputs/2026-10-review/markdown/2610-global-investment-strategy-committee-outlook-q4-2026 - Amova Asset Management.md": {
+   "bytes": 62082,
+   "sha256": "e0515d4f46efd314523cc6711cd9d1863d3c6a16ffca8e9d78e6917f16d03ee7"
+  },
+  "client-inputs/2026-10-review/pdfs/2610-global-investment-strategy-committee-outlook-q4-2026 - Amove Asset Management.pdf": {
+   "bytes": 1046185,
+   "sha256": "d2a2b795e3489e6cc00c479e6967646b84475c3406b0e6df9e0c9937a5b059ed"
+  },
+  "client-inputs/2026-10-review/markdown/4Q_2026_Equity_Market_Outlook_Final_for_Posting_10_12_26.md": {
+   "bytes": 54197,
+   "sha256": "8c929ec6c4d31a6c4a414d85642e1a758029c34e50349f7aee6f519d03c7dbb5"
+  },
+  "client-inputs/2026-10-review/pdfs/4Q_2026_Equity_Market_Outlook_Final_for_Posting_10_12_26 - Neuberger Berman.pdf": {
+   "bytes": 2906938,
+   "sha256": "b2885fece19c6e4edbc771303f50820c3d695150cdb647505bd5497d2f4a9409"
+  },
+  "client-inputs/2026-10-review/markdown/AAO_4Q2026.md": {
+   "bytes": 27180,
+   "sha256": "5b37693dc8f5cbda31a8181f858f4c8c9ceafbc712ee421c7e097380543244f7"
+  },
+  "client-inputs/2026-10-review/pdfs/AAO_4Q2026 - Neuberger Berman.pdf": {
+   "bytes": 4680460,
+   "sha256": "b1bde46f3916c67f0faa8f0ef3adf1be4c5c2ca76de5940b8b569733784528d1"
+  },
+  "client-inputs/2026-10-review/markdown/House View Q4 2026 _ Allianz Global Investors.md": {
+   "bytes": 7053,
+   "sha256": "550e071f2606a46bc28f8564111d78ccf9cd5cf97dfce07e1402e3ce0737e6cb"
+  },
+  "client-inputs/2026-10-review/pdfs/House View Q4 2026 _ Allianz Global Investors.pdf": {
+   "bytes": 35172689,
+   "sha256": "e31e38eef4056967cc782d2912593582dd25dc0b9258e6f1dec06f0cbca211d8"
+  },
+  "client-inputs/2026-10-review/markdown/LOIM_Asset_Simply_put___Q4_2026_final.md": {
+   "bytes": 62826,
+   "sha256": "e69da55d4b08e8928dd1a94008ac575d6b2a402eee236736043230f80bc8213b"
+  },
+  "client-inputs/2026-10-review/pdfs/LOIM_Asset_Simply_put___Q4_2026_final - Lombard Odier.pdf": {
+   "bytes": 2485131,
+   "sha256": "64b85f5af6c3c252293ceb280e91c096fb8ddd5cd92e548c80450386982872fe"
+  },
+  "client-inputs/2026-10-review/markdown/Multi-Asset Investment Outlook 2027 - Technological tailwind, geopolitical headwind.md": {
+   "bytes": 79725,
+   "sha256": "aca47f38b9ae3505f9e394c5d805a495921fc5e38eedd849824e3b99a14a857d"
+  },
+  "client-inputs/2026-10-review/pdfs/Multi-Asset Investment Outlook 2027 - Technological tailwind, geopolitical headwind - Columbia Threadneedle Investments.pdf": {
+   "bytes": 4626732,
+   "sha256": "20bc84a800b22b3c892dd8e552e7925f8b8e5562888c7f37b12ccb4a96220a9c"
+  },
+  "client-inputs/2026-10-review/markdown/Q4-2026-ETF-Outlook.md": {
+   "bytes": 27326,
+   "sha256": "82fac7c3c44d7829dab88dac45865d9d8fd157f02f00b4c85d6b584b9561f606"
+  },
+  "client-inputs/2026-10-review/pdfs/Q4-2026-ETF-Outlook - L&G.pdf": {
+   "bytes": 1490983,
+   "sha256": "7d42810927a859a9af5c75500e68dc0f2ecf123c4795a308029890e7fe5b3ed2"
+  },
+  "client-inputs/2026-10-review/markdown/Sector Market Perspectives_ Q4 2026 _ State Street.md": {
+   "bytes": 24463,
+   "sha256": "17bf865bf34f239c8f024aec97d2caa5770a87f468725042605647589a1da60e"
+  },
+  "client-inputs/2026-10-review/pdfs/Sector Market Perspectives_ Q4 2026 _ State Street IM.pdf": {
+   "bytes": 642064,
+   "sha256": "3d3b7cd1fcc7bc5beb746e79addbe38f933fed7eb177525fc897b1d87177dcc8"
+  },
+  "client-inputs/2026-10-review/markdown/afi_outlook_q4_2024-c1c3 (1).md": {
+   "bytes": 28868,
+   "sha256": "9a88e841ac0d2a54f8603030cb9634e0b103329f226e5374c0af3dbd478b26d3"
+  },
+  "client-inputs/2026-10-review/pdfs/afi_outlook_q4_2024-c1c3 (1) - L&GIM.pdf": {
+   "bytes": 1126555,
+   "sha256": "7548b5d5e9d0f19ff8b453b4c4868c952704366f80e0750e5860f327ee26149f"
+  },
+  "client-inputs/2026-10-review/markdown/docu-20261001-equity-outlook-parallel-worlds.md": {
+   "bytes": 46901,
+   "sha256": "a01fb8ae64c87513b8b350d665542c125409a26dc3f57536d180e19871837073"
+  },
+  "client-inputs/2026-10-review/pdfs/docu-20261001-equity-outlook-parallel-worlds - Robeco.pdf": {
+   "bytes": 5167141,
+   "sha256": "747352e692a4a685e4369f2fb45096aad08aa5fb4f5efe776ef1a351268f8158"
+  },
+  "client-inputs/2026-10-review/markdown/en-cio-outlook-2027.md": {
+   "bytes": 53495,
+   "sha256": "fe29f175ec30b905dd665449c0226050fe9ebe95a7ff09b9fc4baf5afc6b0faa"
+  },
+  "client-inputs/2026-10-review/pdfs/en-cio-outlook-2027 - Tikehau Capital.pdf": {
+   "bytes": 472463,
+   "sha256": "a5446ffa5f841d414edb7b9ec10969d59e88630d75388051249993c2ff555688"
+  },
+  "client-inputs/2026-10-review/markdown/equity-market-outlook.md": {
+   "bytes": 44930,
+   "sha256": "44549f120cfbff133b7db98d764d3a3104852723e50ec26fe1114d68aaf4dbc0"
+  },
+  "client-inputs/2026-10-review/pdfs/equity-market-outlook - BlackRock.pdf": {
+   "bytes": 726182,
+   "sha256": "0fba0622442afc39621d0649bcdbdcbe89ba3a3bae3b9ad4316f3346e55b345e"
+  },
+  "client-inputs/2026-10-review/markdown/hedge-fund-strategy-outlook-fourth-quarter-2026 - Franklin Templeton.md": {
+   "bytes": 45100,
+   "sha256": "394858096921847a1d92e2df5ad4c22551721edbb39f83fa3a7adf74a5ddca56"
+  },
+  "client-inputs/2026-10-review/pdfs/hedge-fund-strategy-outlook-fourth-quarter-2026 - Franklin Templeton.pdf": {
+   "bytes": 3001499,
+   "sha256": "563f2a9774dde044e8ce578dc4b87f2195d7dc5209ca668c85309eea1c42bd29"
+  },
+  "client-inputs/2026-10-review/markdown/mim-relative-value-tactical-allocation_4Q-2026 - MetLife IM.md": {
+   "bytes": 52915,
+   "sha256": "86821f40c8bebaf2ce6dd065a256ce330cc52d2c0ac6338be32f8cf251d3e371"
+  },
+  "client-inputs/2026-10-review/pdfs/mim-relative-value-tactical-allocation_4Q-2026 - MetLife IM.pdf": {
+   "bytes": 2364891,
+   "sha256": "47933ca0019af2cec552e9f0172691dd7ff9fc7b413a4e59300ed8c5501638ce"
+  },
+  "client-inputs/2026-10-review/markdown/oct-26-emd-outlook-fi-insights (1).md": {
+   "bytes": 19639,
+   "sha256": "a9e9c1089247ee55d991d84a0e5da02e4ae5bef3abbc5195dc36fb37e797e2cb"
+  },
+  "client-inputs/2026-10-review/pdfs/oct-26-emd-outlook-fi-insights (1) - State Street IM.pdf": {
+   "bytes": 264074,
+   "sha256": "f6310d609c664dbc821a13bab5a65fbabfaf6e8ec0e79e895c63f16e576a0a48"
+  }
+ }
+}

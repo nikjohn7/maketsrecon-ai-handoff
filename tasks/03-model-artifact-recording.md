@@ -1,6 +1,7 @@
 # Task 03 - Persist model-call artifacts for future replay
 
-Status: NOT STARTED. Depends on task 01. Not blocked by the fixture decision.
+Status: NOT STARTED. Depends on task 01. Amended 2026-10-26 after independent
+review (recording context, stage coverage, test scope, record destination).
 Milestone: M1 (recording verified). The control run that uses this recording
 is a separate, explicitly authorized task and is excluded here.
 
@@ -28,9 +29,13 @@ provider usage where the CLI exposes it; record "unknown" otherwise.
    text, raw stdout, raw stderr, exit code, parsed payload or parse error,
    attempt number, start and end timestamps, duration, status, usage block
    (reported tokens or `null` with reason), implementation hash.
-2. Implement recording in `llm.call` / `call_parsed` through the existing
-   runner seam so every caller is covered without per-caller edits; add a
-   recorder to reconcile and summarize if they bypass those entry points.
+2. Add a recording context (run or batch id, source id, chunk id, stage,
+   record destination, upstream lineage) that callers pass explicitly into
+   `llm.call` / `call_parsed`; the adapter writes the record. Every retained
+   caller is updated: analyze, checker, arbiter, group resolver, visual
+   verifier, shared-evidence gate, preflight content check, reconcile scope
+   and near-leaf gates, digest and firm pages. A call without context is a
+   test-time error, not a silent unrecorded call.
 3. Persist extractor candidates as returned (before validation) and checker
    verdict JSON per source, alongside the existing `memory.md` ledger.
 4. Write stage provenance for reconcile, export and summarize outputs
@@ -38,15 +43,22 @@ provider usage where the CLI exposes it; record "unknown" otherwise.
 5. Usage: parse whatever `claude -p` and `codex exec` emit (JSON output
    modes if available); distinguish reported usage from estimates; never
    write zero for missing data.
-6. Tests with fake runners proving: a record is written for every attempt
-   including repairs and failures; records are complete; a missing usage
-   block is `null`; records are never partially written (write to temp,
-   rename).
+6. Record destination: under the run's work directory by default, which is
+   git-ignored. Recordings from client documents inherit the client-document
+   storage and retention policy once the client answers section 14; until
+   then they stay on this machine only.
+7. Tests with fake runners, per stage and independently for reconcile and
+   summarize: a record is written for every attempt including repairs,
+   parse failures and runner exceptions (non-zero exit, timeout); records
+   are complete; a missing usage block is `null`; records are never
+   partially written (write to temp, rename); a multi-source fake run with
+   grouping and the shared-evidence gate enabled yields one record per
+   runner invocation with correct attribution.
 
 ## Acceptance checks
 
-- Unit tests pass; a fake-runner run of one synthetic source produces a
-  record index whose count equals the number of runner invocations.
+- Unit tests pass; the multi-source fake run above produces a record index
+  whose count and per-stage attribution equal the runner invocations.
 - A record can be replayed through the parser to reproduce the parsed
   payload exactly.
 - Manifest for a fake run lists the record directory and record count.

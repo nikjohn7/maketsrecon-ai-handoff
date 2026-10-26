@@ -71,7 +71,14 @@ Reference hashes (SHA-256) to pin the fixture set:
 | `$R/oct26md-qv3-split3/failures.csv` | 27,221 | `338dca58d3e8e9b91b6b56cacdf1779f213ccacbf7ee9ce7b6e0ea4ec4de06bd` |
 | `$R/oct26md-qv3-split3/manifest.md` | 3,170 | `832da68edc9f69b3d08a0c49d6be000404db9cba27e6e4e5947e96eda08e89a4` |
 
-The 32 original documents are already hashed in `$R/intake-manifest.json`; those values stand as their reference hashes.
+The table above is the short list for readers. The complete gate is
+`reference/qv3_reference.json` in this repository: 199 files (73.7 MB)
+covering every file under the three qv3 split directories and their logs,
+the three qv3 work directories (snapshots, chunk ids, ingest metadata,
+memory ledgers, document copies), combined, digests, firm pages, pdf
+inventory, split CSVs, intake manifest, source list and taxonomy, plus the
+32 intake documents through the intake manifest's own hashes. D1 verifies
+all of them.
 
 ## 3. Missing artifacts (replay boundary)
 
@@ -104,11 +111,11 @@ Each check names its inputs and its comparison. "Normalized" means: UTF-8 withou
 | D3 | Failure folding | `failures-client.splits.csv` + `reconcile-failures-client.csv` | export fold and sort | equals `failures-client.csv` (88) after the canonical label order | high |
 | D4 | Export replay | combined `output.csv`, `failures-client.csv` | `export.py` (no model calls) | normalized rows equal `client-package/output-client.csv` and `failures-client.csv`; row count 225/88; `review_flag` count 45; XLSX compared cell-by-cell, not byte-wise | high; the only caveat is the 132 -> 120 reduction in split 1's own client twin, which is export's one-row-per-firm-and-asset rule and is expected |
 | D5 | PDF inventory replay | split CSVs + the 15 Markdown/PDF pairs | `pdfinventory.py` | flagged pages equal `ingest_meta.json.flagged_pages` per source and `pdf-inventory/pdf-inventory.csv` measures | high; needs the private documents and the same pdfplumber version |
-| D6 | Ingest replay | the 15 pairs | `ingest.py` Markdown path and chunking | regenerated `snapshot.txt`, `pdf_snapshot.txt`, `chunks.json` ids/locators and `ingest_meta.json` equal the work-dir copies | high for Markdown; PDF text extraction depends on pdfplumber/pdfminer versions, pin them |
+| D6 | Ingest replay | the 15 pairs | `ingest.py` Markdown path and chunking | regenerated `snapshot.txt`, `pdf_snapshot.txt`, `chunks.json` ids/locators and `ingest_meta.json` equal the work-dir copies after normalizing the generated paths (`pdf_file`, `source_path`) | high for Markdown; PDF text extraction depends on pdfplumber/pdfminer versions, pin them; ingest copies the documents into its work dir, so it runs in a scratch directory |
 | D7 | Page check replay | split `output.csv`, split CSV, PDFs | `pagecheck.py` standalone | rows already checked in-run should come back `confirmed` or `pdf_read`; compare against `pagecheck-audit.csv` outcomes where `locator_before` differs from `locator_after` by applying the check to `locator_before` | medium; the in-run check mutated locators, so the replay is on post-check rows plus the audit's before-locators |
 | D8 | Taxonomy and structure audit | combined and split `output.csv`, `failures.csv`, manifests, work dirs | port of `quality-v2-validation/audit.py` | candidates = kept + failed; taxonomy hierarchy columns equal the locked CSV; evidence origin agrees with locators; chunk ids equal memory headings; CSV equals XLSX | high |
 | D9 | Confidence rescoring | `output.csv` columns `checker_strength`, `quote_match`, `basis`, `call_language` plus read-quality inputs from `ingest_meta.json` | `confidence.py` partially | recomputed score and band equal `confidence`/`band` where all rubric inputs are present in columns; rows lacking an input are reported as not replayable | medium; task 02 must establish which rubric inputs are recoverable |
-| D10 | Reconcile merge replay with recorded verdicts | `output.pre-reconcile.csv`, `reconcile-audit.csv`, `reconcile-nearleaf-audit.csv` | reconcile's deterministic merge and precedence with the scope and near-leaf verdicts stubbed from the audit CSVs | normalized rows equal combined `output.csv`; actions equal the audit; requires a documented replay boundary stating the verdicts are reused, not recomputed | medium; depends on whether the audit rows cover every key the gate judged |
+| D10 | Reconcile merge replay with recorded verdicts | `output.pre-reconcile.csv`, `reconcile-audit.csv`, `reconcile-nearleaf-audit.csv` | reconcile's deterministic merge and precedence with the scope and near-leaf verdicts stubbed from the audit CSVs | normalized rows equal combined `output.csv`; actions equal the audit; requires a documented replay boundary stating the verdicts are reused, not recomputed | low; the near-leaf audit does not record `member_row_ids` or `primary_row_id`, which the parser requires, so this boundary is unavailable unless unambiguous reconstruction is demonstrated for this dataset |
 | D11 | Digest and firm-page consumers | `digests-qv3/*.json`, `firmpages-qv3/*.md` | `summarize bind` only | regenerated binder has the same section text as `firm-summaries.docx` (text compare, not byte compare) | high for bind; digest and firm-page generation are model stages and are not replayable |
 
 Stages not exercised by any deterministic check: analyze, checker, arbiter, visual verifier, shared-evidence gate, scope gate and near-leaf judgment themselves, digest and firm-page generation. These require the M1 recording work and an authorized control run before they have a replayable baseline.
@@ -124,14 +131,17 @@ Critical acceptance cases for the first new control run should be fixed before i
   pointing at the POC root (name fixed in task 02, provisionally
   `MR_POC_ROOT`). On a machine without the POC the regression tests error
   with "qv3 reference unavailable"; they never skip silently or pass.
-- Integrity check D1 (the hashes in section 2 plus `intake-manifest.json`)
-  runs before any other regression test.
-- The three POC test fixtures with client-derived text
+- Integrity check D1 (`reference/qv3_reference.json`, 199 files plus the 32
+  intake documents) runs before any other regression test.
+- Checks that must write do so in a scratch directory outside both
+  repositories and clean up; nothing is written under `../poc/`.
+- POC tests built from documents or run outputs
   (`tests/fixtures/ab_clean_p7_words.json`,
   `tests/fixtures/jpm_scrambled_p2_words.json`, the Janus Henderson excerpt
-  in `tests/test_confidence.py`) are not copied. Their tests are rewritten
+  and `Pilot05RescoreTest` in `tests/test_confidence.py`) are not copied. Their tests are rewritten
   with synthetic data or skipped with a visible reason.
-- CI runs unit tests only. The qv3 regression checks run locally on this
+- `pytest` alone collects unit tests only; `pytest tests/regression` is
+  explicit. CI runs unit tests only. The qv3 regression checks run locally on this
   machine before a release and their output is recorded in the task's
   completion evidence.
 - Retention of the POC artifacts and of client documents in general remains
