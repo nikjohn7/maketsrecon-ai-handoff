@@ -51,6 +51,10 @@ class TaxonomyTest(unittest.TestCase):
             self.taxonomy.output_fields_for("Taiwan Equities"),
         )
 
+    def test_canada_real_estate_uses_north_america_category(self) -> None:
+        fields = self.taxonomy.output_fields_for("RE - Canada")
+        self.assertEqual("Alts - Real Estate - North America", fields["Asset Class Category"])
+
     def test_unknown_or_non_exact_labels_are_rejected(self) -> None:
         invalid_labels = [
             "EM equities",

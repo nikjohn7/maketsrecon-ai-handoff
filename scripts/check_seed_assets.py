@@ -6,6 +6,8 @@ import re
 
 from marketsrecon.resources import PACKAGE_ROOT
 
+# The user authorized the RE - Canada category correction on 2026-10-27.
+AUTHORIZED_TAXONOMY_SHA256 = "473634db23795abbab6d8ed5424aa0d5bfdfe087795b3964054eb8a3d8b6b865"
 
 def main():
     repo = Path(__file__).resolve().parents[1]
@@ -21,8 +23,8 @@ def main():
         actual = hashlib.sha256((PACKAGE_ROOT / target.removeprefix("src/marketsrecon/")).read_bytes()).hexdigest()
         if actual != current.get(target):
             raise SystemExit(f"seed asset mismatch: {target}")
-        if source.startswith("excel-file/") and actual != expected:
-            raise SystemExit(f"locked taxonomy differs from seed: {source}")
+        if source.startswith("excel-file/") and actual != AUTHORIZED_TAXONOMY_SHA256:
+            raise SystemExit(f"locked taxonomy differs from authorized version: {source}")
         if source != "prompts/REGISTRY.md":
             rows = [line for line in inventory.splitlines() if line.startswith(f"| `{source}` |")]
             if len(rows) != 1:

@@ -93,10 +93,16 @@ Each prompt's 12-hex SHA-256 prefix is recorded in the qv3 split manifests, so e
 | File | Bytes | Used by | Disposition | Notes |
 | --- | ---: | --- | --- | --- |
 | `excel-file/Asset Class List - Locked.csv` | 33,794 | taxonomy, provenance, tests | COPY | Locked, never edited. Manifest hash prefix `96d04db61b7d`. |
+
 | `excel-file/Target Ingestion List.csv` | 12,405 | `ingest.load_target_sources`, `tests/test_preflight.py` | REMAIN | 37-source URL list from the July scope. The reduced runner drops the `target` alias; the preflight test gets a synthetic CSV. |
 | `excel-file/Target Output.csv` | 748 | nothing in `src` | REMAIN | One format-example row; the output shape is already captured in `assemble.TARGET_OUTPUT_COLUMNS` and will be restated in the M2 result contract. |
 | `excel-file/Target Ingestion List AI.csv` | 17,649 | nothing | REMAIN | Unused by code. |
 | `excel-file/additional-data.csv` | 17,873 | nothing | REMAIN | Unused by code. |
+
+This table records the seed decision and source hash. On 2026-10-27 the user
+authorized one subsequent correction: `RE - Canada` now belongs to `Alts -
+Real Estate - North America`. The corrected taxonomy remains locked and its
+current hash is recorded in `SEED_PROVENANCE.md` and `CURRENT_ASSET_HASHES.json`.
 
 ## 4. Tests (`tests/`) and fixtures
 

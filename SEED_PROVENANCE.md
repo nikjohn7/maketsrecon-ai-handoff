@@ -12,7 +12,10 @@ The following hashes are the full SHA-256 of each POC source file before
 the allowed import/resource changes, reductions or synthetic test rewrites.
 At seeding the 13 runtime prompts, taxonomy and synthetic PDF were byte-identical.
 Subsequent product prompt revisions are tracked by `CURRENT_ASSET_HASHES.json`;
-the original source hashes below remain unchanged. The taxonomy remains locked.
+the original source hashes below remain unchanged. On 2026-10-27 the user
+authorized correcting the `RE - Canada` category to `Alts - Real Estate - North
+America`. The resulting locked taxonomy SHA-256 is
+`473634db23795abbab6d8ed5424aa0d5bfdfe087795b3964054eb8a3d8b6b865`.
 The registry catalog has a product seed note and replaces one historical local
 run link with a descriptive reference to satisfy the required source-path scan.
 This catalog-only adjustment changes no runtime prompt or policy.
