@@ -11,7 +11,7 @@ regression reference, not ground truth. No model stage is rerun.
 | D1 integrity | Pinned manifest, 199 artifacts and 32 intake documents | Yes, before every regression test | Byte length and SHA-256 for every file; intake manifest must name exactly the 32 pinned documents. Missing, altered or unset reference errors every test. |
 | D2 combine | Three split outputs, internal failures and client failures | Yes, in memory | Header-keyed row multisets, including duplicates: 238 pre-reconcile calls, 269 internal failures, 75 split client failures. |
 | D3 failure folding | 75 split and 13 reconciliation client failure rows | Yes | Product fold/deduplication and canonical label sort reproduce all 88 saved rows in order. |
-| D4 export | Saved 225 final calls, 88 client failures and near-leaf audit | Yes; required comparison currently FAILS | Product writes external scratch CSV/XLSX. Counts reproduce 225 calls, 45 review rows, 88 failures. Both XLSX files match cell by cell. Two output CSV Locator cells and one failure CSV Evidence / notes cell differ because current spreadsheet escaping doubles their leading apostrophe. These differences remain failures. |
+| D4 export | Saved 225 final calls, 88 client failures and near-leaf audit | Yes | Product writes external scratch CSV/XLSX. Counts reproduce 225 calls, 45 review rows, 88 failures. Raw generated CSVs must use canonical spreadsheet escaping; decoded logical values match the literal legacy CSVs and native XLSX cells. Both XLSX files match the reference cell by cell. |
 | D5 selective PDF inventory | 15 original Markdown/PDF pairs, 242-page inventory and source metadata | Yes | Every page measure and flag, original input paths and each source's flagged-page list. No threshold changes. |
 | D6 Markdown/paired-PDF ingestion | Same 15 pairs; saved snapshots, chunks, ingest metadata | Yes | Regenerated Markdown and PDF snapshot text, all chunk fields in order, all metadata. Only known generated work prefixes in `source_path`/`pdf_file` are replaced; filenames and remaining fields stay significant. |
 | D7 page checks | Split output rows, original PDFs and 403 saved segment audits | Yes | Saved post-check rows remain identical after the normal CSV write serialization; all before-locator audits reproduce outcome, cited/found pages and after-locator. |
@@ -72,8 +72,15 @@ internal spaces or otherwise conceal evidence differences.
 CSV readers accept UTF-8 with/without BOM. Comparisons fold CRLF to LF and
 strip trailing whitespace per line. Row dictionary keys are column names;
 unordered comparisons use multisets so duplicate counts remain significant.
-Internal spaces, case, punctuation and spreadsheet formula escapes remain
-significant. D3, XLSX and saved twins retain row/column order. XLSX values are
+Internal spaces, case and punctuation remain significant. Default CSV
+comparisons also preserve escape characters literally. Only D4's known
+newly generated client CSVs opt into the current spreadsheet encoding:
+`csvio.read_csv(spreadsheet_escaped=True)` removes exactly one transport
+escape, and each original raw cell must equal `spreadsheet_cell(decoded)`.
+Missing required escapes fail even when their unsafe values would otherwise
+match the reference; additional escapes remain content differences after
+decoding once. Legacy qv3 cells are never decoded or auto-detected.
+D3, XLSX and saved twins retain row/column order. XLSX values are
 read cell by cell, including literal formulas; `None` represents an empty
 cell. DOCX comparisons use document text, never binary equality.
 
@@ -90,13 +97,16 @@ file metadata in both repositories and rechecks all reference hashes.
 No fixture is copied to durable storage. No engine, prompt, threshold,
 model default, taxonomy or reference hash changes are part of task 02.
 
-## Remaining gate
+## CSV compatibility decision
 
-D4's three CSV differences follow the existing product spreadsheet-escaping
-behavior documented in `README.md`: output CSV logical records 81 and 89
+D4's three raw CSV differences follow the existing product spreadsheet-escaping
+behavior: output CSV logical records 81 and 89
 (`Locator`) and failure CSV logical record 28 (`Evidence / notes`), counting
 the header as record 1. Each originally starts with an apostrophe; current
-writing adds one more. The reference remains unchanged and the
-comparison is deliberately strict. Task 02 is incomplete until a separately
-authorized compatibility decision resolves this required gate. Future full
-replay still needs task 03 recording and a separately authorized control run.
+writing adds one transport escape. The 2026-10-27 compatibility decision
+preserves that encoding and compares decoded logical values while separately
+enforcing canonical raw encoding. Synthetic tests cover formula prefixes,
+literal apostrophes, missing and extra escapes; ordinary CSV comparisons stay
+literal. The reference, engine and exported content remain unchanged.
+Future full replay still needs task 03 recording and a separately authorized
+control run.

@@ -2,7 +2,8 @@
 
 Mismatch messages contain counts/column names, never private cell contents.
 Normalization intentionally does not collapse internal spaces, case, punctuation,
-formula escapes, or row duplicates.
+or row duplicates. Only explicitly identified current client CSVs decode the
+spreadsheet transport escape, after validating its exact canonical encoding.
 """
 from collections import Counter
 import csv
@@ -65,7 +66,8 @@ def text(value):
     return "\n".join(line.rstrip() for line in value.removeprefix("\ufeff").replace("\r\n", "\n").split("\n"))
 
 
-def csv_table(path):
+def csv_table(path, *, spreadsheet_escaped=False):
+    """Read literal legacy cells by default; decode only known current exports."""
     with Path(path).open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         columns = reader.fieldnames
@@ -74,6 +76,17 @@ def csv_table(path):
         rows = list(reader)
     if any(None in row or any(v is None for v in row.values()) for row in rows):
         raise AssertionError("ragged CSV row")
+    if spreadsheet_escaped:
+        from marketsrecon.csvio import read_csv, spreadsheet_cell
+        decoded_columns, decoded = read_csv(path, spreadsheet_escaped=True)
+        if decoded_columns != columns or len(decoded) != len(rows):
+            raise AssertionError("spreadsheet CSV shape changed while reading")
+        # Validate the wire representation too: missing required escapes must
+        # fail even when the unsafe raw value equals the legacy logical value.
+        if any(raw[key] != spreadsheet_cell(logical[key])
+               for raw, logical in zip(rows, decoded) for key in columns):
+            raise AssertionError("noncanonical spreadsheet CSV encoding")
+        rows = decoded
     return columns, rows
 
 
@@ -97,8 +110,10 @@ def assert_rows(actual, expected, *, context="rows", ordered=False):
         )
 
 
-def assert_csv(actual, expected, *, ordered=False):
-    ac, ar = csv_table(actual)
+def assert_csv(actual, expected, *, ordered=False, spreadsheet_escaped=False):
+    # The encoding option applies to actual/current output only. In particular,
+    # a leading apostrophe in the legacy reference is never auto-decoded.
+    ac, ar = csv_table(actual, spreadsheet_escaped=spreadsheet_escaped)
     ec, er = csv_table(expected)
     if set(ac) != set(ec):
         raise AssertionError("CSV columns differ")
@@ -130,8 +145,8 @@ def assert_xlsx(actual, expected):
     assert_rows(ar, er, context=Path(actual).name, ordered=True)
 
 
-def assert_twins(csv_path, xlsx_path):
-    cc, cr = csv_table(csv_path)
+def assert_twins(csv_path, xlsx_path, *, spreadsheet_escaped=False):
+    cc, cr = csv_table(csv_path, spreadsheet_escaped=spreadsheet_escaped)
     xc, xr = xlsx_table(xlsx_path)
     if cc != xc:
         raise AssertionError("CSV/XLSX columns/order differ")

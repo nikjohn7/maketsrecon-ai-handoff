@@ -104,6 +104,13 @@ Consequence: no complete no-model replay of extraction or validation is possible
 
 Each check names its inputs and its comparison. "Normalized" means: UTF-8 without BOM, CRLF folded, trailing whitespace stripped, rows compared as dictionaries keyed by the column header, order-insensitive unless stated.
 
+D4 CSV compatibility (decided 2026-10-27): newly generated client CSVs use
+the product's existing reversible spreadsheet encoding. Verify that raw
+encoding, then decode exactly once through the explicit product reader
+before comparing logical values. Legacy qv3 CSVs are read literally, without
+decoding. XLSX values remain native text. This changes no reference file or
+hash; the full policy is in `PRODUCT_PLAN.md` section 10.
+
 | # | Check | Inputs needed | Stage exercised | Comparison | Confidence in feasibility |
 | --- | --- | --- | --- | --- | --- |
 | D1 | Fixture integrity | every file in section 2 | none (guard) | SHA-256 equals the recorded value; intake documents against `intake-manifest.json` | certain |

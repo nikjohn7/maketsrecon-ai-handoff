@@ -1,8 +1,8 @@
 # Task 02 - Deterministic qv3 regression checks and replay coverage inventory
 
-Status: INCOMPLETE - implemented and independently reviewed 2026-10-27;
-required D4 export comparison fails on three CSV spreadsheet-escaping cells.
-Task 01 dependency complete. No required gate waived or reference changed.
+Status: COMPLETE - 2026-10-27. All mandatory acceptance checks passed after
+the user-authorized D4 CSV compatibility resolution. D9 unavailability is
+documented; D10 recorded-decision replay passes. Reference unchanged.
 Milestone: M1 (bounded deterministic regression checks).
 
 ## Objective
@@ -56,6 +56,11 @@ the plan requires for M1.
    expectation is "unavailable" unless demonstrated.
 4. Normalized comparison helper (BOM, newlines, whitespace, dict rows,
    order-insensitive, cell-by-cell XLSX). No byte comparison of XLSX or DOCX.
+   CSV compatibility resolution authorized 2026-10-27: only known regenerated
+   client CSVs decode the product's existing reversible spreadsheet encoding;
+   verify canonical raw encoding separately and compare decoded logical
+   values with literal qv3 CSV/native XLSX values. Default comparisons remain
+   literal. See `PRODUCT_PLAN.md` section 10; no engine or fixture change.
 5. `REPLAY_COVERAGE.md`: for each pipeline stage, inputs available, exercised
    or not, comparison method, and known gaps. This is the M1 deliverable.
 
@@ -89,8 +94,8 @@ the plan requires for M1.
 
 ## Completion evidence
 
-Recorded 2026-10-27 (Australia/Melbourne). Implementation is committed for
-review, but task 02 is not complete: the required positive suite exits 1.
+Completed 2026-10-27 (Australia/Melbourne). All required acceptance gates pass.
+This completes task 02 only; M1 recording and an authorized control run remain.
 
 ### Dependencies and implemented boundary
 
@@ -128,15 +133,14 @@ every child command; `-B` provides the equivalent direct invocation.
 MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
 ```
 
-Overall exit 1, correctly retaining the positive regression failure. Child
-commands and their observed summaries:
+Overall exit 0. Child commands and their observed summaries:
 
 | Exact command (environment noted below) | Result |
 | --- | --- |
-| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc` | FAIL: `1 failed, 21 passed in 74.33s`; only `test_d4_export` failed. D1, D2, D3, D5, D6, D7, D8, D11 and D10 passed; D9's assertion documents unavailability, not rescoring. |
+| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: `22 passed in 73.53s`. All mandatory checks and D10 pass; D9's assertion documents unavailability, not rescoring. D4 reproduces 225 client rows, 45 review rows and 88 failures, with matching logical CSV/XLSX values and canonical CSV encoding. |
 | `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT` unset | Expected exit 1: `22 errors in 0.03s`, every test prints `qv3 reference unavailable: set MR_POC_ROOT...`. |
 | `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT` set to the runner's external synthetic corrupt root | Expected exit 1: `22 errors in 0.03s`, every test prints `qv3 reference unavailable: altered...`. Only synthetic corrupt text at the first pinned relative path was created; no original was copied or modified. |
-| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short` with `MR_POC_ROOT` unset | PASS: `502 passed, 464 subtests passed in 1.78s`, zero skips; default discovery remains unit-only. |
+| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short` with `MR_POC_ROOT` unset | PASS: `510 passed, 464 subtests passed in 1.79s`, zero skips; default discovery remains unit-only. |
 
 The runner compared full directory listings and existing-file size/mtime
 metadata, including ignored paths: `product: 0 changed entries`,
@@ -145,11 +149,14 @@ unchanged`. All scratch outputs were removed at fixture/process teardown.
 
 Additional checks:
 
-- `env -u MR_POC_ROOT PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -p no:cacheprovider tests/unit/test_qv3_support.py -q`:
-  `6 passed in 0.07s`. Synthetic cases exercise BOM/newline/whitespace,
+- `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider tests/unit/test_qv3_support.py tests/unit/test_csvio.py -q`:
+  `21 passed in 0.12s`. Synthetic cases exercise BOM/newline/whitespace,
   duplicate multiplicity, ordering, headers/ragged CSVs, XLSX cells/formulas,
   known-prefix path normalization, missing/altered document guards and path
-  containment.
+  containment, current-format round trips, preservation of legacy apostrophes
+  and rejection of missing/extra escapes.
+- `env MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider tests/regression/test_qv3.py::test_d4_export -q`:
+  `1 passed in 0.41s` before the complete acceptance rerun.
 - `git diff --check`: PASS. Integrated staged diff reviewed before commit;
   only task 02 tests/support, acceptance tooling and documentation included.
 - `git -C ../poc --no-optional-locks status --short --branch`: clean POC
@@ -166,26 +173,29 @@ A second read-only agent reviewed the integrated comparator, reconstruction,
 tests, acceptance runner and D9/D10 coverage statements. Its D8 finding
 (combined rows lacked the split evidence/source audit) was resolved by
 sharing that audit across split and combined rows and checking combined
-failure structure. The reviewer rechecked the fix and reported no remaining
-blocking code or documentation findings. Independently ran: helper suite
-6 passed; focused D10 1 passed; D7/D9 4 passed. The reviewer explicitly
-approved the D10 replay boundary statement and strict remaining D4 failure.
+failure structure. The reviewer approved the D10 replay boundary and also
+reviewed the D4 compatibility implementation and policy amendments with no
+findings. It independently ran the helper/CSV suite (21 passed in 0.09s)
+and focused D4 (1 passed in 0.40s), and approved the final policy documentation.
 
-### Remaining issue and recommended next work
+### CSV compatibility resolution and recommended next work
 
 D4 reproduces the required 225 client rows, 45 review rows and 88 failure
 rows. Both generated XLSX files match the saved package cell by cell.
-Strict CSV comparisons fail at output CSV logical records 81 and 89
+Literal raw CSV comparisons differ at output CSV logical records 81 and 89
 (`Locator`) and failure CSV logical record 28 (`Evidence / notes`), counting
 the header as record 1. Each saved cell begins with an apostrophe; the
 product writer's existing spreadsheet escaping prefixes another apostrophe.
-Generated CSV/XLSX literal-cell comparisons report the same three cells.
+Those transport differences remain intentional and visible in the raw files.
 
-This is an observable serialization difference in the existing product, not
-a missing fixture or unavailable replay boundary. The brief excludes engine
-changes to make checks pass; no escaping behavior, comparison rule or
-reference was changed to conceal it. Resolve the CSV escaping compatibility
-expectation in a separately authorized follow-up, then rerun acceptance.
-Task 03 (artifact recording with fake runners) remains the next numbered
-implementation task and can proceed independently; it does not waive D4 or
-authorize a real control run.
+The user authorized resolving the CSV compatibility expectation on 2026-10-27.
+The recorded decision keeps existing engine escaping: compare the logical
+values of known regenerated client CSVs through the existing explicit reader,
+while verifying every raw cell has exactly the canonical encoding. The legacy
+reference is never decoded. Missing required escapes fail, extra escapes
+remain content differences, and default comparisons remain literal. All D4
+comparisons now pass with no engine or reference changes.
+
+No task 02 issue remains open. Recommended next: task 03, model artifact
+recording with fake runners. It does not authorize a real control run or
+complete the remaining M1 recording/control requirements by itself.

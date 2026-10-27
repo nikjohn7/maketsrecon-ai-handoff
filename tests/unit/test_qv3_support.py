@@ -61,6 +61,47 @@ def test_xlsx_compares_cells_and_preserves_row_order(tmp_path):
         assert_xlsx(a, b)
 
 
+def test_current_client_csv_preserves_legacy_values_and_native_xlsx(tmp_path):
+    from marketsrecon.csvio import write_csv, write_csv_and_xlsx
+    values = ["=1+1", "+2", "-3", "@SUM(A1)", "'literal", "'=literal", "''literal", "'", "ordinary"]
+    encoded = ["'=1+1", "'+2", "'-3", "'@SUM(A1)", "''literal", "''=literal", "'''literal", "''", "ordinary"]
+    rows = [{"value": v} for v in values]
+    legacy = write_csv(tmp_path / "legacy.csv", ("value",), rows, spreadsheet_safe=False)
+    current, workbook = write_csv_and_xlsx(tmp_path / "current.csv", ("value",), rows)
+    assert [r["value"] for r in csv_table(current)[1]] == encoded
+    assert csv_table(legacy)[1] == rows  # Literal apostrophes remain in qv3.
+    assert csv_table(current, spreadsheet_escaped=True)[1] == rows
+    with pytest.raises(AssertionError):
+        assert_csv(current, legacy)  # Default comparison stays literal.
+    assert_csv(current, legacy, spreadsheet_escaped=True)
+    assert_twins(current, workbook, spreadsheet_escaped=True)
+    with pytest.raises(AssertionError):
+        assert_twins(current, workbook)
+
+
+@pytest.mark.parametrize("unsafe", ["=1+1", "+2", "-3", "@SUM(A1)", "'literal", "'"])
+def test_current_client_csv_requires_the_transport_escape(tmp_path, unsafe):
+    import csv
+    path = tmp_path / "unsafe.csv"
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["value"])
+        writer.writerow([unsafe])
+    with pytest.raises(AssertionError, match="noncanonical spreadsheet CSV encoding"):
+        # Decoding alone could accept an unsafe =/+/-/@ cell unchanged.
+        csv_table(path, spreadsheet_escaped=True)
+
+
+def test_current_client_csv_extra_escape_is_a_content_change(tmp_path):
+    from marketsrecon.csvio import write_csv
+    legacy = write_csv(tmp_path / "legacy.csv", ("value",), [{"value": "'literal"}], spreadsheet_safe=False)
+    current = write_csv(tmp_path / "current.csv", ("value",), [{"value": "''literal"}])
+    # Canonical encoding is valid, but the additional literal quote is data.
+    assert csv_table(current, spreadsheet_escaped=True)[1] == [{"value": "''literal"}]
+    with pytest.raises(AssertionError):
+        assert_csv(current, legacy, spreadsheet_escaped=True)
+
+
 def test_generated_paths_only_normalize_the_known_prefix():
     from pathlib import Path
     chunks = [{"chunk_id": "pdf:p1-2", "locator": "p.1-2", "source_path": "/scratch/id/input.pdf"}]

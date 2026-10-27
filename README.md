@@ -42,7 +42,9 @@ implementation hashes cover the new package paths and file set, so they are
 not comparable to the POC implementation hash.
 
 Client CSV exports escape formula-leading text and their XLSX counterparts
-write it as text. The pipeline's internal `output.csv` and reconciliation
+write it as text. The CSV encoding also prefixes a leading apostrophe with
+another apostrophe so reading the known format restores the original value.
+The pipeline's internal `output.csv` and reconciliation
 audits preserve raw evidence for machine interchange; do not open those files
 in a spreadsheet. Use the client exports for spreadsheet review. When
 re-exporting a client failure CSV written by this version, pass
@@ -73,9 +75,11 @@ features are needed and authorized.
 
 Default pytest discovery runs `tests/unit` only. The explicit regression suite
 implements the bounded deterministic qv3 checks described in
-`REPLAY_COVERAGE.md`. Its required export gate currently reports three CSV
-escaping differences; task 02 remains incomplete. With the variable unset,
-every check errors with `qv3 reference unavailable`:
+`REPLAY_COVERAGE.md`. D4 checks both the CSV encoding and its logical cell
+values: only newly generated client CSVs
+are decoded with the explicit current-format reader, and their raw escaping
+is separately checked. Legacy references remain literal. With the
+variable unset, every check errors with `qv3 reference unavailable`:
 
 ```sh
 env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider tests/regression

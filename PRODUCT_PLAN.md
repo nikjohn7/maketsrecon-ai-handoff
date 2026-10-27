@@ -1,7 +1,7 @@
 # Markets Recon - Product Master Plan
 
 Status: amended planning baseline, M0 decisions recorded, before code migration.
-Updated: 2026-10-26 (Australia/Melbourne).
+Updated: 2026-10-27 (Australia/Melbourne).
 Product directory: `/Users/nikhil/Documents/nik-coding/marketsRecon/product`.
 Intended repository name: `maketsrecon-ai-handoff`.
 
@@ -217,6 +217,18 @@ Therefore:
 - Reuse saved model outputs only where their format and completeness support a documented replay boundary; never invent missing verdicts from final rows.
 
 M1 must produce an explicit replay coverage inventory: inputs available, stages exercised, stages not exercised and comparison method.
+
+### CSV compatibility (decided 2026-10-27)
+
+Keep the product's existing spreadsheet escaping. D4 compares logical cell
+values after decoding exactly one transport escape from known, newly
+generated client CSVs with the product reader's explicit
+`spreadsheet_escaped=True` option. It also verifies that every raw generated
+cell has the canonical current encoding, so missing required escapes fail.
+The legacy qv3 CSVs remain literal and are never decoded or rewritten;
+leading apostrophes in their content remain significant. Native XLSX cells
+compare directly with decoded CSV values and the saved XLSX reference.
+No format guessing, global apostrophe stripping or fixture changes are allowed.
 
 ### Recording future runs
 

@@ -58,12 +58,16 @@ def test_d4_export(qv3, scratch):
     for stem in ("output-client", "failures-client"):
         for compare, suffix in ((assert_csv, ".csv"), (assert_xlsx, ".xlsx")):
             try:
-                compare(scratch / (stem + suffix), base / "client-package" / (stem + suffix))
+                # Only regenerated CSVs use the product's protected encoding.
+                # Validate that encoding, then compare logical cells to qv3.
+                options = {"spreadsheet_escaped": True} if suffix == ".csv" else {}
+                compare(scratch / (stem + suffix), base / "client-package" / (stem + suffix), **options)
             except AssertionError as exc:
                 differences.append(str(exc))
-        # Compare regenerated twins too (CSV escaping is a real observable change).
+        # XLSX holds native text; CSV's transport escape must decode to it.
         try:
-            assert_twins(scratch / (stem + ".csv"), scratch / (stem + ".xlsx"))
+            assert_twins(scratch / (stem + ".csv"), scratch / (stem + ".xlsx"),
+                         spreadsheet_escaped=True)
         except AssertionError as exc:
             differences.append(stem + ": " + str(exc))
     assert not differences, "D4: " + "; ".join(differences)
