@@ -1,6 +1,6 @@
 # Task 02 - Deterministic qv3 regression checks and replay coverage inventory
 
-Status: NOT STARTED. Depends on task 01 only. Amended 2026-10-26 after
+Status: READY. Task 01 completed 2026-10-27. Amended 2026-10-26 after
 independent review (scratch policy, complete D1 scope, narrowed D6/D9/D10,
 mandatory versus conditional checks).
 Milestone: M1 (bounded deterministic regression checks).

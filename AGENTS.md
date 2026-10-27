@@ -25,9 +25,10 @@ transcripts or POC run history into current-state documentation.
   `43120761b0b1...`). Record seed provenance in the commit that seeds.
 - Do not copy POC run history, deliverables, pilot material, launcher or
   combine scripts, or client-derived documents into this source tree.
-- Client-derived fixtures are never committed to Git. They live in the agreed
-  private location (decision pending, see `FIXTURE_INVENTORY.md`). A missing
-  private fixture must fail or skip a regression check visibly, never pass it.
+- Client-derived fixtures are never committed to Git. The qv3 reference stays
+  in place in the read-only POC (see `FIXTURE_INVENTORY.md` section 5). Missing
+  or altered private references must error visibly in the required regression
+  suite, never skip silently or pass.
 
 ## 3. Safeguards that must survive every change
 
@@ -99,7 +100,9 @@ A refactor commit must not change `prompts/*.md` or the taxonomy.
 - Tests run with `python -m pytest` (or unittest discovery) from the repo
   root. No test may need network, a model CLI, or files outside the repo
   unless it skips visibly when they are absent and is not part of the
-  required regression gate.
+  required regression gate. The mandatory qv3 regression suite is the explicit
+  exception: it reads the in-place POC reference and must fail visibly when the
+  reference is missing or altered.
 
 ## 9. Unresolved client questions
 
