@@ -73,8 +73,9 @@ A refactor commit must not change `prompts/*.md` or the taxonomy.
 
 ## 6. Delegation
 
-- One lead agent per active task. At most two workers under one lead, one
-  level of delegation, clear file ownership.
+- One lead agent per active task. Start with at most two sub-agents; use three
+  or four only when absolutely necessary. Allow at most four sub-agents under
+  one lead, one level of delegation, and clear file ownership.
 - Parallel writers use separate branches or worktrees. The lead owns
   integration and final validation.
 - No concurrent redesign of shared contracts (schemas, result contract,
