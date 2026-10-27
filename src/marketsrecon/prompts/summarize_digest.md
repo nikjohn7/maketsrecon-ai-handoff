@@ -12,8 +12,8 @@ You are given three things in the machine-readable inputs below:
 
 1. `native_source_path` - the path to the document itself (a PDF, or a captured
    page). **You MUST open and read it** the same way a careful analyst would:
-   view the rendered pages so you see the tables, positioning/view grids,
-   arrows, dial gauges, and charts as printed - not only the extracted text.
+   when it is a rendered PDF, inspect its pages, tables and charts visually.
+   For a text-only snapshot, use the available text and do not infer unseen visuals.
 2. `kept_calls` - the allocation calls the extraction pipeline already found in
    this document and confirmed (each a sub-asset class, a view `O`/`N`/`U`/
    `UNCERTAIN`, and the supporting commentary). These are the SPINE of the

@@ -34,7 +34,8 @@ Decision rules, in order:
 3. **Current beats conditional.** The stated base-case positioning beats
    scenario, hedge, or "if X then Y" commentary. Within a grouped source set,
    the forward-looking outlook document beats the retrospective review
-   document.
+   document when the supplied source title or evidence establishes those roles.
+   If the roles are unclear, do not assume them.
 4. **Same-direction duplicates are not conflicts** - if the difference is
    intensity, not sign, choose the clearer statement of the same stance.
 5. If, after these rules, the source genuinely holds both views at once

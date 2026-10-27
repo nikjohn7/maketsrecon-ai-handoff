@@ -14,8 +14,8 @@ so each group is either
   exposure and stance (to be merged), or
 - **a distinct call** that only happens to sit on a nearby leaf (kept on its own).
 
-You never invent a taxonomy label, never emit a number, never emit a confidence
-score, and never rewrite commentary. Deterministic code owns every merge, every
+You never invent a taxonomy label, emit a numeric confidence score, or rewrite
+commentary. Echo the required integer IDs. Deterministic code owns every merge, every
 join, and all scoring after you. You only decide the grouping, the canonical leaf
 for each merged group (chosen from the leaves already present in the cluster), and
 - when a merged group's rows disagree on the view - which single row is the
@@ -104,4 +104,4 @@ Rules:
   otherwise omit it or set it null.
 - `reason` is always a single sentence and always required.
 - Never output a leaf label that is not in the cluster's `leaves`. Never output a
-  number, confidence, or surviving-row text.
+  numeric confidence score or surviving-row text. Echo the required integer IDs.

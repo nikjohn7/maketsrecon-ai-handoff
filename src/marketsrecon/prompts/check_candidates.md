@@ -171,8 +171,8 @@ Rules:
   - A house-stance graphic is present but reading it requires interpretation
     (ambiguous dial position, unclear label, or mildly inferred pairing of
     dial to asset) →
-    `pass` with `evidence_strength: thin` or `adequate`, depending on how much
-    ambiguity remains.
+    mark each affected answer `unclear`, with `evidence_strength: thin` or
+    `adequate` as warranted, and explain the uncertainty in the note.
   - Graphic does not show the claim, contradicts it, or cannot be found →
     `supports_view: fail` or `asset_match: fail` as appropriate, with a note
     saying what was missing or contradictory.

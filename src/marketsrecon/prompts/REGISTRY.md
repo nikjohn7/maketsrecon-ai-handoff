@@ -2,7 +2,8 @@
 
 ## Product seed - 2026-10-27
 
-The 13 retained runtime prompts are unchanged from the verified seed baseline.
+The 13 retained runtime prompts were seeded from the verified baseline; later
+product corrections are recorded in the current asset manifest.
 This catalog's historical local run link was replaced with a descriptive
 reference to satisfy the product source-boundary check. Full seed hashes and
 exclusions are recorded in `SEED_PROVENANCE.md` at the repository root.
@@ -67,7 +68,7 @@ either one collective `same_claim` call (2+ rows merged onto a `canonical_leaf`
 chosen from the cluster's own locked labels) or a `distinct` call kept on its own.
 When a merged group's rows disagree on view, the model names the single
 most-relevant `primary_row_id` whose call survives. The model never invents a
-label, number, confidence, or surviving-row text; deterministic code owns every
+label, confidence score, or surviving-row text; required IDs are echoed; deterministic code owns every
 merge, the taxonomy-field rebuild, and all scoring. Any contract violation
 (non-partition, canonical not in the cluster, missing primary on a conflicting-view
 merge, malformed/failed response) fails **closed** to `needs_human` for that whole
@@ -78,7 +79,7 @@ model default. Parsed by `reconcile.parse_nearleaf`. No template vars. Inputs
 (label/category/asset_class/canva_grouping/locked_order), and `rows[]`
 (row_id/leaf/view/source_title/date/full_commentary/candidate_reason).
 
-### `find_date.md` - v1 (2026-07-10)
+### `find_date.md` - DEFERRED (not packaged) - v1 (2026-07-10)
 
 The date-hunt agent for the post-run date backfill (`src/datefill.py`). One
 call per undated source. The model reads the pre-extracted `document_text` (and,
@@ -179,7 +180,7 @@ the digest stage shares the same Sonnet 5.5 pin (at medium effort). The agreed
 escalation if a sample reads flat is claude/opus/medium. Inputs (appended JSON): firm, digests[], final_calls[] (with
 `unresolved`/`views`/`divergence` for unresolved keys), sources[].
 
-### `crosscheck_conflicts.md` - v1.1 (2026-10-25)
+### `crosscheck_conflicts.md` - DEFERRED (not packaged) - v1.1 (2026-10-25)
 
 Published-level precedence applies only to house stances: "a printed
 house-stance dial/positioning grid" replaces "a printed dial/positioning grid".
@@ -188,7 +189,7 @@ their scores or grid cells, a zero or midpoint reading, a raw weight with no
 stated neutral/benchmark - gain no precedence unless the source adopts them as
 its position or recommendation (pairs with `conventions.md` v1.4).
 
-### `crosscheck_conflicts.md` - v1 (2026-07-07)
+### `crosscheck_conflicts.md` - DEFERRED (not packaged) - v1 (2026-07-07)
 
 The post-run firm cross-check's one agent step (`src/crosscheck.py`, v1 pre-37
 wave instruction set 3). Runs once, batched over ALL `conflicting_views` groups
@@ -599,7 +600,7 @@ so the call cannot reach High. Default engine claude/claude-opus-5-5/high (model
 2026-10-23; `--checker-engine/--checker-model/--checker-effort`). Inputs (appended JSON):
 source_id, firm, source_title, candidates[] with echoed `index`.
 
-### `scout_groups.md` - v1 (2026-07-07)
+### `scout_groups.md` - DEFERRED (not packaged) - v1 (2026-07-07)
 
 The pre-run companion scout (`src/scout.py`, standalone - not part of the run
 pipeline). Runs once over source **metadata only** (firm, title, date - never

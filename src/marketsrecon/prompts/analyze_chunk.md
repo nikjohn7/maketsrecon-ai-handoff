@@ -173,8 +173,8 @@ directional prose inferences even when that numerical baseline is unavailable.
   country's equities `U`; persistent fiscal-slippage discussion → that issuer's
   sovereigns `U`). You **should** emit these where the bridge is clear - they
   surface analyst-style reads - but under strict rules:
-  - cite the **verbatim prose spans** that ground the inference, exactly like any
-    other prose call (same evidence contract; `evidence_kind: prose`);
+  - cite the **verbatim spans** that ground the inference and use the evidence
+    kind required by the Evidence rules, including `visual` for designed layouts;
   - **single step only** - one bridge from the prose to the leaf, never a chained
     chain of speculation;
   - **the bridge starts from the source's own argument about that asset** - an

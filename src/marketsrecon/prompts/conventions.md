@@ -61,7 +61,8 @@ input however precisely it can be read.
 - Map by **sign, not intensity**: "slightly bullish" is still `O`.
 - `O` - overweight; favor/prefer/like; bullish; constructive; Most/More
   Favored; attractive entry point; upgraded to positive. `U` - underweight;
-  bearish; cautious; Less/Least Favored; avoid/reduce/trim/exited. `N` -
+  bearish; cautious; Less/Least Favored; avoid/exited. Reductions and trims
+  follow the resulting-stance rule below. `N` -
   neutral; marketweight; balanced; a "0" on the house's own rating scale; the
   middle tier of a ranked house-preference scale.
 - **The published house level wins over prose tone.** A printed house rating -
@@ -96,7 +97,8 @@ input however precisely it can be read.
 
 ## Implied calls (no "overweight" label required)
 
-- **Portfolio actions are calls**: bought/added → `O`; exited/trimmed → `U`;
+- **Portfolio actions are calls**: bought/added → `O`; exited → `U`; trims and
+  reductions follow the resulting stance above;
   deliberately maintained as an active positive case → `O`. A bare "we hold
   X" with no case attached is not a call.
 - **A directional forecast revision on a priced asset is a call on its leaf**;

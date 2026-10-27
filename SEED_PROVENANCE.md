@@ -10,7 +10,9 @@ Seeded 2026-10-27 (Australia/Melbourne) from the read-only POC.
 
 The following hashes are the full SHA-256 of each POC source file before
 the allowed import/resource changes, reductions or synthetic test rewrites.
-The 13 runtime prompts, taxonomy and synthetic PDF are byte-identical.
+At seeding the 13 runtime prompts, taxonomy and synthetic PDF were byte-identical.
+Subsequent product prompt revisions are tracked by `CURRENT_ASSET_HASHES.json`;
+the original source hashes below remain unchanged. The taxonomy remains locked.
 The registry catalog has a product seed note and replaces one historical local
 run link with a descriptive reference to satisfy the required source-path scan.
 This catalog-only adjustment changes no runtime prompt or policy.

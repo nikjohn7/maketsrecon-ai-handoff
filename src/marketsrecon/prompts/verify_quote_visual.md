@@ -19,6 +19,9 @@ source at the cited location:
 - `absent`: the cited page does not contain the quote or the cited page/locator
   cannot be found.
 
+An ellipsis between spans marks omitted source text: verify each span verbatim
+and in document order; omitted text may occur between them.
+
 Fail closed. If you are unsure whether the quote is verbatim, return
 `present_paraphrase` or `absent`, never `present_verbatim`.
 
