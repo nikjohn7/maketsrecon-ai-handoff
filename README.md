@@ -42,7 +42,9 @@ implementation hashes cover the new package paths and file set, so they are
 not comparable to the POC implementation hash.
 
 Client CSV exports escape formula-leading text and their XLSX counterparts
-write it as text. The pipeline's internal `output.csv` and reconciliation
+write it as text. The CSV encoding also prefixes a leading apostrophe with
+another apostrophe so reading the known format restores the original value.
+The pipeline's internal `output.csv` and reconciliation
 audits preserve raw evidence for machine interchange; do not open those files
 in a spreadsheet. Use the client exports for spreadsheet review. When
 re-exporting a client failure CSV written by this version, pass
@@ -71,23 +73,46 @@ features are needed and authorized.
 
 ## Explicit regression suite
 
-Default pytest discovery runs `tests/unit` only. Task 02 will implement the
-qv3 regression checks. The current regression directory contains only a guard;
-with the variable unset, this command must fail with `qv3 reference unavailable`:
+Default pytest discovery runs `tests/unit` only. The explicit regression suite
+implements the bounded deterministic qv3 checks described in
+`REPLAY_COVERAGE.md`. D4 checks both the CSV encoding and its logical cell
+values: only newly generated client CSVs
+are decoded with the explicit current-format reader, and their raw escaping
+is separately checked. Legacy references remain literal. With the
+variable unset, every check errors with `qv3 reference unavailable`:
 
 ```sh
-env -u MR_POC_ROOT .venv/bin/python -m pytest tests/regression
+env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider tests/regression
 ```
 
-The task 02 command is:
+Set `MR_POC_ROOT` to the unchanged POC checkout and run from this repository:
 
 ```sh
-MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -m pytest tests/regression
+MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider tests/regression
 ```
 
 The private reference stays in the POC and must pass its recorded hashes before
 regression checks read it. Missing references error visibly. Do not copy client
 inputs, POC run artifacts or private fixtures into this repository.
+`-B` and `-p no:cacheprovider` prevent test bytecode/cache writes in the
+checkout. Ingest/export/binder writes use external temporary directories,
+removed after each test, including failures.
+
+Run all task 02 acceptance checks, including unset/tampered-reference errors,
+unit tests without the POC variable, directory/file metadata comparisons and
+a second full integrity check:
+
+```sh
+MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+```
+
+Run this with no other agent or editor writing to either repository. The
+product's top-level `.git` is excluded from the listing because the suite
+never writes there; ignored working-tree files remain included.
+
+The tampered-reference case uses synthetic corrupt text in external scratch;
+it never modifies or copies a real reference file. The runner exits nonzero
+while any required positive regression check fails.
 
 ## Installed-package acceptance
 

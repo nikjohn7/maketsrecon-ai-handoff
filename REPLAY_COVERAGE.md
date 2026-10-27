@@ -1,0 +1,121 @@
+# qv3 deterministic replay coverage
+
+Task 02 reads the hash-pinned reference in place through `MR_POC_ROOT`.
+It compares the current product against saved qv3 behavior; qv3 is a
+regression reference, not ground truth. No model stage is rerun.
+
+## Coverage and comparisons
+
+| Stage / check | Available inputs | Exercised | Comparison / gap |
+| --- | --- | --- | --- |
+| D1 integrity | Pinned manifest, 199 artifacts and 32 intake documents | Yes, once before the regression suite | Byte length and SHA-256 for every file; intake manifest must name exactly the 32 pinned documents. Missing, altered or unset reference errors every test. |
+| D2 combine | Three split outputs, internal failures and client failures | Yes, in memory | Header-keyed row multisets, including duplicates: 238 pre-reconcile calls, 269 internal failures, 75 split client failures. |
+| D3 failure folding | 75 split and 13 reconciliation client failure rows | Yes | Product fold/deduplication and canonical label sort reproduce all 88 saved rows in order. |
+| D4 export | Saved 225 final calls, 88 client failures and near-leaf audit | Yes | Product writes external scratch CSV/XLSX. Counts reproduce 225 calls, 45 review rows, 88 failures. Raw generated CSVs must use canonical spreadsheet escaping; decoded logical values match the literal legacy CSVs and native XLSX cells. Both XLSX files match the reference cell by cell. |
+| D5 selective PDF inventory | 15 original Markdown/PDF pairs, 242-page inventory and source metadata | Yes | Every page measure and flag, original input paths and each source's flagged-page list. No threshold changes. |
+| D6 Markdown/paired-PDF ingestion | Same 15 pairs; saved snapshots, chunks, ingest metadata | Yes | Regenerated Markdown and PDF snapshot text, all chunk fields in order, all metadata. Only known generated work prefixes in `source_path`/`pdf_file` are replaced; filenames and remaining fields stay significant. |
+| D7 page checks | Split output rows, original PDFs and 403 saved segment audits | Yes | Saved post-check rows remain identical after the normal CSV write serialization; all before-locator audits reproduce outcome, cited/found pages and after-locator. |
+| D8 structure | Split/combined outputs and failures, manifests, work directories, taxonomy, client twins | Yes | Candidate/kept/failure accounting, required fields, exact hierarchy, source membership/date, origin/locator consistency, own-source flagged PDF pages, chunk/memory coverage and saved CSV/XLSX cells. |
+| D9 confidence rescoring | Saved scores, checker strength, quote match, call language, basis and read-quality metadata | Unavailable | Zero of 238 split/pre-reconcile rows (225 final rows) have all original rubric inputs. See boundary below; boundary tests do not count as rescoring. |
+| D10 exact and near-leaf deterministic reconciliation | 238 pre-reconcile rows, 24 exact-leaf audit entries, 35 near-leaf audit entries and 13 reconcile failure rows | Yes, with recorded decisions | Recorded scope decisions yield 226 rows. Bijective audit mapping yields 12 near-leaf clusters/35 members and 225 final rows. All audit actions, serialized final row fields and ordered failure rows match. See constrained reconstruction below. |
+| D11 Word binder | 13 saved firm-page Markdown files and saved binder | Yes | Ordered paragraph/section text including hyperlinks and PDF-read markers; ZIP bytes, timestamps and layout metadata are not compared. |
+| Analyze / candidate extraction | Kept/failed CSV rows, snapshots, chunk/memory ledgers | No | Original requests, raw responses and full candidate JSON absent; assembly cannot be reconstructed from final rows and called extraction replay. |
+| Evidence validation and assembly (deduplication, sibling tripwire) | Final kept/failed rows, snapshots and memory ledgers | No | Full original candidate/evidence-span sets and categorical checker verdicts absent. D8 audits saved structure; it does not replay validation or assembly decisions. |
+| Checker | Kept strength column and failure messages | No | Original categorical verdicts/raw responses absent. |
+| Arbiter | Failure reason codes and counts | No | Original verdicts/raw responses absent. |
+| Visual verifier | Configuration; zero reference calls | No | No recorded behavior or response to replay. |
+| Shared-evidence gate | Failure rows/flags | No | Group requests and model verdicts absent. |
+| Scope gate judgment | Categorical scope decisions and reasons in audit | No | D10 reuses the saved decisions; it does not recompute the judgment. |
+| Near-leaf judgment | Per-row relationship/mapping decisions in audit | No | D10 reconstructs effective recorded decisions only, not original verdict JSON or judgment. |
+| Digest generation | 15 saved parsed digest JSON files | No | Model prompts/raw responses absent; D1 verifies these files only. |
+| Firm-page generation | 13 saved Markdown pages | No | Model prompts/raw responses absent; D11 consumes the pages without regenerating them. |
+| Group resolver / scout / preflight content check / datefill | Not used in qv3 | No | No exercised reference behavior; deferred modules are not imported. |
+
+## Conditional boundaries
+
+D9 cannot recover `taxonomy_match`, `conflict`, `evidence_kind`, original
+`evidence_spans`, or the checker's `supports_view`, `forward_looking` and
+`asset_match` answers from the saved 22 columns or `ingest_meta.json`.
+The rubric in `confidence.score_candidate` consumes these fields. Read-quality
+inputs alone are insufficient. Neither saved confidence, a final retained
+row nor commentary is used to supply a missing input. No row is rescored.
+
+D10's original audit omits `member_row_ids` and `primary_row_id`. For this
+fixed dataset a canonical effective decision can nevertheless be recovered
+without consulting final output:
+
+1. Match every scope member by firm, leaf, source, view and date; require
+   unique matches and identical recorded verdict/reason within each group.
+2. After exact reconciliation, build candidates/clusters with product code.
+   Match each near-leaf member uniquely by firm, original leaf, source,
+   view and date; require bijective coverage of all 35 audit entries.
+3. The audit contains 33 `distinct`/`kept` singleton groups and exactly one
+   two-member `same_claim` merge, with one `winner`, one `merged`, identical
+   views, canonical leaf and reason. This uniquely partitions each cluster.
+4. The merge's winner supplies its local primary ID. For identical views
+   product code independently chooses the primary by confidence/input order;
+   no model-selected conflicting-view primary is needed here. Singleton
+   primary IDs and original group order are immaterial and not recoverable.
+5. Apply these recorded decisions; require identical audit rows and all 225
+   final serialized rows. Ambiguous mappings, unconsumed audit entries, new
+   merge shapes or conflicting-view merges fail visibly.
+
+This reuses judgments, rather than recovering their original raw JSON.
+The replay uses the product taxonomy and engine functions, with only the two
+judgment functions replaced. `csvio.clean_row`, used by the actual internal
+CSV writers, is applied to in-memory results before comparison. This models
+the existing serialization step; the comparison helper does not strip
+internal spaces or otherwise conceal evidence differences.
+
+## Normalization and write boundary
+
+CSV readers accept UTF-8 with/without BOM. Comparisons fold CRLF to LF and
+strip trailing whitespace per line. Row dictionary keys are column names;
+unordered comparisons use multisets so duplicate counts remain significant.
+Internal spaces, case and punctuation remain significant. Default CSV
+comparisons also preserve escape characters literally. Only D4's known
+newly generated client CSVs opt into the current spreadsheet encoding:
+`csvio.read_csv(spreadsheet_escaped=True)` removes exactly one transport
+escape, and each original raw cell must equal `spreadsheet_cell(decoded)`.
+Missing required escapes fail even when their unsafe values would otherwise
+match the reference; additional escapes remain content differences after
+decoding once. Legacy qv3 cells are never decoded or auto-detected.
+D3, XLSX and saved twins retain row/column order. XLSX comparisons check
+normalized cell values and formula positions, and reject formulas in generated
+workbooks; CSV/XLSX twins compare values only. `None` represents an empty
+cell. qv3 has no cells beginning with `=`, `+`, `-` or `@`, and has three
+apostrophe-leading text cells. Formula protection is covered by
+`tests/unit/test_csvio.py` and `tests/unit/test_export.py`, not D4.
+DOCX comparisons use document text, never binary equality.
+
+Integrity verifies every pinned file but does not reject unpinned additions;
+the checks read only pinned paths.
+
+Already checked segments need not all be `confirmed` or `pdf_read`: the
+reference also has 128 `not_found` and two `ambiguous` outcomes, with page
+references removed as appropriate. D7 preserves those unresolved outcomes
+and replays every saved before-locator audit instead of inventing confirmation.
+
+The documented command disables Python bytecode and pytest's cache provider.
+Replay outputs use per-test `TemporaryDirectory` under `/private/tmp` when
+available, otherwise the system temporary directory, with
+cleanup even when tests fail; pytest's retained `tmp_path` is not used for
+private content. The acceptance runner compares directory listings and file
+metadata in both repositories, excluding only the product's top-level `.git`,
+and rechecks all reference hashes.
+No fixture is copied to durable storage. No engine, prompt, threshold,
+model default, taxonomy or reference hash changes are part of task 02.
+
+## CSV compatibility decision
+
+D4's three raw CSV differences follow the existing product spreadsheet-escaping
+behavior: output CSV logical records 81 and 89
+(`Locator`) and failure CSV logical record 28 (`Evidence / notes`), counting
+the header as record 1. Each originally starts with an apostrophe; current
+writing adds one transport escape. The 2026-10-27 compatibility decision
+preserves that encoding and compares decoded logical values while separately
+enforcing canonical raw encoding. Synthetic tests cover formula prefixes,
+literal apostrophes, missing and extra escapes; ordinary CSV comparisons stay
+literal. The reference, engine and exported content remain unchanged.
+Future full replay still needs task 03 recording and a separately authorized
+control run.

@@ -1,8 +1,8 @@
 # Task 02 - Deterministic qv3 regression checks and replay coverage inventory
 
-Status: READY. Task 01 completed 2026-10-27. Amended 2026-10-26 after
-independent review (scratch policy, complete D1 scope, narrowed D6/D9/D10,
-mandatory versus conditional checks).
+Status: COMPLETE - 2026-10-27. All mandatory acceptance checks passed after
+the user-authorized D4 CSV compatibility resolution. D9 unavailability is
+documented; D10 recorded-decision replay passes. Reference unchanged.
 Milestone: M1 (bounded deterministic regression checks).
 
 ## Objective
@@ -56,6 +56,11 @@ the plan requires for M1.
    expectation is "unavailable" unless demonstrated.
 4. Normalized comparison helper (BOM, newlines, whitespace, dict rows,
    order-insensitive, cell-by-cell XLSX). No byte comparison of XLSX or DOCX.
+   CSV compatibility resolution authorized 2026-10-27: only known regenerated
+   client CSVs decode the product's existing reversible spreadsheet encoding;
+   verify canonical raw encoding separately and compare decoded logical
+   values with literal qv3 CSV/native XLSX values. Default comparisons remain
+   literal. See `PRODUCT_PLAN.md` section 10; no engine or fixture change.
 5. `REPLAY_COVERAGE.md`: for each pipeline stage, inputs available, exercised
    or not, comparison method, and known gaps. This is the M1 deliverable.
 
@@ -89,4 +94,147 @@ the plan requires for M1.
 
 ## Completion evidence
 
-(to be filled)
+Completed 2026-10-27 (Australia/Melbourne). All required acceptance gates pass.
+This completes task 02 only; M1 recording and an authorized control run remain.
+
+### Review findings follow-up (2026-10-27)
+
+The session integrity check is now described accurately, the model guard
+blocks the default runner reached by pre-imported aliases, and the original
+510-test result is labelled as pre-follow-up. A regression test imports the
+alias before fixture setup and traps subprocess calls. An independent agent
+reviewed these changes and found no issues.
+
+| Exact command | Result |
+| --- | --- |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q` | `512 passed, 464 subtests passed in 1.91s` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | `23 passed in 73.20s (0:01:13)` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | Exit 0; positive, unset, tampered and unit gates PASS; product and POC each had 0 changed entries; D1 verified 199 artifacts and 32 intake documents unchanged. |
+| `git diff --check` | PASS, no output. |
+
+### Review follow-up (2026-10-27)
+
+- D10 compares all 13 serialized reconcile failures in order against the
+  literal legacy CSV. A synthetic dropped-row comparison was rejected.
+- XLSX comparison checks formula positions and rejects generated formulas;
+  synthetic formula/text cases cover both checks while twins remain value-only.
+- D9 reads metadata only for the pinned sources; the coverage note documents
+  that integrity does not reject additions.
+- Both scratch users select a portable external base and reject a base within
+  either repository.
+- The runner excludes only product `.git`, prints all changed paths and
+  documents its need for a quiet working tree.
+
+| Exact command | Result |
+| --- | --- |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_qv3_support.py` | `16 passed in 0.12s` |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q` | `512 passed, 464 subtests passed in 1.90s` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | `22 passed in 73.50s (0:01:13)` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | Exit 0; positive, unset, tampered and unit gates PASS; `product: 0 changed entries`, `poc: 0 changed entries`; D1: `199 artifacts + 32 intake documents unchanged`. |
+| `git diff --check` | PASS, no output. |
+
+These follow-up changes require an independent review; the earlier review
+below does not cover them.
+
+### Dependencies and implemented boundary
+
+- Confirmed task 01 COMPLETE and the seeded package available. Verified all
+  199 artifact hashes and 32 intake-document hashes in place before any
+  regression test; repeated that full verification after acceptance.
+- Implemented D1-D8 and D11, the D9 unavailable-input boundary assertion and
+  D10 canonical reconstruction of recorded scope/near-leaf decisions.
+  `REPLAY_COVERAGE.md` records every exercised stage, comparison and gap.
+- D9 unavailable: zero of 238 split/pre-reconcile rows (225 final) retain
+  every rubric input. Missing candidate taxonomy/conflict/evidence inputs
+  and checker answers cannot be recovered from columns or ingest metadata;
+  no saved score or commentary substitutes for them.
+- D10 precondition holds for this dataset: all 24 scope and 35 near-leaf
+  audit entries map uniquely. Twelve near-leaf clusters contain 33 singleton
+  distinct groups and one same-view pair with a unique recorded winner.
+  All 225 final serialized rows and every audit action reproduce exactly.
+  Original verdict JSON, immaterial primary IDs and group ordering remain
+  unavailable; no model judgment is recovered or recomputed.
+- D7 scope clarification: already checked rows include 128 `not_found` and
+  two `ambiguous` segments. These remain unresolved; every one of the 403
+  saved before-locator audits reproduces its recorded outcome and locator.
+- The explicit scratch allowance in scope item 2 governs ingest's temporary
+  document copies. All private replay writes use per-test external
+  `TemporaryDirectory` cleanup, including failed tests. No durable private
+  copy, engine behavior, prompt, model default, taxonomy or reference change.
+
+### Original acceptance commands and results (before review follow-up)
+
+All commands ran from the primary product worktree. The acceptance runner
+sets `PYTHONDONTWRITEBYTECODE=1` and disables pytest's cache provider for
+every child command; `-B` provides the equivalent direct invocation.
+
+```sh
+MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+```
+
+Overall exit 0. Child commands and their observed summaries:
+
+| Exact command (environment noted below) | Result |
+| --- | --- |
+| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: `22 passed in 73.53s`. All mandatory checks and D10 pass; D9's assertion documents unavailability, not rescoring. D4 reproduces 225 client rows, 45 review rows and 88 failures, with matching logical CSV/XLSX values and canonical CSV encoding. |
+| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT` unset | Expected exit 1: `22 errors in 0.03s`, every test prints `qv3 reference unavailable: set MR_POC_ROOT...`. |
+| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short tests/regression` with `MR_POC_ROOT` set to the runner's external synthetic corrupt root | Expected exit 1: `22 errors in 0.03s`, every test prints `qv3 reference unavailable: altered...`. Only synthetic corrupt text at the first pinned relative path was created; no original was copied or modified. |
+| `.venv/bin/python -m pytest -p no:cacheprovider -q --tb=short` with `MR_POC_ROOT` unset | PASS: `510 passed, 464 subtests passed in 1.79s`, zero skips; default discovery remains unit-only. |
+
+The runner compared full directory listings and existing-file size/mtime
+metadata, including ignored paths: `product: 0 changed entries`,
+`poc: 0 changed entries`. Final D1: `199 artifacts + 32 intake documents
+unchanged`. All scratch outputs were removed at fixture/process teardown.
+
+Additional checks:
+
+- `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider tests/unit/test_qv3_support.py tests/unit/test_csvio.py -q`:
+  `21 passed in 0.12s`. Synthetic cases exercise BOM/newline/whitespace,
+  duplicate multiplicity, ordering, headers/ragged CSVs, XLSX cells/formulas,
+  known-prefix path normalization, missing/altered document guards and path
+  containment, current-format round trips, preservation of legacy apostrophes
+  and rejection of missing/extra escapes.
+- `env MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider tests/regression/test_qv3.py::test_d4_export -q`:
+  `1 passed in 0.41s` before the complete acceptance rerun.
+- `git diff --check`: PASS. Integrated staged diff reviewed before commit;
+  only task 02 tests/support, acceptance tooling and documentation included.
+- `git -C ../poc --no-optional-locks status --short --branch`: clean POC
+  worktree on its existing branch; `git -C ../poc rev-parse HEAD` remained
+  `b4194044e9045a61265def9fe49661f130ef6416`.
+- `git worktree list`: work ran in the primary product worktree on new
+  branch `task/02-deterministic-regression-checks`. No task worktree was
+  created; unrelated pre-existing detached worktrees were not touched.
+- No model/API call, paid control, publish, push or deployment.
+
+### Independent review
+
+A second read-only agent reviewed the integrated comparator, reconstruction,
+tests, acceptance runner and D9/D10 coverage statements. Its D8 finding
+(combined rows lacked the split evidence/source audit) was resolved by
+sharing that audit across split and combined rows and checking combined
+failure structure. The reviewer approved the D10 replay boundary and also
+reviewed the D4 compatibility implementation and policy amendments with no
+findings. It independently ran the helper/CSV suite (21 passed in 0.09s)
+and focused D4 (1 passed in 0.40s), and approved the final policy documentation.
+
+### CSV compatibility resolution and recommended next work
+
+D4 reproduces the required 225 client rows, 45 review rows and 88 failure
+rows. Both generated XLSX files match the saved package cell by cell.
+Literal raw CSV comparisons differ at output CSV logical records 81 and 89
+(`Locator`) and failure CSV logical record 28 (`Evidence / notes`), counting
+the header as record 1. Each saved cell begins with an apostrophe; the
+product writer's existing spreadsheet escaping prefixes another apostrophe.
+Those transport differences remain intentional and visible in the raw files.
+
+The user authorized resolving the CSV compatibility expectation on 2026-10-27.
+The recorded decision keeps existing engine escaping: compare the logical
+values of known regenerated client CSVs through the existing explicit reader,
+while verifying every raw cell has exactly the canonical encoding. The legacy
+reference is never decoded. Missing required escapes fail, extra escapes
+remain content differences, and default comparisons remain literal. All D4
+comparisons now pass with no engine or reference changes.
+
+No task 02 issue remains open. Recommended next: task 03, model artifact
+recording with fake runners. It does not authorize a real control run or
+complete the remaining M1 recording/control requirements by itself.
