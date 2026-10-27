@@ -97,6 +97,21 @@ the plan requires for M1.
 Completed 2026-10-27 (Australia/Melbourne). All required acceptance gates pass.
 This completes task 02 only; M1 recording and an authorized control run remain.
 
+### Review findings follow-up (2026-10-27)
+
+The session integrity check is now described accurately, the model guard
+blocks the default runner reached by pre-imported aliases, and the original
+510-test result is labelled as pre-follow-up. A regression test imports the
+alias before fixture setup and traps subprocess calls. An independent agent
+reviewed these changes and found no issues.
+
+| Exact command | Result |
+| --- | --- |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q` | `512 passed, 464 subtests passed in 1.91s` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | `23 passed in 73.20s (0:01:13)` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | Exit 0; positive, unset, tampered and unit gates PASS; product and POC each had 0 changed entries; D1 verified 199 artifacts and 32 intake documents unchanged. |
+| `git diff --check` | PASS, no output. |
+
 ### Review follow-up (2026-10-27)
 
 - D10 compares all 13 serialized reconcile failures in order against the
@@ -147,7 +162,7 @@ below does not cover them.
   `TemporaryDirectory` cleanup, including failed tests. No durable private
   copy, engine behavior, prompt, model default, taxonomy or reference change.
 
-### Exact acceptance commands and results
+### Original acceptance commands and results (before review follow-up)
 
 All commands ran from the primary product worktree. The acceptance runner
 sets `PYTHONDONTWRITEBYTECODE=1` and disables pytest's cache provider for

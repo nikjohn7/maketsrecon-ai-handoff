@@ -27,6 +27,7 @@ def no_models_or_network(qv3, monkeypatch):
 
     monkeypatch.setattr(llm, "call", forbidden)
     monkeypatch.setattr(llm, "call_parsed", forbidden)
+    monkeypatch.setattr(llm, "_default_runner", forbidden)
     monkeypatch.setattr(requests.sessions.Session, "request", forbidden)
 
 

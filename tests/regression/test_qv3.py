@@ -6,6 +6,7 @@ import re
 
 import pytest
 
+from marketsrecon.run import call_parsed as imported_call_parsed
 from tests.qv3_support import (
     COMBINED, RUNS, SPLITS, assert_csv, assert_rows, assert_twins, assert_xlsx,
     csv_table, docx_text, normalize_work_paths, sources, text,
@@ -19,6 +20,19 @@ def read_json(path):
 def test_d1_integrity(qv3):
     # The autouse session fixture hashes the complete manifest before any test.
     assert qv3.is_dir()
+
+
+def test_model_guard_blocks_preimported_alias(scratch, monkeypatch):
+    import subprocess
+
+    def unexpected_subprocess(*args, **kwargs):
+        raise AssertionError("model subprocess must not start")
+
+    monkeypatch.setattr(subprocess, "run", unexpected_subprocess)
+    prompt = scratch / "synthetic-prompt.md"
+    prompt.write_text("synthetic prompt", encoding="utf-8")
+    with pytest.raises(pytest.fail.Exception, match="must not call models or the network"):
+        imported_call_parsed(prompt, {}, engine="claude", parser=lambda value: value)
 
 
 @pytest.mark.parametrize("source_name,target,count", [

@@ -8,7 +8,7 @@ regression reference, not ground truth. No model stage is rerun.
 
 | Stage / check | Available inputs | Exercised | Comparison / gap |
 | --- | --- | --- | --- |
-| D1 integrity | Pinned manifest, 199 artifacts and 32 intake documents | Yes, before every regression test | Byte length and SHA-256 for every file; intake manifest must name exactly the 32 pinned documents. Missing, altered or unset reference errors every test. |
+| D1 integrity | Pinned manifest, 199 artifacts and 32 intake documents | Yes, once before the regression suite | Byte length and SHA-256 for every file; intake manifest must name exactly the 32 pinned documents. Missing, altered or unset reference errors every test. |
 | D2 combine | Three split outputs, internal failures and client failures | Yes, in memory | Header-keyed row multisets, including duplicates: 238 pre-reconcile calls, 269 internal failures, 75 split client failures. |
 | D3 failure folding | 75 split and 13 reconciliation client failure rows | Yes | Product fold/deduplication and canonical label sort reproduce all 88 saved rows in order. |
 | D4 export | Saved 225 final calls, 88 client failures and near-leaf audit | Yes | Product writes external scratch CSV/XLSX. Counts reproduce 225 calls, 45 review rows, 88 failures. Raw generated CSVs must use canonical spreadsheet escaping; decoded logical values match the literal legacy CSVs and native XLSX cells. Both XLSX files match the reference cell by cell. |
