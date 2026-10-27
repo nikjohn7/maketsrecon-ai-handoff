@@ -245,12 +245,11 @@ def test_d9_unavailable_inputs(qv3):
     # the original candidate taxonomy match/conflict or categorical verdict.
     missing = {"taxonomy_match", "conflict", "evidence_kind", "evidence_spans",
                "supports_view", "forward_looking", "asset_match"}
-    for split in SPLITS:
+    for i, split in enumerate(SPLITS, 1):
         columns, rows = csv_table(qv3 / RUNS / split / "output.csv")
         assert rows and missing.isdisjoint(columns)
-        for folder in (qv3 / RUNS / "work" / split).iterdir():
-            if folder.is_dir():
-                assert missing.isdisjoint(read_json(folder / "ingest_meta.json"))
+        for source in sources(qv3, i):
+            assert missing.isdisjoint(read_json(qv3 / RUNS / "work" / split / source.source_id / "ingest_meta.json"))
     columns, rows = csv_table(qv3 / COMBINED / "output.csv")
     assert len(rows) == 225 and missing.isdisjoint(columns)
 
@@ -278,3 +277,7 @@ def test_d10_reconcile_recorded_decisions(qv3, monkeypatch):
     # exact semantics in memory; the strict comparator stays unchanged.
     assert_rows([clean_row(row) for row in result.output_rows],
                 csv_table(base / "output.csv")[1], context="D10 final rows")
+    saved_failures = csv_table(base / "reconcile-failures-client.csv")[1]
+    assert len(saved_failures) == 13
+    assert_rows([clean_row(f.client_row()) for f in exact.failures + result.failures],
+                saved_failures, context="D10 reconcile failures", ordered=True)

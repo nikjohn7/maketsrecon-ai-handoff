@@ -106,6 +106,10 @@ a second full integrity check:
 MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
 ```
 
+Run this with no other agent or editor writing to either repository. The
+product's top-level `.git` is excluded from the listing because the suite
+never writes there; ignored working-tree files remain included.
+
 The tampered-reference case uses synthetic corrupt text in external scratch;
 it never modifies or copies a real reference file. The runner exits nonzero
 while any required positive regression check fails.

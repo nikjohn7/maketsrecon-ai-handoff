@@ -17,7 +17,7 @@ regression reference, not ground truth. No model stage is rerun.
 | D7 page checks | Split output rows, original PDFs and 403 saved segment audits | Yes | Saved post-check rows remain identical after the normal CSV write serialization; all before-locator audits reproduce outcome, cited/found pages and after-locator. |
 | D8 structure | Split/combined outputs and failures, manifests, work directories, taxonomy, client twins | Yes | Candidate/kept/failure accounting, required fields, exact hierarchy, source membership/date, origin/locator consistency, own-source flagged PDF pages, chunk/memory coverage and saved CSV/XLSX cells. |
 | D9 confidence rescoring | Saved scores, checker strength, quote match, call language, basis and read-quality metadata | Unavailable | Zero of 238 split/pre-reconcile rows (225 final rows) have all original rubric inputs. See boundary below; boundary tests do not count as rescoring. |
-| D10 exact and near-leaf deterministic reconciliation | 238 pre-reconcile rows, 24 exact-leaf audit entries, 35 near-leaf audit entries | Yes, with recorded decisions | Recorded scope decisions yield 226 rows. Bijective audit mapping yields 12 near-leaf clusters/35 members and 225 final rows. All audit actions and serialized final row fields match. See constrained reconstruction below. |
+| D10 exact and near-leaf deterministic reconciliation | 238 pre-reconcile rows, 24 exact-leaf audit entries, 35 near-leaf audit entries and 13 reconcile failure rows | Yes, with recorded decisions | Recorded scope decisions yield 226 rows. Bijective audit mapping yields 12 near-leaf clusters/35 members and 225 final rows. All audit actions, serialized final row fields and ordered failure rows match. See constrained reconstruction below. |
 | D11 Word binder | 13 saved firm-page Markdown files and saved binder | Yes | Ordered paragraph/section text including hyperlinks and PDF-read markers; ZIP bytes, timestamps and layout metadata are not compared. |
 | Analyze / candidate extraction | Kept/failed CSV rows, snapshots, chunk/memory ledgers | No | Original requests, raw responses and full candidate JSON absent; assembly cannot be reconstructed from final rows and called extraction replay. |
 | Evidence validation and assembly (deduplication, sibling tripwire) | Final kept/failed rows, snapshots and memory ledgers | No | Full original candidate/evidence-span sets and categorical checker verdicts absent. D8 audits saved structure; it does not replay validation or assembly decisions. |
@@ -80,9 +80,16 @@ escape, and each original raw cell must equal `spreadsheet_cell(decoded)`.
 Missing required escapes fail even when their unsafe values would otherwise
 match the reference; additional escapes remain content differences after
 decoding once. Legacy qv3 cells are never decoded or auto-detected.
-D3, XLSX and saved twins retain row/column order. XLSX values are
-read cell by cell, including literal formulas; `None` represents an empty
-cell. DOCX comparisons use document text, never binary equality.
+D3, XLSX and saved twins retain row/column order. XLSX comparisons check
+normalized cell values and formula positions, and reject formulas in generated
+workbooks; CSV/XLSX twins compare values only. `None` represents an empty
+cell. qv3 has no cells beginning with `=`, `+`, `-` or `@`, and has three
+apostrophe-leading text cells. Formula protection is covered by
+`tests/unit/test_csvio.py` and `tests/unit/test_export.py`, not D4.
+DOCX comparisons use document text, never binary equality.
+
+Integrity verifies every pinned file but does not reject unpinned additions;
+the checks read only pinned paths.
 
 Already checked segments need not all be `confirmed` or `pdf_read`: the
 reference also has 128 `not_found` and two `ambiguous` outcomes, with page
@@ -90,10 +97,12 @@ references removed as appropriate. D7 preserves those unresolved outcomes
 and replays every saved before-locator audit instead of inventing confirmation.
 
 The documented command disables Python bytecode and pytest's cache provider.
-Replay outputs use per-test `TemporaryDirectory` under `/private/tmp`, with
+Replay outputs use per-test `TemporaryDirectory` under `/private/tmp` when
+available, otherwise the system temporary directory, with
 cleanup even when tests fail; pytest's retained `tmp_path` is not used for
-private content. The acceptance runner compares full directory listings and
-file metadata in both repositories and rechecks all reference hashes.
+private content. The acceptance runner compares directory listings and file
+metadata in both repositories, excluding only the product's top-level `.git`,
+and rechecks all reference hashes.
 No fixture is copied to durable storage. No engine, prompt, threshold,
 model default, taxonomy or reference hash changes are part of task 02.
 

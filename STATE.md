@@ -10,20 +10,22 @@ independent of deferred evaluation/crosscheck modules. Operational paths use
 the invocation directory; assets and provenance use the installed package.
 Runtime prompt corrections have separate hashes, and the locked 396-leaf
 taxonomy includes the authorized Canada category correction. The unit suite
-passes 510 tests and 464 subtests without skips; task 01 verified an external
+passes 512 tests and 464 subtests without skips; task 01 verified an external
 wheel install and all seven CLI help/resource checks. Default discovery is
 unit-only; explicit qv3 checks verify 199 artifacts and 32 documents before
 replay and error when `MR_POC_ROOT` is unavailable or altered. Task 02 is
 complete with all 22 regression tests passing; D4 checks canonical CSV
 encoding and compares decoded current values with literal legacy values.
-D10 reproduces 225 final rows from recorded decisions; D9 confidence rescoring
-is unavailable.
+D10 reproduces 225 final rows and 13 ordered failures from recorded decisions;
+D9 confidence rescoring is unavailable. Generated XLSX comparisons reject
+formula cells, and D9 reads pinned source paths only.
 The private reference remains in the unchanged POC, and replay writes use
 external temporary directories with cleanup. No model run, deployment or
 client application has been created.
 
 ## Recent Changes
 
+- 2026-10-27: Strengthened deterministic regression comparisons and acceptance scratch and listing checks; follow-up independent review remains pending.
 - 2026-10-27: Completed independently reviewed deterministic regression checks, coverage inventory and external-scratch acceptance; resolved CSV compatibility while preserving engine escaping and reference hashes.
 - 2026-10-27: Corrected the `RE - Canada` category to North America with user authorization and pinned the updated taxonomy hash.
 - 2026-10-27: Corrected review findings in validation, source handling, evidence, reconciliation, exports and prompts; recorded current asset hashes.

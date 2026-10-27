@@ -10,6 +10,7 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import tempfile
 
 
 RUNS = Path("client-runs/runs-23102026-16rows")
@@ -21,6 +22,18 @@ REFERENCE = REPO / "reference/qv3_reference.json"
 
 class ReferenceUnavailable(ValueError):
     pass
+
+
+def scratch_base():
+    private_tmp = Path('/private/tmp')
+    return private_tmp if private_tmp.is_dir() else Path(tempfile.gettempdir())
+
+
+def safe_scratch_base(poc):
+    base = scratch_base().resolve()
+    if base.is_relative_to(REPO.resolve()) or base.is_relative_to(Path(poc).resolve()):
+        raise ValueError('scratch base must be outside product and POC repositories')
+    return base
 
 
 def reference_path(root, relative):
@@ -126,7 +139,10 @@ def xlsx_table(path):
     try:
         if len(workbook.worksheets) != 1:
             raise AssertionError("expected one XLSX worksheet")
-        values = list(workbook.active.values)
+        cells = list(workbook.active.iter_rows())
+        values = [[cell.value for cell in row] for row in cells]
+        formulas = {(row_index, column_index) for row_index, row in enumerate(cells)
+                    for column_index, cell in enumerate(row) if cell.data_type == 'f'}
     finally:
         workbook.close()
     if not values:
@@ -134,12 +150,16 @@ def xlsx_table(path):
     columns = [text(v) for v in values[0]]
     if not all(columns) or len(set(columns)) != len(columns):
         raise AssertionError("missing/duplicate XLSX headers")
-    return columns, [{key: text(v) for key, v in zip(columns, row)} for row in values[1:]]
+    return columns, [{key: text(v) for key, v in zip(columns, row)} for row in values[1:]], formulas
 
 
 def assert_xlsx(actual, expected):
-    ac, ar = xlsx_table(actual)
-    ec, er = xlsx_table(expected)
+    ac, ar, af = xlsx_table(actual)
+    ec, er, ef = xlsx_table(expected)
+    if af != ef:
+        raise AssertionError('XLSX formula positions differ')
+    if af:
+        raise AssertionError('generated XLSX contains formula cells')
     if ac != ec:
         raise AssertionError("XLSX columns/order differ")
     assert_rows(ar, er, context=Path(actual).name, ordered=True)
@@ -147,7 +167,7 @@ def assert_xlsx(actual, expected):
 
 def assert_twins(csv_path, xlsx_path, *, spreadsheet_escaped=False):
     cc, cr = csv_table(csv_path, spreadsheet_escaped=spreadsheet_escaped)
-    xc, xr = xlsx_table(xlsx_path)
+    xc, xr, _ = xlsx_table(xlsx_path)
     if cc != xc:
         raise AssertionError("CSV/XLSX columns/order differ")
     assert_rows(cr, xr, context="CSV/XLSX cells", ordered=True)

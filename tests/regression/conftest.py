@@ -6,7 +6,7 @@ import tempfile
 import pytest
 
 
-from tests.qv3_support import REPO, ReferenceUnavailable, verify_reference
+from tests.qv3_support import REPO, ReferenceUnavailable, safe_scratch_base, verify_reference
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -32,9 +32,9 @@ def no_models_or_network(qv3, monkeypatch):
 
 @pytest.fixture
 def scratch(qv3):
-    # Explicit external base, independent of TMPDIR and pytest --basetemp.
+    # Prefer /private/tmp; otherwise use the system temp directory, checked externally.
     # TemporaryDirectory removes even failed replay outputs at fixture teardown.
-    with tempfile.TemporaryDirectory(prefix="mr-qv3-", dir="/private/tmp") as name:
+    with tempfile.TemporaryDirectory(prefix="mr-qv3-", dir=safe_scratch_base(qv3)) as name:
         path = Path(name).resolve()
         assert not path.is_relative_to(REPO) and not path.is_relative_to(qv3)
         yield path

@@ -61,6 +61,38 @@ def test_xlsx_compares_cells_and_preserves_row_order(tmp_path):
         assert_xlsx(a, b)
 
 
+def test_xlsx_rejects_formula_cells_and_formula_position_differences(tmp_path):
+    from openpyxl import Workbook
+    def write(path, formula):
+        wb = Workbook()
+        wb.active.append(['value'])
+        cell = wb.active.cell(2, 1, '=1+1')
+        if not formula:
+            cell.data_type = 's'
+        wb.save(path)
+        wb.close()
+    formula, literal = tmp_path / 'formula.xlsx', tmp_path / 'literal.xlsx'
+    write(formula, True)
+    write(literal, False)
+    with pytest.raises(AssertionError, match='formula positions differ'):
+        assert_xlsx(literal, formula)
+    with pytest.raises(AssertionError, match='formula positions differ'):
+        assert_xlsx(formula, literal)
+    with pytest.raises(AssertionError, match='contains formula'):
+        assert_xlsx(formula, formula)
+
+
+def test_scratch_base_fallback_and_containment(tmp_path, monkeypatch):
+    from tests import qv3_support as support
+    monkeypatch.setattr(support, 'scratch_base', lambda: tmp_path / 'product' / 'tmp')
+    monkeypatch.setattr(support, 'REPO', tmp_path / 'product')
+    with pytest.raises(ValueError, match='outside product and POC'):
+        support.safe_scratch_base(tmp_path / 'poc')
+    monkeypatch.setattr(support, 'scratch_base', lambda: tmp_path / 'poc' / 'tmp')
+    with pytest.raises(ValueError, match='outside product and POC'):
+        support.safe_scratch_base(tmp_path / 'poc')
+
+
 def test_current_client_csv_preserves_legacy_values_and_native_xlsx(tmp_path):
     from marketsrecon.csvio import write_csv, write_csv_and_xlsx
     values = ["=1+1", "+2", "-3", "@SUM(A1)", "'literal", "'=literal", "''literal", "'", "ordinary"]

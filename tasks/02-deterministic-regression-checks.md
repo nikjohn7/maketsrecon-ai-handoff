@@ -97,6 +97,30 @@ the plan requires for M1.
 Completed 2026-10-27 (Australia/Melbourne). All required acceptance gates pass.
 This completes task 02 only; M1 recording and an authorized control run remain.
 
+### Review follow-up (2026-10-27)
+
+- D10 compares all 13 serialized reconcile failures in order against the
+  literal legacy CSV. A synthetic dropped-row comparison was rejected.
+- XLSX comparison checks formula positions and rejects generated formulas;
+  synthetic formula/text cases cover both checks while twins remain value-only.
+- D9 reads metadata only for the pinned sources; the coverage note documents
+  that integrity does not reject additions.
+- Both scratch users select a portable external base and reject a base within
+  either repository.
+- The runner excludes only product `.git`, prints all changed paths and
+  documents its need for a quiet working tree.
+
+| Exact command | Result |
+| --- | --- |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_qv3_support.py` | `16 passed in 0.12s` |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q` | `512 passed, 464 subtests passed in 1.90s` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | `22 passed in 73.50s (0:01:13)` |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | Exit 0; positive, unset, tampered and unit gates PASS; `product: 0 changed entries`, `poc: 0 changed entries`; D1: `199 artifacts + 32 intake documents unchanged`. |
+| `git diff --check` | PASS, no output. |
+
+These follow-up changes require an independent review; the earlier review
+below does not cover them.
+
 ### Dependencies and implemented boundary
 
 - Confirmed task 01 COMPLETE and the seeded package available. Verified all

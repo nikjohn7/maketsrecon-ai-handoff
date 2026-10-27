@@ -13,15 +13,18 @@ import tempfile
 sys.dont_write_bytecode = True
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-from tests.qv3_support import REFERENCE, ReferenceUnavailable, verify_reference
+from tests.qv3_support import REFERENCE, ReferenceUnavailable, safe_scratch_base, verify_reference
 import json
 
 
 def listing(root):
-    # Include ignored files and Git metadata. Also detect edits to existing
+    # Include ignored files, excluding only the product's top-level Git directory.
+    # Also detect edits to existing
     # files, not only newly created paths. Do not follow directory symlinks.
     result = {}
     for directory, dirs, files in os.walk(root):
+        if Path(directory) == REPO and root == REPO:
+            dirs[:] = [name for name in dirs if name != '.git']
         for name in [*dirs, *files]:
             path = Path(directory) / name
             stat = path.lstat()
@@ -51,6 +54,11 @@ def main():
     except ReferenceUnavailable as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    try:
+        scratch = safe_scratch_base(poc)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "GIT_OPTIONAL_LOCKS": "0"}
     env.pop("PYTEST_ADDOPTS", None)
     command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", "--tb=short"]
@@ -62,7 +70,7 @@ def main():
                negative="set MR_POC_ROOT") and okay
     # Do not alter or copy any real fixture. D1 encounters this synthetic
     # corrupt file first and must stop all checks before reading other data.
-    with tempfile.TemporaryDirectory(prefix="mr-qv3-negative-", dir="/private/tmp") as name:
+    with tempfile.TemporaryDirectory(prefix="mr-qv3-negative-", dir=scratch) as name:
         pins = json.loads(REFERENCE.read_text())
         relative = next(iter(pins["files"]))
         corrupt = Path(name) / relative
@@ -78,7 +86,7 @@ def main():
                          if before[root].get(path) != after.get(path))
         print(f"Directory/content metadata gate {root.name}: {len(changed)} changed entries", flush=True)
         if changed:
-            print("Changed paths: " + ", ".join(changed[:10]))
+            print("Changed paths: " + ", ".join(changed))
             okay = False
     verify_reference(poc)
     print("D1 after suite: 199 artifacts + 32 intake documents unchanged", flush=True)
