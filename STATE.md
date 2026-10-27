@@ -22,13 +22,13 @@ has been created.
 
 ## Recent Changes
 
-- 2026-10-27: Corrected review findings in validation, source handling, evidence, reconciliation, exports and prompts; recorded current asset hashes and review evidence in task 04.
+- 2026-10-27: Corrected review findings in validation, source handling, evidence, reconciliation, exports and prompts; recorded current asset hashes.
 - 2026-10-27: Seeded and independently reviewed the engine package, synthetic unit fixtures, package resources and local development hooks; recorded acceptance evidence in task 01.
 - 2026-10-26: Approved migration and fixture boundaries, pinned the qv3 reference hashes, and recorded packaged-application delivery decisions.
 
 ## Next / Open
 
-- Task 04: the locked taxonomy assigns `RE - Canada` to a UK category; an authorized taxonomy owner must resolve the locked-source inconsistency. Review threads could not be accessed in this environment.
+- Ask the client whether the locked taxonomy's `RE - Canada` category should remain `Alts - Real Estate - UK` or be corrected to `Alts - Real Estate - North America`.
 - Recommended next: `tasks/02-deterministic-regression-checks.md` (READY). Implement the mandatory deterministic checks and explicit replay coverage inventory against the in-place qv3 reference.
 - `tasks/03-model-artifact-recording.md` is also READY after task 01; it authorizes fake-runner recording work only, with any real control run requiring separate authorization.
 - Full extraction/checker/reconciliation/summary replay remains unavailable from qv3 because the original model requests and verdicts were not recorded.
