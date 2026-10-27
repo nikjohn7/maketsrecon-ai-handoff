@@ -100,7 +100,9 @@ A refactor commit must not change `prompts/*.md` or the taxonomy.
 - Tests run with `python -m pytest` (or unittest discovery) from the repo
   root. No test may need network, a model CLI, or files outside the repo
   unless it skips visibly when they are absent and is not part of the
-  required regression gate.
+  required regression gate. The mandatory qv3 regression suite is the explicit
+  exception: it reads the in-place POC reference and must fail visibly when the
+  reference is missing or altered.
 
 ## 9. Unresolved client questions
 

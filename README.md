@@ -41,6 +41,14 @@ the invocation directory; use absolute paths when invoking elsewhere.
 implementation hashes cover the new package paths and file set, so they are
 not comparable to the POC implementation hash.
 
+Client CSV exports escape formula-leading text and their XLSX counterparts
+write it as text. The pipeline's internal `output.csv` and reconciliation
+audits preserve raw evidence for machine interchange; do not open those files
+in a spreadsheet. Use the client exports for spreadsheet review. When
+re-exporting a client failure CSV written by this version, pass
+`--failures-spreadsheet-escaped` to restore the original cell text before
+writing the new CSV and XLSX. Do not use that option for arbitrary older CSVs.
+
 Read-only CLI discovery, without invoking a model:
 
 ```sh
