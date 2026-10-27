@@ -19,6 +19,29 @@ PYTHON_TOOLS = {"pip", "pip3", "pytest", "py.test", "alembic", "uvicorn", "fasta
 SEPARATORS = {";", "&&", "||", "|", "&", "\n"}
 
 
+def _has_shell_construct(command: str) -> bool:
+    quote = ""
+    escaped = False
+    for index, char in enumerate(command):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and quote != "'":
+            escaped = True
+            continue
+        if char == "'" and quote != '"':
+            quote = "" if quote else "'"
+            continue
+        if char == '"' and quote != "'":
+            quote = "" if quote else '"'
+            continue
+        if quote != "'" and (char == "`" or command[index:index + 2] == "$("):
+            return True
+        if not quote and char in "()":
+            return True
+    return False
+
+
 def reason_for_command(command: str) -> str | None:
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
@@ -27,6 +50,12 @@ def reason_for_command(command: str) -> str | None:
         tokens = list(lexer)
     except ValueError:
         return "Cannot check shell command; use a directly quoted command."
+    # Shell compound commands and substitutions contain nested command starts
+    # that the simple lexer cannot reliably identify. Fail closed for them.
+    if any(token in {"if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "{", "}"} for token in tokens) or _has_shell_construct(command):
+        return "Cannot check shell compound commands or substitutions; use separate simple commands."
+    if any(Path(token).name in {"sh", "bash", "zsh", "dash"} for token in tokens):
+        return "Cannot check commands passed through a shell; use separate simple commands."
     active = False
     at_start = True
     skip_next = False

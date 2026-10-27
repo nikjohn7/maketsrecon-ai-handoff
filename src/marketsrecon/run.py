@@ -348,6 +348,7 @@ def run_pipeline(
 
     arbiter = _make_arbiter(
         conventions,
+        source_infos=source_infos,
         engine=arbiter_engine,
         model=arbiter_model,
         effort=arbiter_effort,
@@ -766,6 +767,7 @@ def _context_fields(
 def _make_arbiter(
     conventions_text: str,
     *,
+    source_infos: dict[str, SourceInfo] | None = None,
     engine: str,
     model: str | None,
     effort: str | None,
@@ -789,6 +791,7 @@ def _make_arbiter(
                 {
                     "index": index,
                     "source_id": item.candidate.source_id,
+                    "source_title": (source_infos[item.candidate.source_id].source if source_infos and item.candidate.source_id in source_infos else ""),
                     "view": item.candidate.view,
                     "call_language": item.candidate.call_language,
                     "evidence_kind": item.candidate.evidence_kind,
@@ -1052,7 +1055,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--engine", choices=("claude", "codex"), default="codex")
     parser.add_argument(
         "--model",
-        default="gpt-6.1-sol",
+        default=None,
         help="model for the analyze run: with --engine codex one of "
         f"{', '.join(CODEX_MODELS)} (default gpt-6.1-sol); required with --engine claude",
     )
@@ -1192,7 +1195,8 @@ def main() -> int:
     group_notes_text = None
     grouper_model, grouper_effort = args.grouper_model, args.grouper_effort
     try:
-        model, effort = resolve_engine_settings(args.engine, args.model, args.effort)
+        analyze_model = args.model if args.model is not None else ("gpt-6.1-sol" if args.engine == "codex" else None)
+        model, effort = resolve_engine_settings(args.engine, analyze_model, args.effort)
         checker_model, checker_effort = resolve_engine_settings(
             args.checker_engine, args.checker_model, args.checker_effort
         )

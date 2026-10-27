@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any
 
 
@@ -249,9 +250,9 @@ def _optional_basis(value: dict[str, Any]) -> str:
     """Parse the optional `basis` field. Absent => `stated` (backward-compat for
     frozen candidates written before the field existed). Present => must be a
     valid basis choice."""
-    item = value.get("basis")
-    if item is None:
+    if "basis" not in value:
         return DEFAULT_BASIS
+    item = value["basis"]
     if not isinstance(item, str) or item not in VALID_BASIS:
         raise SchemaError(f"basis must be one of {', '.join(VALID_BASIS)}")
     return item
@@ -273,8 +274,14 @@ def _require_delta_fields(
     # magnitude.
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise SchemaError("delta_value must be a number")
+    try:
+        delta = float(raw)
+    except OverflowError as exc:
+        raise SchemaError("delta_value must be finite") from exc
+    if not math.isfinite(delta):
+        raise SchemaError("delta_value must be finite")
     unit = _require_choice(value, "delta_unit", VALID_DELTA_UNITS)
-    return float(raw), unit
+    return delta, unit
 
 
 def _require_choice(value: dict[str, Any], field: str, choices: tuple[str, ...]) -> str:

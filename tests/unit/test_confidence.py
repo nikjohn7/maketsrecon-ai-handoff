@@ -973,13 +973,13 @@ class SyntheticForecastRescoreTest(unittest.TestCase):
         candidate = _candidate(
             sub_asset_class="Emerging Markets Equities", basis="stated",
             evidence_kind="visual", evidence_quote="Synthetic EM overweight indicator",
-            locator="p.4 - 'Synthetic allocation' views table", call_language="explicit",
+            locator="p.4 - 'Synthetic allocation' views table", call_language="explicit_dial",
         )
         result = score_candidate(
             candidate, taxonomy=self.taxonomy,
             snapshot_text=_healthy_snapshot("Synthetic EM overweight indicator views table"),
         )
-        self.assertEqual(96, result.confidence)
+        self.assertEqual(100, result.confidence)
         self.assertEqual("High", result.band)
         self.assertEqual("", result.cap_reason)
 

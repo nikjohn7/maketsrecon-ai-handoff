@@ -45,7 +45,7 @@ import pdfplumber
 from marketsrecon.commentary import PDF_READ_MARKER, Commentary, Segment, commentary_from_row, row_columns
 from marketsrecon.confidence import normalize_quote_text
 from marketsrecon.csvio import read_csv, write_csv
-from marketsrecon.ingest import PROJECT_ROOT
+from marketsrecon.resources import invocation_root
 
 NOTE_PREFIX = "Page check:"
 
@@ -276,7 +276,7 @@ def pdf_map_from_sources(sources_csv: Path) -> dict[str, Path]:
         raw = (row.get("pdf_file") or "").strip()
         if not raw:
             continue
-        path = PROJECT_ROOT / raw
+        path = invocation_root() / raw
         if not path.exists():
             raise FileNotFoundError(f"pdf_file '{raw}' for '{row[title_column]}' does not exist")
         mapping[row[title_column].strip().lower()] = path
@@ -355,6 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="failures-client.csv to re-export alongside (default: the one next to --output)",
     )
+    parser.add_argument("--failures-spreadsheet-escaped", action="store_true", help="decode a failures CSV written using the current spreadsheet-safe encoding")
     return parser
 
 
@@ -369,10 +370,10 @@ def main(argv: list[str] | None = None) -> int:
     columns, rows = read_csv(args.output)
     checked, audit = page_check(rows, pdf_map_from_sources(args.sources))
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    write_csv(args.out_dir / "output.csv", tuple(columns) if columns else OUTPUT_COLUMNS, checked)
+    write_csv(args.out_dir / "output.csv", tuple(columns) if columns else OUTPUT_COLUMNS, checked, spreadsheet_safe=False)
     write_csv(args.out_dir / "pagecheck-audit.csv", AUDIT_COLUMNS, audit)
     failures_csv = args.failures or args.output.parent / "failures-client.csv"
-    failure_rows = read_csv(failures_csv)[1] if failures_csv.exists() else None
+    failure_rows = read_csv(failures_csv, spreadsheet_escaped=args.failures_spreadsheet_escaped)[1] if failures_csv.exists() else None
     write_client_files(args.out_dir, checked, failure_rows)
     summary = render_summary(audit, len(rows))
     (args.out_dir / "pagecheck-summary.md").write_text(summary, encoding="utf-8")

@@ -53,29 +53,44 @@ def clean_row(row: Mapping[str, object]) -> dict[str, str]:
     return {key: clean_cell(value) for key, value in row.items()}
 
 
+def spreadsheet_cell(value: object) -> str:
+    """Escape formula-like text in a CSV intended for spreadsheet users."""
+    text = clean_cell(value)
+    return "'" + text if text.startswith(("=", "+", "-", "@", "'")) else text
+
+
 def write_csv(
     path: str | Path,
     columns: Sequence[str],
     rows: Iterable[Mapping[str, object]],
+    *, spreadsheet_safe: bool = True,
 ) -> Path:
-    """Write `rows` under `columns` as BOM-prefixed UTF-8 with single-line
-    cells. Extra keys in a row are ignored, missing keys are written blank."""
+    """Write BOM-prefixed CSV, escaping spreadsheet formulas by default.
+
+    Set spreadsheet_safe=False only for machine-interchange files whose exact
+    text must be read back. Such files must not be opened in a spreadsheet.
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("w", newline="", encoding=CSV_ENCODING) as handle:
         writer = csv.DictWriter(handle, fieldnames=list(columns), extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            writer.writerow(clean_row(row))
+            writer.writerow({key: spreadsheet_cell(value) for key, value in row.items()} if spreadsheet_safe else clean_row(row))
     return target
 
 
-def read_csv(path: str | Path) -> tuple[list[str], list[dict[str, str]]]:
+def read_csv(path: str | Path, *, spreadsheet_escaped: bool = False) -> tuple[list[str], list[dict[str, str]]]:
     """Read a CSV written by this module (or any UTF-8 CSV, BOM or not).
     Returns (column names, rows)."""
     with Path(path).open(newline="", encoding=CSV_ENCODING) as handle:
         reader = csv.DictReader(handle)
         rows = [dict(row) for row in reader]
+        if spreadsheet_escaped:
+            for row in rows:
+                for key, value in row.items():
+                    if isinstance(value, str) and len(value) > 1 and value[0] == "'" and value[1] in "=+-@'":
+                        row[key] = value[1:]
         return list(reader.fieldnames or []), rows
 
 
@@ -107,6 +122,9 @@ def write_xlsx(
     for row in rows:
         cleaned = clean_row(row)
         sheet.append([cleaned.get(name, "") for name in names])
+        for cell in sheet[sheet.max_row]:
+            if cell.data_type == "f":
+                cell.data_type = "s"
         row_count += 1
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = f"A1:{get_column_letter(len(names))}{row_count + 1}"
@@ -127,6 +145,6 @@ def write_csv_and_xlsx(
     rows: Sequence[Mapping[str, object]],
 ) -> tuple[Path, Path]:
     """Write `<path>` as CSV and `<path with .xlsx>` as a workbook."""
-    csv_path = write_csv(path, columns, rows)
+    csv_path = write_csv(path, columns, rows, spreadsheet_safe=True)
     xlsx_path = write_xlsx(csv_path.with_suffix(".xlsx"), columns, rows)
     return csv_path, xlsx_path

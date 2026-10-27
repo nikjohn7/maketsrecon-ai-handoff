@@ -270,6 +270,12 @@ class ParseLegacyTest(unittest.TestCase):
         self.assertEqual("Q", parsed.segments[0].evidence)
         self.assertEqual("p.4", parsed.segments[0].locator)
 
+    def test_legacy_related_asset_note_is_not_part_of_locator(self) -> None:
+        row = {"Source": "Doc A", "Full Commentary": "R. Evidence: Q. Locator: p.4. Merged from related assets: 'Other'."}
+        parsed = commentary_from_row(row)
+        self.assertEqual("p.4", parsed.segments[0].locator)
+        self.assertIn("Merged from related assets:", parsed.notes)
+
 
 if __name__ == "__main__":
     unittest.main()

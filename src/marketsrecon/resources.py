@@ -8,4 +8,7 @@ from pathlib import Path
 PACKAGE_ROOT = Path(__file__).resolve().parent
 PROMPTS_DIR = PACKAGE_ROOT / "prompts"
 TAXONOMY_DIR = PACKAGE_ROOT / "taxonomy"
-PROJECT_ROOT = Path.cwd()
+
+def invocation_root() -> Path:
+    """Resolve relative operational paths against the current invocation."""
+    return Path.cwd()

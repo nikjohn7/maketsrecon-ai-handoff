@@ -1234,7 +1234,7 @@ def _nearleaf_merge(
     """Merge members onto the validated canonical leaf, rebuilding ALL four
     taxonomy output fields from marketsrecon.taxonomy (never just Sub-Asset Class). The
     primary row's view survives; Source/URL/Date pipe-joined; commentary labeled
-    and ||||-merged with the primary first; confidence = max; review forced."""
+    and ||||-merged with the primary first; primary confidence; review forced."""
     ordered = [primary, *[m for m in members if m is not primary]]
     merged = dict(primary.raw)
     merged.update(taxonomy.output_fields_for(canonical_leaf))  # all 4 taxonomy fields
@@ -1243,7 +1243,7 @@ def _nearleaf_merge(
     merged["URL"] = _pipe_join_dedupe([m.url for m in members])
     merged["Date"] = _pipe_join_dedupe([m.date for m in members])
     merged.update(_merged_commentary_columns(ordered))
-    merged["confidence"] = str(max((m.confidence or 0) for m in members))
+    merged["confidence"] = primary.raw.get("confidence", "")
     merged["band"] = primary.band
     # A near-leaf merge is a judgment (related leaves read as one call): the
     # survivor is flagged and says which assets were folded in, so the flag is
@@ -1255,7 +1255,7 @@ def _nearleaf_merge(
         + ", ".join(f"'{leaf}'" for leaf in others)
         + f" (read as one call on '{canonical_leaf}'; review recommended).",
     )
-    merged["review_flag"] = "review"
+    merged["review_flag"] = _or_review_flags(["review", *[m.review_flag for m in members]])
     return merged
 
 
@@ -1676,8 +1676,8 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
     reconcile failure rows (client-shaped, for inspection / combine)."""
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path = write_csv(out_dir / "output.csv", OUTPUT_COLUMNS, result.output_rows)
-    audit_path = write_csv(out_dir / "reconcile-audit.csv", AUDIT_COLUMNS, result.audit_rows)
+    output_path = write_csv(out_dir / "output.csv", OUTPUT_COLUMNS, result.output_rows, spreadsheet_safe=False)
+    audit_path = write_csv(out_dir / "reconcile-audit.csv", AUDIT_COLUMNS, result.audit_rows, spreadsheet_safe=False)
 
     summary_path = out_dir / "reconcile-summary.md"
     summary_path.write_text(render_summary(result, paths), encoding="utf-8")
@@ -1686,6 +1686,7 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
         out_dir / "reconcile-failures-client.csv",
         CLIENT_FAILURE_COLUMNS,
         [failure.client_row() for failure in result.failures],
+        spreadsheet_safe=True,
     )
 
     # The client-facing twin (structured commentary, no diagnostics, BOM + xlsx).
@@ -1704,7 +1705,7 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
     # Phase 3 artifacts, written only when the near-leaf pass ran.
     if result.near_leaf is not None:
         written["nearleaf_audit"] = write_csv(
-            out_dir / "reconcile-nearleaf-audit.csv", NEARLEAF_AUDIT_COLUMNS, result.near_leaf.audit_rows
+            out_dir / "reconcile-nearleaf-audit.csv", NEARLEAF_AUDIT_COLUMNS, result.near_leaf.audit_rows, spreadsheet_safe=False
         )
         written["coverage"] = write_csv(
             out_dir / "taxonomy-coverage-review.csv", COVERAGE_COLUMNS, result.near_leaf.coverage_rows

@@ -22,12 +22,13 @@ import unittest
 
 from marketsrecon import preflight, reconcile, summarize
 from marketsrecon.run import build_parser
+from marketsrecon.engine_settings import resolve_engine_settings
 
 
 class RunCliMatrixTest(unittest.TestCase):
     def test_bare_run_resolves_to_the_matrix(self) -> None:
         args = build_parser().parse_args(["--sources", "sources.csv", "--run-id", "x"])
-        self.assertEqual(("codex", "gpt-6.1-sol", "high"), (args.engine, args.model, args.effort))
+        self.assertEqual(("codex", None, "high"), (args.engine, args.model, args.effort))
         self.assertEqual(
             ("claude", "claude-opus-5-5", "high"),
             (args.checker_engine, args.checker_model, args.checker_effort),
@@ -49,6 +50,11 @@ class RunCliMatrixTest(unittest.TestCase):
             (args.evidence_engine, args.evidence_model, args.evidence_effort),
         )
         self.assertFalse(args.no_evidence_gate)  # the gate is on by default
+
+    def test_claude_requires_explicit_model(self) -> None:
+        args = build_parser().parse_args(["--sources", "sources.csv", "--run-id", "x", "--engine", "claude"])
+        with self.assertRaisesRegex(ValueError, "model is required"):
+            resolve_engine_settings(args.engine, args.model, args.effort)
 
 
 class PreflightMatrixTest(unittest.TestCase):

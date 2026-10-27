@@ -10,14 +10,7 @@ run. It exists so the problems the client reported can never reach them again:
   `quote_match`) are dropped - they confused readers and one was undocumented;
 - `char:` locators (HTML / transcript chunk offsets) are blank, keeping any
   figure name that followed them;
-- **one row per firm and asset**: rows that share a (firm, sub-asset class)
-  are resolved the way reconcile resolves them - same view → merged
-  (citation-preserving), conflicting views → the precedence ladder (newest →
-  stated beats inferred → confidence) - with the loser listed in the failures
-  file and named on the kept row; only a tie keeps both rows, flagged;
-- **review flags mean a judgment**: a confidence cap (inferred basis, degraded
-  quote match, forecast delta, thin checker) is carried by `band`, not by the
-  flag, so `review_flag = review` is the analyst's real queue;
+- reconciliation decisions, unresolved rows and review flags are preserved;
 - the files are written as BOM-prefixed UTF-8 with single-line cells, plus a
   native .xlsx twin (see src/csvio.py).
 
@@ -32,7 +25,6 @@ import argparse
 import re
 import sys
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 from marketsrecon.commentary import append_note, commentary_from_row, row_columns
@@ -89,18 +81,11 @@ JUDGMENT_MARKERS = (
 )
 
 
-# Rows written before 2026-10-24 asked for review on every multi-keep
-# shared-evidence note; the policy no longer flags those, so the wording goes.
-_LEGACY_SHARED_KEEP = " (kept as separate calls; review recommended)."
-
-
 def normalize_row(row: dict[str, str]) -> dict[str, str]:
     """A copy of the row with the structured columns present and current
     (rendered from the row's commentary) and reader-facing locators."""
     out = dict(row)
     commentary = commentary_from_row(row)
-    if _LEGACY_SHARED_KEEP in commentary.notes:
-        commentary = replace(commentary, notes=commentary.notes.replace(_LEGACY_SHARED_KEEP, " (kept as separate calls)."))
     out.update(row_columns(commentary))
     return out
 
@@ -298,13 +283,12 @@ def merge_failure_rows(existing: list[dict[str, str]], added: list[dict[str, str
 def client_rows(
     rows: list[dict[str, str]], *, nearleaf_audit: str | Path | None = None
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, int]]:
-    """Normalize, annotate, resolve shared keys, recompute flags, and project
-    onto CLIENT_COLUMNS. Returns (client rows, new failure rows, stats)."""
+    """Normalize and project rows without changing reconciliation decisions."""
     normalized = [normalize_row(row) for row in rows]
     annotated = annotate_nearleaf_winners(normalized, nearleaf_audit) if nearleaf_audit else 0
-    resolved, failures = resolve_shared_keys(normalized)
-    resolved = [normalize_row(row) for row in resolved]  # re-render merged rows' columns
-    reflagged = recompute_review_flags(resolved)
+    resolved = normalized
+    failures = []
+    reflagged = 0
     stats = Counter(
         rows_in=len(normalized),
         rows_out=len(resolved),
@@ -329,9 +313,7 @@ def write_client_files(
     nearleaf_audit: str | Path | None = None,
 ) -> dict[str, object]:
     """Write the client files from in-memory rows (used by every stage that
-    writes an output.csv, so the client twin always exists next to it). New
-    failure rows produced by resolving shared keys are folded into the
-    failures file when one is written."""
+    writes an output.csv, so the client twin always exists next to it)."""
     projected, new_failures, stats = client_rows(output_rows, nearleaf_audit=nearleaf_audit)
     out = Path(out_dir)
     csv_path, xlsx_path = write_csv_and_xlsx(out / f"{stem}.csv", CLIENT_COLUMNS, projected)
@@ -348,13 +330,14 @@ def export(
     out_dir: str | Path,
     *,
     failures_csv: str | Path | None = None,
+    failures_spreadsheet_escaped: bool = False,
     nearleaf_audit: str | Path | None = None,
     stem: str = "output-client",
 ) -> dict[str, object]:
     """Write `<out_dir>/<stem>.csv` + `.xlsx` (and the failures file as CSV +
     XLSX when given). Returns a small report."""
     _, rows = read_csv(output_csv)
-    failure_rows = read_csv(failures_csv)[1] if failures_csv is not None else None
+    failure_rows = read_csv(failures_csv, spreadsheet_escaped=failures_spreadsheet_escaped)[1] if failures_csv is not None else None
     report = write_client_files(out_dir, rows, failure_rows, stem=stem, nearleaf_audit=nearleaf_audit)
     (Path(out_dir) / "export-report.md").write_text(render_report(report), encoding="utf-8")
     return report
@@ -375,7 +358,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--output", required=True, type=Path, help="output.csv (any version)")
     parser.add_argument("--out-dir", required=True, type=Path)
-    parser.add_argument("--failures", type=Path, help="failures-client.csv to re-write alongside (BOM + xlsx), with shared-key losers folded in")
+    parser.add_argument("--failures", type=Path, help="failures-client.csv to re-write alongside (BOM + xlsx)")
+    parser.add_argument("--failures-spreadsheet-escaped", action="store_true", help="decode a failures CSV written using the current spreadsheet-safe encoding")
     parser.add_argument("--nearleaf-audit", type=Path, help="reconcile-nearleaf-audit.csv of a pre-2026-10 reconcile, to annotate its near-leaf survivors")
     parser.add_argument("--stem", default="output-client", help="file stem for the client output (default output-client)")
     return parser
@@ -384,7 +368,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     report = export(
-        args.output, args.out_dir, failures_csv=args.failures, nearleaf_audit=args.nearleaf_audit, stem=args.stem
+        args.output, args.out_dir, failures_csv=args.failures, failures_spreadsheet_escaped=args.failures_spreadsheet_escaped, nearleaf_audit=args.nearleaf_audit, stem=args.stem
     )
     print(render_report(report))
     return 0

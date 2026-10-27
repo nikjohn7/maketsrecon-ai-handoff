@@ -200,6 +200,7 @@ _NOTE_MARKERS = (
     "Call language:",
     "Shared evidence:",
     "Also held by this firm:",
+    "Merged from related assets:",
     "Reconcile:",
     "Page check:",
 )

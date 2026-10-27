@@ -20,7 +20,7 @@ import trafilatura
 from htmldate import find_date
 
 
-from marketsrecon.resources import PROJECT_ROOT
+from marketsrecon.resources import invocation_root
 
 PDF_PAGE_CHUNK_SIZE = 5
 # Chunk-id prefix for a Markdown source's paired-PDF pages (flagged pages only).
@@ -88,10 +88,10 @@ _MONTH_NAMES = (
 _MONTH_RE = "|".join(_MONTH_NAMES)
 _YEAR_RE = r"(?:19|20)\d{2}"
 _DAY_FIRST_DATE_RE = re.compile(
-    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_RE})\s+({_YEAR_RE})\b"
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_RE})\s+({_YEAR_RE})\b", re.IGNORECASE
 )
 _MONTH_FIRST_DATE_RE = re.compile(
-    rf"\b({_MONTH_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+({_YEAR_RE})\b"
+    rf"\b({_MONTH_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+({_YEAR_RE})\b", re.IGNORECASE
 )
 
 # Local Markdown documents (a client's PDF-to-Markdown conversion). The received
@@ -232,9 +232,14 @@ def load_sources(path: str | Path) -> list[SourceRecord]:
     rows = _read_csv(path)
     header = _map_source_headers(rows, path)
     sources: list[SourceRecord] = []
+    source_ids: set[str] = set()
     for row in rows:
         firm = row[header["firm"]].strip()
         title = row[header["source"]].strip()
+        source_id = slugify(f"{firm} {title}")
+        if source_id in source_ids:
+            raise ValueError(f"duplicate source ID {source_id!r} for {firm!r} / {title!r}")
+        source_ids.add(source_id)
         url = row[header["url"]].strip()
         date = row[header["date"]].strip() if "date" in header else ""
         local_raw = row[header["local_file"]] if "local_file" in header else ""
@@ -247,7 +252,7 @@ def load_sources(path: str | Path) -> list[SourceRecord]:
         pdf_path = _resolve_paired_pdf(pdf_raw, source_type=source_type, firm=firm, title=title)
         sources.append(
             SourceRecord(
-                source_id=slugify(f"{firm} {title}"),
+                source_id=source_id,
                 firm=firm,
                 date=date,
                 source=title,
@@ -422,11 +427,11 @@ def extract_pdf_text_date(snapshot_text: str) -> str:
     day_first = _DAY_FIRST_DATE_RE.search(window)
     if day_first:
         day, month_name, year = day_first.groups()
-        return f"{int(day):02d}/{_MONTH_NAMES.index(month_name) + 1:02d}/{year}"
+        return f"{int(day):02d}/{_MONTH_NAMES.index(month_name.title()) + 1:02d}/{year}"
     month_first = _MONTH_FIRST_DATE_RE.search(window)
     if month_first:
         month_name, day, year = month_first.groups()
-        return f"{int(day):02d}/{_MONTH_NAMES.index(month_name) + 1:02d}/{year}"
+        return f"{int(day):02d}/{_MONTH_NAMES.index(month_name.title()) + 1:02d}/{year}"
     return ""
 
 
@@ -693,7 +698,7 @@ def _resolve_local_file(
     plain-text transcript (`.txt`, for video sources) or a Markdown document
     (`.md`).
 
-    `local_file` is relative to the invocation directory (resolved against PROJECT_ROOT). Its
+    `local_file` is relative to the invocation directory. Its
     three-way contract, shared by every source CSV:
       - present and the file exists  -> ingest that local file; the row's URL is
         kept only as metadata (the mapped-local-file behavior);
@@ -707,7 +712,7 @@ def _resolve_local_file(
     raw = (local_file or "").strip()
     if not raw:
         return None
-    path = PROJECT_ROOT / raw
+    path = invocation_root() / raw
     if not path.exists():
         raise FileNotFoundError(
             f"local_file '{raw}' for source '{firm} - {title}' does not exist "
@@ -726,7 +731,7 @@ def _resolve_pdf_file(pdf_file: str | None, *, firm: str, title: str) -> Path | 
     raw = (pdf_file or "").strip()
     if not raw:
         return None
-    path = PROJECT_ROOT / raw
+    path = invocation_root() / raw
     if not path.is_file():
         raise FileNotFoundError(
             f"pdf_file '{raw}' for source '{firm} - {title}' does not exist "

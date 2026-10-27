@@ -668,6 +668,11 @@ def assemble_candidates(
                 # deterministically (client rule), the implied challenge is
                 # logged as a flagged recommendation, and the arbiter is not run.
                 selected, resolution_losers, challenge_note = stated_resolution
+                for item, reason, _ in resolution_losers:
+                    if reason == "duplicate_same_view":
+                        dup_source = sources.get(item.candidate.source_id)
+                        title = dup_source.source if dup_source else item.candidate.source_id
+                        merged_segments.append(_candidate_segment(item.candidate, title))
                 failures.extend(
                     FailureRecord.from_candidate(reason, message, item.candidate)
                     for item, reason, message in resolution_losers
@@ -1167,7 +1172,7 @@ def write_run_outputs(
         for index, row in zip(indexes, checked):
             output_rows[index] = row
         write_csv(run_dir / "pagecheck-audit.csv", pagecheck.AUDIT_COLUMNS, page_audit)
-    write_csv(run_dir / "output.csv", OUTPUT_COLUMNS, output_rows)
+    write_csv(run_dir / "output.csv", OUTPUT_COLUMNS, output_rows, spreadsheet_safe=False)
     write_csv(
         run_dir / "failures.csv",
         FAILURE_COLUMNS,
@@ -1181,7 +1186,7 @@ def write_run_outputs(
         key=lambda failure: client_failure_rank(failure.reason_code),
     )
     client_failure_rows = [_client_failure_row(failure, sources or {}) for failure in client_failures]
-    write_csv(run_dir / "failures-client.csv", CLIENT_FAILURE_COLUMNS, client_failure_rows)
+    write_csv(run_dir / "failures-client.csv", CLIENT_FAILURE_COLUMNS, client_failure_rows, spreadsheet_safe=True)
     # The client-facing twin of output.csv (structured commentary, no internal
     # diagnostics, BOM + xlsx) is written by every run so it can never be
     # forgotten at hand-off time. Late import: export reads these columns.

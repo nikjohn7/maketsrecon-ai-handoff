@@ -103,6 +103,13 @@ class BasisSchemaTest(unittest.TestCase):
         with self.assertRaises(SchemaError):
             CandidateCall.from_mapping(_candidate(basis="guessed"))
 
+    def test_null_basis_and_nonfinite_delta_are_rejected(self) -> None:
+        with self.assertRaises(SchemaError):
+            CandidateCall.from_mapping(_candidate(basis=None))
+        for delta in (float("nan"), float("inf"), float("-inf"), 10**1000):
+            with self.subTest(delta=str(delta)), self.assertRaises(SchemaError):
+                CandidateCall.from_mapping(_candidate(basis="forecast_delta", delta_value=delta, delta_unit="bp"))
+
     def test_to_dict_round_trips_forecast_delta(self) -> None:
         original = CandidateCall.from_mapping(
             _candidate(basis="forecast_delta", delta_value=13.0, delta_unit="bp")

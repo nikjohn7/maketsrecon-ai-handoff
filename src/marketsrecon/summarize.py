@@ -44,7 +44,7 @@ from marketsrecon.rows import Row, load_rows
 from marketsrecon.normalize import leaf_key, normalize_firm
 from marketsrecon.ingest import slugify
 
-from marketsrecon.resources import PROJECT_ROOT, PROMPTS_DIR
+from marketsrecon.resources import invocation_root, PROMPTS_DIR
 DIGEST_PROMPT = PROMPTS_DIR / "summarize_digest.md"
 FIRM_PAGE_PROMPT = PROMPTS_DIR / "summarize_firm_page.md"
 
@@ -98,11 +98,11 @@ def _work_dir_for(run_dir: Path) -> Path:
     an ``--out-root`` run writes ``<out-root>/<id>`` and ``<out-root>/work/<id>``
     (work is a sibling of the run dir). Prefer the sibling when it exists so
     out-root runs resolve without symlink workarounds; a default-layout run has
-    no ``runs/work/<id>`` sibling, so it falls back to ``PROJECT_ROOT/work/<id>``."""
+    no ``runs/work/<id>`` sibling, so it falls back to the current directory's work path."""
     sibling = run_dir.resolve().parent / "work" / run_dir.name
     if sibling.is_dir():
         return sibling
-    return PROJECT_ROOT / "work" / run_dir.name
+    return invocation_root() / "work" / run_dir.name
 
 
 def _read_output_rows(run_dir: Path) -> list[dict[str, str]]:
@@ -126,7 +126,7 @@ def _aligned_segment(row_value: str, titles: list[str], title: str) -> str:
     return row_value.strip()
 
 
-def _rows_for_source(rows: list[dict[str, str]], title: str) -> tuple[tuple[dict[str, str], ...], str, str]:
+def _rows_for_source(rows: list[dict[str, str]], title: str, firm: str) -> tuple[tuple[dict[str, str], ...], str, str]:
     """Kept rows for one source, plus its url/date drawn from those rows.
 
     A row belongs to the source when the source's title is one of the row's
@@ -137,7 +137,7 @@ def _rows_for_source(rows: list[dict[str, str]], title: str) -> tuple[tuple[dict
     url = date = ""
     for row in rows:
         titles = [seg.strip() for seg in _PIPE_SPLIT.split((row.get("Source") or "").strip())]
-        if title in titles:
+        if title in titles and normalize_firm(row.get("Firm") or "") == normalize_firm(firm):
             matched.append(row)
             if not url and not date:
                 url = _aligned_segment(row.get("URL") or "", titles, title)
@@ -172,7 +172,7 @@ def load_run_sources(run_dir: Path, *, only: set[str] | None = None) -> list[Run
             raise SummarizeError(f"unparseable memory header in {memory_path}")
         firm, title = header.group("firm").strip(), header.group("title").strip()
         native_doc = _native_doc_path(source_dir, chunks_path)
-        kept_rows, url, date = _rows_for_source(output_rows, title)
+        kept_rows, url, date = _rows_for_source(output_rows, title, firm)
         sources.append(
             RunSource(
                 source_id=source_dir.name,
@@ -751,7 +751,7 @@ def bind_pages(pages_dir: Path, out_path: Path, *, title: str | None = None) -> 
         document.add_heading(title, level=0)
         document.add_page_break()
     for index, page in enumerate(pages):
-        if index or title:
+        if index:
             document.add_page_break()
         _render_page(document, page.read_text(encoding="utf-8"))
 

@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -36,6 +37,16 @@ _CC_COLUMNS = (
     "Firm", "Sub-Asset Class", "views", "run_files", "source_titles", "dates",
     "confidence_bands", "bucket", "agent_verdict", "note", "needs_human",
 )
+
+
+def test_source_rows_are_scoped_to_firm():
+    rows = [
+        {"Firm": "Alpha", "Source": "Outlook", "URL": "alpha", "Date": "1"},
+        {"Firm": "Beta", "Source": "Outlook", "URL": "beta", "Date": "2"},
+    ]
+    matched, url, date = summarize._rows_for_source(rows, "Outlook", "alpha")
+    assert matched == (rows[0],)
+    assert (url, date) == ("alpha", "1")
 
 
 def _orow(firm: str, leaf: str, view: str, **extra: str) -> dict[str, str]:
@@ -109,8 +120,9 @@ class LoadRunSourcesTests(unittest.TestCase):
                 [{"sid": "acme-outlook", "firm": "Acme", "title": "Acme Outlook 2026", "native": "acme.pdf"}],
                 [_orow("Acme", "US Equities", "O", Source="Acme Outlook 2026", URL="http://acme/doc", Date="2/2/2026")],
             )
-            self.addCleanup(_restore_root, summarize.PROJECT_ROOT)
-            summarize.PROJECT_ROOT = tmp
+            root_patch = mock.patch("marketsrecon.summarize.invocation_root", return_value=tmp)
+            root_patch.start()
+            self.addCleanup(root_patch.stop)
 
             sources = load_run_sources(run_dir)
 
@@ -141,8 +153,9 @@ class LoadRunSourcesTests(unittest.TestCase):
                 ],
                 [combined],
             )
-            self.addCleanup(_restore_root, summarize.PROJECT_ROOT)
-            summarize.PROJECT_ROOT = tmp
+            root_patch = mock.patch("marketsrecon.summarize.invocation_root", return_value=tmp)
+            root_patch.start()
+            self.addCleanup(root_patch.stop)
 
             sources = {s.source_id: s for s in load_run_sources(run_dir)}
 
@@ -195,16 +208,13 @@ class LoadRunSourcesTests(unittest.TestCase):
                 ],
                 [_orow("A", "US Equities", "O", Source="A Doc")],
             )
-            self.addCleanup(_restore_root, summarize.PROJECT_ROOT)
-            summarize.PROJECT_ROOT = tmp
+            root_patch = mock.patch("marketsrecon.summarize.invocation_root", return_value=tmp)
+            root_patch.start()
+            self.addCleanup(root_patch.stop)
 
             self.assertEqual(["a"], [s.source_id for s in load_run_sources(run_dir, only={"a"})])
             with self.assertRaises(SummarizeError):
                 load_run_sources(run_dir, only={"nope"})
-
-
-def _restore_root(value: Path) -> None:
-    summarize.PROJECT_ROOT = value
 
 
 class DigestPlumbingTests(unittest.TestCase):
@@ -431,8 +441,8 @@ class BinderTests(unittest.TestCase):
             document = Document(str(out))
             h1 = [p.text for p in document.paragraphs if p.style.name == "Heading 1"]
             self.assertEqual(["Acme", "Beta"], h1)
-            # A page break before each firm (title page + two firms) -> 3 breaks.
-            self.assertEqual(3, self._document_xml(out).count(b"w:type=\"page\""))
+            # One break after the title and one between firms.
+            self.assertEqual(2, self._document_xml(out).count(b"w:type=\"page\""))
 
     def test_content_stable_across_two_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

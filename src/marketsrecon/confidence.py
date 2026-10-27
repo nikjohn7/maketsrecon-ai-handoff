@@ -281,6 +281,13 @@ def evidence_passes(
         cited_page = _cited_page(candidate.locator)
         check = _prose_evidence_passes(candidate, snapshot_text)
         if check.passed:
+            if cited_page is not None and cited_page in scrambled_pages:
+                return EvidenceCheck(
+                    True,
+                    message=f"page p.{cited_page} flagged scrambled; confidence is capped",
+                    degraded=True,
+                    quote_match=check.quote_match,
+                )
             if cited_page is not None and cited_page in ocr_pages:
                 return EvidenceCheck(
                     True,
@@ -427,7 +434,7 @@ def _cap_context_window(
     if ctx_end - ctx_start <= cap:
         return ctx_start, ctx_end
     if quote_end - quote_start >= cap:
-        return quote_start, quote_end
+        return quote_start, quote_start + cap
     slack = cap - (quote_end - quote_start)
     new_start = max(ctx_start, quote_start - slack // 2)
     new_end = min(ctx_end, new_start + cap)
@@ -861,6 +868,8 @@ def _cited_page(locator: str) -> int | None:
 
 def _has_specific_visual_locator(locator: str) -> bool:
     lowered = locator.lower()
+    if _cited_page(locator) is None and not re.search(r"\bchar:\d+-\d+\b", lowered):
+        return False
     if re.fullmatch(r"\s*p\.?\s*\d+\s*", lowered):
         return False
     if re.fullmatch(r"\s*char:\d+-\d+\s*", lowered):

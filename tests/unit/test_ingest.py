@@ -114,13 +114,20 @@ class LocalFileLoaderTest(unittest.TestCase):
 
     HEADER = "Firm,Date,Source,MR Link,local_file\n"
 
+    def test_duplicate_slug_is_rejected_before_ingestion(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sources.csv"
+            path.write_text("Firm,Source,URL\nFirm,Same title,https://example.test/a\nFirm,Same-title,https://example.test/b\n")
+            with self.assertRaisesRegex(ValueError, "duplicate source ID"):
+                load_sources(path)
+
     def test_optional_paired_pdf_path(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             (root / "outlook.md").write_text("# Outlook", encoding="utf-8")
             (root / "outlook.pdf").write_bytes(b"%PDF-1.4\n")
             csv_path = root / "sources.csv"
-            with patch("marketsrecon.ingest.PROJECT_ROOT", root):
+            with patch("marketsrecon.ingest.invocation_root", return_value=root):
                 for value in ("outlook.pdf", "", None, "missing.pdf", "outlook.md"):
                     with self.subTest(pdf_file=value):
                         header = "Firm,Source,URL,local_file"
@@ -154,7 +161,7 @@ class LocalFileLoaderTest(unittest.TestCase):
                 "txt": "Test Firm,Outlook,,talk.txt,outlook.pdf",
                 "html": "Test Firm,Outlook,https://example.test/a.html,,outlook.pdf",
             }
-            with patch("marketsrecon.ingest.PROJECT_ROOT", root):
+            with patch("marketsrecon.ingest.invocation_root", return_value=root):
                 for source_type, row in cases.items():
                     with self.subTest(source_type=source_type):
                         csv_path.write_text(
@@ -174,7 +181,7 @@ class LocalFileLoaderTest(unittest.TestCase):
             (root / "outlook.pdf").write_bytes(b"%PDF-1.4\n")
             csv_path = root / "sources.csv"
             header = "Id,Firm,Title,Published At,Source Link,local_file,pdf_file\n"
-            with patch("marketsrecon.ingest.PROJECT_ROOT", root):
+            with patch("marketsrecon.ingest.invocation_root", return_value=root):
                 csv_path.write_text(
                     header + "7,Test Firm,Outlook,,https://example.test/a,outlook.md,outlook.pdf\n",
                     encoding="utf-8",
@@ -387,7 +394,7 @@ class PrintToPdfIngestTest(unittest.TestCase):
             shutil.copy2(FIXTURE_PRINTED_PDF, output_path)
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with patch("marketsrecon.ingest._fetch_html", return_value=html):
+            with patch("marketsrecon.ingest._fetch_html", return_value=html), patch("marketsrecon.ingest._ocr_pdf_pages", return_value=({}, "OCR stubbed")):
                 ingested = create_snapshot(_html_source(), temp_dir, printer=fake_printer)
             snapshot = ingested.snapshot_text_path.read_text(encoding="utf-8")
             meta = json.loads(
@@ -585,6 +592,11 @@ class DocumentDateFallbackTest(unittest.TestCase):
     """The source-CSV date is unreliable and never used: the run's Date always
     comes from the document itself (strict DD/MM/YYYY) or stays blank."""
 
+    def test_uppercase_month_names(self) -> None:
+        from marketsrecon.ingest import extract_pdf_text_date
+        self.assertEqual("15/06/2026", extract_pdf_text_date("15 JUNE 2026"))
+        self.assertEqual("15/06/2026", extract_pdf_text_date("JUNE 15, 2026"))
+
     DATED_HTML = (
         '<html><head><meta property="article:published_time" '
         'content="2026-06-10T09:00:00+00:00"/></head><body><p>'
@@ -757,7 +769,7 @@ class RemotePdfTest(unittest.TestCase):
             shutil.copy2(FIXTURE_PRINTED_PDF, target)
             return target
 
-        with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir, patch("marketsrecon.ingest._ocr_pdf_pages", return_value=({}, "OCR stubbed")):
             ingested = create_snapshot(
                 self._remote_pdf_source(), temp_dir, downloader=fake_downloader
             )

@@ -1,5 +1,6 @@
 """Run from outside the checkout with a fresh installed environment; no models."""
 import importlib
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys

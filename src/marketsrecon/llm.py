@@ -218,6 +218,8 @@ def parse_verdicts(raw_response: str) -> list[CheckVerdict]:
     verdicts_raw = payload.get("verdicts")
     if not isinstance(verdicts_raw, list):
         raise ValueError("checker response must include a verdicts list")
+    if not all(isinstance(item, dict) for item in verdicts_raw):
+        raise ValueError("each checker verdict must be a JSON object")
     return [CheckVerdict.from_mapping(item) for item in verdicts_raw]
 
 

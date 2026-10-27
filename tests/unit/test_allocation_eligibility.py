@@ -163,8 +163,10 @@ class AllocationEligibilityRoutingTest(unittest.TestCase):
     def test_genuinely_ambiguous_visual_keeps_review_treatment(self) -> None:
         note = "The caption does not say whether this grid is the house view or a model input."
         result = self._assemble(
-            [_signal(locator="p.6 - Figure 2, 'Market scores'")],
+            [_signal(locator="p.6 - Figure 2, 'Market scores'", evidence_kind="visual", evidence_quote="Synthetic bar reading absent from the text")],
             {0: _verdict(forward_looking="unclear", evidence_strength="thin", note=note)},
+            snapshot="Text without the figure. " * 80,
+            visual_pages={SOURCE_ID: {6}},
         )
 
         self.assertEqual([], result.failures)

@@ -618,6 +618,17 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
         self.assertIsNone(winner)
         self.assertIn("arbiter error", reasoning)
 
+    def test_arbiter_receives_titles_for_opaque_source_ids(self) -> None:
+        from dataclasses import replace
+        group = [SimpleNamespace(candidate=replace(_call_candidate(), source_id=source_id)) for source_id in ("opaque-1", "opaque-2")]
+        infos = {source_id: SourceInfo(source_id=source_id, firm="Firm", date="", source=title, url="") for source_id, title in (("opaque-1", "Outlook"), ("opaque-2", "Review"))}
+        def runner(command, prompt):
+            data = json.loads(prompt.split("## Machine-readable inputs\n")[-1])
+            self.assertEqual(["Outlook", "Review"], [c["source_title"] for c in data["candidates"]])
+            return subprocess.CompletedProcess(command, 0, stdout='{"winning_index": 0, "reasoning": "outlook"}', stderr="")
+        arbiter = _make_arbiter("conventions", source_infos=infos, engine="codex", model=None, effort="medium", runner=runner)
+        self.assertEqual((0, "outlook"), arbiter(group))
+
 
 class GroupResolutionTest(unittest.TestCase):
     def _sources(self) -> list[SourceRecord]:

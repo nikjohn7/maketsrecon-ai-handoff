@@ -170,6 +170,8 @@ def parse_select_evidence(raw_response: str) -> dict[int, GroupVerdict]:
         group_id = item.get("group_id")
         if not isinstance(group_id, int) or isinstance(group_id, bool):
             raise ValueError("each group needs an integer group_id")
+        if group_id in verdicts:
+            raise ValueError("duplicate group_id")
         keep = item.get("keep")
         if (
             not isinstance(keep, list)
@@ -560,8 +562,8 @@ def main(argv: list[str] | None = None) -> int:
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     out_columns = tuple(columns) if columns else OUTPUT_COLUMNS
-    write_csv(out_dir / "output.csv", out_columns, survivors)
-    write_csv(out_dir / "shared-evidence-failures-client.csv", CLIENT_FAILURE_COLUMNS, failures)
+    write_csv(out_dir / "output.csv", out_columns, survivors, spreadsheet_safe=False)
+    write_csv(out_dir / "shared-evidence-failures-client.csv", CLIENT_FAILURE_COLUMNS, failures, spreadsheet_safe=True)
     write_csv(out_dir / "shared-evidence-audit.csv", AUDIT_COLUMNS, audit)
     summary = render_summary(result, len(rows), len(survivors))
     (out_dir / "shared-evidence-summary.md").write_text(summary, encoding="utf-8")

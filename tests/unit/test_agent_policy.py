@@ -18,6 +18,8 @@ SPEC.loader.exec_module(policy)
     "command python -m pytest", "exec python -m pytest",
     ".venv/bin/python -m pytest; python script.py",
     "source .venv/bin/activate; deactivate; python -m pytest",
+    "if python -m pytest; then echo ok; fi", "bash -c 'python -m pytest'",
+    "echo $(python -m pytest)",
 ])
 def test_unqualified_python_is_blocked(command):
     assert policy.reason_for_command(command)

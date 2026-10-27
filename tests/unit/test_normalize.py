@@ -27,7 +27,7 @@ class TokenOverlapTest(unittest.TestCase):
     def test_general_stopword_ignored(self) -> None:
         # "Equities - General" reduces to {equities}; matches "Global Equities"
         # on that token only.
-        self.assertGreater(ev.token_overlap("Equities - General", "Global Equities"), 0)
+        self.assertEqual(ev.token_overlap("Equities - General", "Global Equities"), 0.5)
 
     def test_no_overlap_is_zero(self) -> None:
         self.assertEqual(ev.token_overlap("Oil", "Gold/Precious"), 0.0)

@@ -499,8 +499,13 @@ class NearLeafApplyTests(unittest.TestCase):
         self.assertEqual([REASON_NEAR_LEAF_MERGED], [f.reason_code for f in decision.failures])
 
     def test_cross_view_collective_pick_supersedes_others(self) -> None:
-        rows = [_nl_row("Firmz", "AI", "O", "A"),
-                _nl_row("Firmz", "IT/Tech/Telecomms (inc. AI)", "U", "B")]
+        first = _nl_row("Firmz", "AI", "O", "A", confidence=95)
+        first.raw["review_flag"] = "strong_review"
+        first = reconcile.row_from_raw(first.raw, "reconciled", 0)
+        second = _nl_row("Firmz", "IT/Tech/Telecomms (inc. AI)", "U", "B", confidence=65)
+        second.raw["band"] = "Low"
+        second = reconcile.row_from_raw(second.raw, "reconciled", 1)
+        rows = [first, second]
         cluster = self._cluster(rows)
         # primary = row 1 (the underweight IT/Tech call).
         verdict = NearLeafVerdict((NearLeafGroup((0, 1), NL_SAME_CLAIM,
@@ -509,6 +514,7 @@ class NearLeafApplyTests(unittest.TestCase):
         survivors = [r for r in decision.emit.values() if r is not None]
         self.assertEqual(1, len(survivors))
         self.assertEqual("U", survivors[0]["View"])
+        self.assertEqual(("65", "Low", "strong_review"), (survivors[0]["confidence"], survivors[0]["band"], survivors[0]["review_flag"]))
         self.assertEqual("IT/Tech/Telecomms (inc. AI)", survivors[0]["Sub-Asset Class"])
         self.assertEqual([REASON_NEAR_LEAF_SUPERSEDED], [f.reason_code for f in decision.failures])
 

@@ -160,11 +160,11 @@ def _entry_from_row(row: dict[str, str], *, row_number: int) -> TaxonomyEntry:
     raw_number = row["Number"]
     try:
         number = int(raw_number)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise TaxonomyError(f"row {row_number} has invalid Number: {raw_number!r}") from exc
 
     values = {column: row[column] for column in REQUIRED_COLUMNS[1:]}
-    empty_columns = [column for column, value in values.items() if value == ""]
+    empty_columns = [column for column, value in values.items() if value is None or value == ""]
     if empty_columns:
         missing = ", ".join(empty_columns)
         raise TaxonomyError(f"row {row_number} has empty required fields: {missing}")

@@ -61,7 +61,7 @@ SNAPSHOT_HEAD_CHARS = 400
 # Same failure modes worth catching as the run pipeline: unparseable/contract-
 # breaking output after repair retries, or a non-zero engine exit. The content
 # check degrades to every source `unchecked`, never a crash.
-CONTENT_CHECK_ERRORS = (LLMParseError, RuntimeError)
+CONTENT_CHECK_ERRORS = (LLMParseError, RuntimeError, OSError)
 
 
 @dataclass(slots=True)
@@ -188,12 +188,16 @@ def parse_content_verdicts(raw_response: str) -> list[dict]:
     if not isinstance(verdicts_raw, list):
         raise ValueError("content-check response must include a verdicts list")
     verdicts: list[dict] = []
+    seen_indices: set[int] = set()
     for item in verdicts_raw:
         if not isinstance(item, dict):
             raise ValueError("each verdict must be a JSON object")
         index = item.get("index")
         if not isinstance(index, int) or isinstance(index, bool):
             raise ValueError("each verdict needs an integer index")
+        if index in seen_indices:
+            raise ValueError("duplicate verdict index")
+        seen_indices.add(index)
         verdict = item.get("verdict")
         if verdict not in ("looks_right", "suspect"):
             raise ValueError("verdict must be 'looks_right' or 'suspect'")

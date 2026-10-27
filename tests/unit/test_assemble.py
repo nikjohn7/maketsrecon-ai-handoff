@@ -751,8 +751,7 @@ class GroupedAssemblyTest(unittest.TestCase):
 
 class CrossLeafDedupTest(unittest.TestCase):
     """One source doc emitting the same view on the same evidence under several
-    leaves. Fixtures mirror the four frozen pilot-05 clusters plus the
-    no-named-leaf fallback."""
+    leaves. All passages below are synthetic."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -780,8 +779,8 @@ class CrossLeafDedupTest(unittest.TestCase):
     def _cluster(self, evidence: str, leaves: list[str], view: str = "O") -> list[CandidateCall]:
         return [_candidate(sub_asset_class=leaf, view=view, evidence_quote=evidence) for leaf in leaves]
 
-    def test_aberdeen_fanout_collapses_to_the_named_leaf(self) -> None:
-        evidence = "We expect AI to remain a tailwind for the region and for EMs overall."
+    def test_single_named_theme_collapses_fanout(self) -> None:
+        evidence = "Our synthetic scenario favors AI over other broad allocations."
         candidates = self._cluster(evidence, ["AI", "Asia Equities", "Emerging Markets Equities"])
 
         result = self._assemble(candidates, [evidence])
@@ -792,8 +791,8 @@ class CrossLeafDedupTest(unittest.TestCase):
         self.assertEqual({"Asia Equities", "Emerging Markets Equities"}, {f.sub_asset_class for f in dropped})
         self.assertIn("'AI'", dropped[0].message)
 
-    def test_jpm_currency_pair_both_named_survive(self) -> None:
-        evidence = "Leaving us long NOK versus GBP and long AUD versus USD and GBP."
+    def test_named_currency_pair_survives(self) -> None:
+        evidence = "The synthetic portfolio favors NOK and AUD together."
         candidates = self._cluster(evidence, ["NOK", "AUD"])
 
         result = self._assemble(candidates, [evidence])
@@ -828,8 +827,8 @@ class CrossLeafDedupTest(unittest.TestCase):
         result = self._assemble(self._cluster(evidence, ["GBP", "AUD"], view="N"), [evidence])
         self.assertEqual({"AUD"}, {r["Sub-Asset Class"] for r in result.output_rows})
 
-    def test_jpm_sector_pair_both_named_survive(self) -> None:
-        evidence = "We maintain overweights to the information technology and communication services sectors."
+    def test_named_sector_pair_survives(self) -> None:
+        evidence = "The synthetic allocation favors information technology and communication services."
         candidates = self._cluster(evidence, ["IT/Tech/Telecomms (inc. AI)", "Communication Services"])
 
         result = self._assemble(candidates, [evidence])
@@ -840,8 +839,8 @@ class CrossLeafDedupTest(unittest.TestCase):
         )
         self.assertEqual([], [f for f in result.failures if f.reason_code == "duplicate_cross_leaf"])
 
-    def test_pimco_box_keeps_only_the_leaves_the_text_names(self) -> None:
-        evidence = "Consider structural allocations to real assets and commodities to hedge energy shocks."
+    def test_passage_keeps_only_the_named_leaves(self) -> None:
+        evidence = "The synthetic scenario favors real assets and commodities."
         candidates = self._cluster(
             evidence, ["Commodities", "Real Assets", "Inflation-Linked/TIPs"]
         )
@@ -1181,6 +1180,16 @@ class StatedBeatsImpliedTest(unittest.TestCase):
         self.assertEqual("inferred", challenge.basis)
         self.assertIn("reconsider the stated", challenge.message)
         self.assertIn("Capital flight", challenge.message)  # the inference reasoning is recorded
+
+    def test_stated_duplicate_evidence_survives_implied_conflict(self) -> None:
+        stated = _candidate(view="O")
+        duplicate = _candidate(view="O", evidence_quote="Capital is leaving the region at pace.", reasoning="Second stated evidence.")
+        implied = self._implied("U", "Capital flight implies an underweight.")
+        result = self._assemble([stated, duplicate, implied])
+        self.assertEqual(1, len(result.output_rows))
+        self.assertIn("EM equities are favored", result.output_rows[0]["Full Commentary"])
+        self.assertIn("Capital is leaving the region", result.output_rows[0]["Full Commentary"])
+        self.assertIn("duplicate_same_view", [f.reason_code for f in result.failures])
 
     def test_same_view_implied_is_plain_dedup_not_a_challenge(self) -> None:
         stated = _candidate(view="O")

@@ -140,6 +140,18 @@ class ContentCheckTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_content_verdicts(json.dumps({"verdicts": [{"index": 0, "verdict": "maybe"}]}))
 
+    def test_duplicate_indices_and_unlaunchable_engine(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_content_verdicts(json.dumps({"verdicts": [
+                {"index": 0, "verdict": "suspect"}, {"index": 0, "verdict": "looks_right"}
+            ]}))
+        def runner(command, prompt):
+            raise FileNotFoundError("engine missing")
+        records = self._records()
+        run_content_check(records, {"s1": "a", "s3": "b"}, runner=runner)
+        self.assertEqual("unchecked", records[0].content_check)
+        self.assertEqual("unchecked", records[2].content_check)
+
 
 class OutputShapeTest(unittest.TestCase):
     def _records(self) -> list[PreflightRecord]:

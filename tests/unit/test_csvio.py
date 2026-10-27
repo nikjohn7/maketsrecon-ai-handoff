@@ -24,6 +24,21 @@ class CleanCellTest(unittest.TestCase):
 
 
 class WriteCsvTest(unittest.TestCase):
+    def test_spreadsheet_exports_escape_formula_text_but_interchange_is_unchanged(self) -> None:
+        from openpyxl import load_workbook
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            values = ["=1+1", " +2", "-3", "@SUM(A1)", "'=literal", "ordinary"]
+            rows = [{"value": value} for value in values]
+            write_csv(root / "internal.csv", ("value",), rows, spreadsheet_safe=False)
+            self.assertEqual([v.strip() for v in values], [r["value"] for r in read_csv(root / "internal.csv")[1]])
+            csv_path, xlsx_path = write_csv_and_xlsx(root / "client.csv", ("value",), rows)
+            self.assertEqual(["'=1+1", "'+2", "'-3", "'@SUM(A1)", "''=literal", "ordinary"], [r["value"] for r in read_csv(csv_path)[1]])
+            self.assertEqual([v.strip() for v in values], [r["value"] for r in read_csv(csv_path, spreadsheet_escaped=True)[1]])
+            cells = list(load_workbook(xlsx_path).active.iter_rows(min_row=2, max_col=1))
+            self.assertTrue(all(row[0].data_type == "s" for row in cells))
+            self.assertEqual("=1+1", cells[0][0].value)
+
     def test_writes_bom_single_line_cells_and_reads_back(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "sub" / "out.csv"

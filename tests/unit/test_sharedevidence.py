@@ -76,6 +76,7 @@ class ParseAndJudgeTest(unittest.TestCase):
             '{"groups": [{"group_id": 0, "keep": [], "reason": ""}]}',
             '{"groups": [{"group_id": "0", "keep": [1], "reason": ""}]}',
             '{"groups": [{"group_id": 0, "keep": "1", "reason": ""}]}',
+            '{"groups": [{"group_id": 0, "keep": [1]}, {"group_id": 0, "keep": [2]}]}',
             '[]',
         ):
             with self.assertRaises(ValueError):

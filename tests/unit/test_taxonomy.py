@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+from pathlib import Path
 
-from marketsrecon.taxonomy import EXPECTED_LEAF_COUNT, Taxonomy, UnknownTaxonomyLabel
+from marketsrecon.taxonomy import EXPECTED_LEAF_COUNT, Taxonomy, TaxonomyError, UnknownTaxonomyLabel
 
 
 class TaxonomyTest(unittest.TestCase):
+    def test_truncated_row_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "taxonomy.csv"
+            path.write_text("Number,Sub-Asset Class,Asset Class Category,Asset Class,Canva Groupings\n1,Example,Category\n")
+            with self.assertRaises(TaxonomyError):
+                Taxonomy.from_csv(path, expected_leaf_count=None)
     @classmethod
     def setUpClass(cls) -> None:
         cls.taxonomy = Taxonomy.from_csv()

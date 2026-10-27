@@ -130,6 +130,10 @@ class LLMTest(unittest.TestCase):
 
 
 class StepParserTest(unittest.TestCase):
+    def test_parse_verdicts_rejects_non_objects(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_verdicts('{"verdicts": [null]}')
+
     def test_parse_verdicts_returns_typed_verdicts(self) -> None:
         raw = (
             '{"verdicts": [{"index": 1, "supports_view": "pass", '

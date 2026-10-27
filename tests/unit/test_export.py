@@ -114,8 +114,7 @@ class ReviewFlagPolicyTest(unittest.TestCase):
         row = normalize_row(_legacy_row(review_flag="review", **{"Full Commentary": f"R. Evidence: Q. Locator: p.1. {legacy}"}))
         recompute_review_flags([row])
         self.assertEqual("none", row["review_flag"])
-        self.assertIn("'Taiwan Equities' (kept as separate calls).", row["Reviewer Notes"])
-        self.assertNotIn("review recommended", row["Reviewer Notes"])
+        self.assertIn("'Taiwan Equities' (kept as separate calls; review recommended).", row["Reviewer Notes"])
         failed = normalize_row(_legacy_row(**{"Full Commentary": "R. Evidence: Q. Locator: p.1. Shared evidence: this passage also supports 'X'; the calls could not be ranked (no verdict); all kept for review."}))
         recompute_review_flags([failed])
         self.assertEqual("review", failed["review_flag"])
@@ -139,6 +138,28 @@ class NearLeafAnnotationTest(unittest.TestCase):
 
 
 class ClientRowsTest(unittest.TestCase):
+    def test_conflicting_rows_and_review_flags_survive_without_failures(self) -> None:
+        rows = [_legacy_row(View="O", review_flag="strong_review"), _legacy_row(View="U", review_flag="review")]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_csv(root / "output.csv", tuple(rows[0]), rows)
+            export(root / "output.csv", root / "client")
+            result = read_csv(root / "client" / "output-client.csv")[1]
+        self.assertEqual([("O", "strong_review"), ("U", "review")], [(r["View"], r["review_flag"]) for r in result])
+
+    def test_reexport_decodes_explicitly_encoded_failures_for_workbook(self) -> None:
+        from openpyxl import load_workbook
+        from marketsrecon.export import CLIENT_FAILURE_COLUMNS
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_csv(root / "output.csv", tuple(_legacy_row()), [_legacy_row()])
+            write_csv(root / "failures.csv", CLIENT_FAILURE_COLUMNS, [{"Evidence / notes": "=example"}, {"Evidence / notes": "'=literal"}])
+            export(root / "output.csv", root / "client", failures_csv=root / "failures.csv", failures_spreadsheet_escaped=True)
+            sheet = load_workbook(root / "client" / "failures-client.xlsx").active
+            self.assertEqual("=example", sheet.cell(2, 7).value)
+            self.assertEqual("s", sheet.cell(2, 7).data_type)
+            self.assertEqual("'=literal", sheet.cell(3, 7).value)
+
     def test_projection_drops_diagnostics_and_blob(self) -> None:
         projected, failures, stats = client_rows([_legacy_row()])
         self.assertEqual(list(CLIENT_COLUMNS), list(projected[0]))
@@ -146,7 +167,7 @@ class ClientRowsTest(unittest.TestCase):
             self.assertNotIn(column, projected[0])
         self.assertEqual((1, 1, 1), (stats["rows_in"], stats["rows_out"], stats["blank_locators"]))
         self.assertEqual([], failures)
-        self.assertEqual("review", projected[0]["review_flag"])  # "Checker: not run" is a judgment gap
+        self.assertEqual("none", projected[0]["review_flag"])
 
     def test_merge_failure_rows_keeps_label_block_order(self) -> None:
         existing = [{"What happened": "Duplicate - already covered"}, {"What happened": "Document could not be ingested"}]
@@ -163,7 +184,7 @@ class ClientRowsTest(unittest.TestCase):
         self.assertEqual(1, len(merge_failure_rows(existing, [loser])))
         self.assertEqual(1, len(merge_failure_rows([*existing, *existing], [])))
 
-    def test_export_writes_csv_xlsx_and_report_and_folds_in_losers(self) -> None:
+    def test_export_preserves_rows_and_failure_records(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             src = Path(temp_dir) / "output.csv"
             write_csv(src, tuple(_legacy_row()), [_legacy_row(), _legacy_row(View="U", Date="30/06/2026", Source="Later")])
@@ -172,17 +193,16 @@ class ClientRowsTest(unittest.TestCase):
                       [{"Firm": "F", "Source": "S", "Sub-Asset Class": "X", "View (proposed)": "O", "What happened": "Duplicate - already covered", "Explanation": "e", "Evidence / notes": "n\nm"}])
             out = Path(temp_dir) / "client"
             report = export(src, out, failures_csv=fail)
-            self.assertEqual((2, 1, 1), (report["rows_in"], report["rows_out"], report["shared_key_failure_rows"]))
+            self.assertEqual((2, 2, 0), (report["rows_in"], report["rows_out"], report["shared_key_failure_rows"]))
             for name in ("output-client.csv", "output-client.xlsx", "failures-client.csv", "failures-client.xlsx", "export-report.md"):
                 self.assertTrue((out / name).is_file(), name)
             columns, rows = read_csv(out / "output-client.csv")
             self.assertEqual(list(CLIENT_COLUMNS), columns)
-            self.assertEqual([("U", "review")], [(r["View"], r["review_flag"]) for r in rows])
+            self.assertEqual(["O", "U"], [r["View"] for r in rows])
             self.assertTrue((out / "output-client.csv").read_bytes().startswith(b"\xef\xbb\xbf"))
             _, failure_rows = read_csv(out / "failures-client.csv")
-            self.assertEqual(2, len(failure_rows))
-            self.assertEqual("Superseded - a newer document from this firm updated this view", failure_rows[0]["What happened"])
-            self.assertEqual("n m", failure_rows[1]["Evidence / notes"])
+            self.assertEqual(1, len(failure_rows))
+            self.assertEqual("n m", failure_rows[0]["Evidence / notes"])
 
 
 if __name__ == "__main__":
