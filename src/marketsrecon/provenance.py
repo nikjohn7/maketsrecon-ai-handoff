@@ -99,3 +99,27 @@ def manifest_lines(provenance: dict[str, object]) -> list[str]:
     files = provenance.get("files") or {}
     lines += [f"- {name}: {digest[:12]}" for name, digest in files.items() if not name.endswith(".py")]
     return lines + [""]
+
+
+def capture_stage(inputs: list[Path]) -> dict[str, object]:
+    captured = collect()
+    captured["input_hashes"] = {
+        str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs
+    }
+    return captured
+
+
+def stage_lines(stage: str, inputs: list[Path], *, context=None, captured=None) -> list[str]:
+    """Provenance for standalone stages, with content hashes of their inputs."""
+    captured = captured if captured is not None else capture_stage(inputs)
+    lines = manifest_lines(captured)
+    lines.append(f"- stage: {stage}")
+    input_hashes = captured.get("input_hashes")
+    if input_hashes is None:
+        input_hashes = {str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs}
+    lines += [f"- input {path}: {digest}" for path, digest in input_hashes.items()]
+    if context is not None:
+        from marketsrecon.recording import manifest_lines as recording_lines
+
+        lines += recording_lines(context)
+    return lines + [""]

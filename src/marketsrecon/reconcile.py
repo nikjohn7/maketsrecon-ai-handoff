@@ -49,7 +49,8 @@ from pathlib import Path
 from typing import Callable
 
 from marketsrecon.engine_settings import extract_json, resolve_model
-from marketsrecon import llm
+from marketsrecon import llm, provenance
+from marketsrecon.recording import RecordingContext, RecordingError, require_context
 from marketsrecon.assemble import (
     CLIENT_FAILURE_COLUMNS,
     FAILURE_COLUMNS,
@@ -276,6 +277,7 @@ def scope_verdicts(
     model: str | None,
     effort: str | None,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
     use_llm: bool = True,
 ) -> dict[int, Verdict]:
     """One batched scope-gate pass over the multi-row groups.
@@ -289,6 +291,7 @@ def scope_verdicts(
     if not use_llm:
         return {i: Verdict(VERDICT_NEEDS_HUMAN, _NO_LLM_REASON) for i in range(len(groups))}
 
+    context = require_context(context).for_stage("reconcile_scope", source_id=None, chunk_id=None)
     inputs = {
         "groups": [
             {
@@ -316,8 +319,10 @@ def scope_verdicts(
             model=model,
             effort=effort,
             runner=runner,
-            parser=parse_reconcile_scope,
+            parser=parse_reconcile_scope, context=context,
         )
+    except RecordingError:
+        raise
     except Exception:  # noqa: BLE001 - any failure degrades to needs_human, never a crash
         return {i: Verdict(VERDICT_NEEDS_HUMAN, _SCOPE_FAILED_REASON) for i in range(len(groups))}
 
@@ -526,6 +531,8 @@ class ReconcileResult:
     # Populated only when the Phase 3 near-leaf pass runs (--near-leaf); None
     # otherwise, so the exact-only path is byte-identical to before.
     near_leaf: "NearLeafResult | None" = None
+    recording_context: RecordingContext | None = None
+    stage_provenance: dict | None = None
 
 
 def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> KeyDecision:
@@ -687,13 +694,20 @@ def run_reconcile(
     model: str | None = "claude-opus-5-5",
     effort: str | None = "medium",
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
     use_llm: bool = True,
     near_leaf: bool = False,
     taxonomy: Taxonomy | None = None,
 ) -> ReconcileResult:
     """Load → group → scope gate → merge/precedence (the exact-leaf pass). When
     `near_leaf` is set, a second Phase 3 pass runs over the exact-reconciled rows
-    (same LLM engine/model/effort - no independent default). Writes nothing."""
+    (same LLM engine/model/effort - no independent default). Records model attempts; result files are written by write_outputs."""
+    run_label = (paths[0].parent.name if paths else "") or "reconcile"
+    context = context or RecordingContext(
+        run_label, Path.cwd() / "work" / run_label / "model-records", "reconcile",
+        input_files=tuple(paths), upstream_lineage=tuple(str(p) for p in paths),
+    )
+    captured = provenance.capture_stage(paths)
     rows = load_rows(paths)
     groups = group_rows(rows)
     multi_keys = multi_row_keys(groups)
@@ -703,7 +717,7 @@ def run_reconcile(
     conflicting = len(multi_groups) - same_view
 
     verdicts = scope_verdicts(
-        multi_groups, engine=engine, model=model, effort=effort, runner=runner, use_llm=use_llm
+        multi_groups, engine=engine, model=model, effort=effort, runner=runner, use_llm=use_llm, context=context
     )
 
     decisions: list[KeyDecision] = []
@@ -734,7 +748,7 @@ def run_reconcile(
         tax = taxonomy if taxonomy is not None else load_taxonomy()
         near_leaf_result = run_near_leaf(
             output_rows, taxonomy=tax, engine=engine, model=model,
-            effort=effort, runner=runner, use_llm=use_llm,
+            effort=effort, runner=runner, use_llm=use_llm, context=context,
         )
         # The near-leaf pass consumes the exact-reconciled rows and returns the new
         # master; its failures fold in alongside the exact-pass ones.
@@ -742,6 +756,7 @@ def run_reconcile(
         failures = failures + near_leaf_result.failures
 
     return ReconcileResult(
+        recording_context=context, stage_provenance=captured,
         output_rows=output_rows,
         audit_rows=_audit_rows(decisions),
         failures=failures,
@@ -1109,6 +1124,7 @@ def nearleaf_verdicts(
     model: str | None,
     effort: str | None,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
     use_llm: bool = True,
 ) -> dict[int, NearLeafVerdict]:
     """Near-leaf judge pass over the clusters, in bounded batches. Returns
@@ -1123,6 +1139,7 @@ def nearleaf_verdicts(
             for i in range(len(clusters))
         }
 
+    context = require_context(context).for_stage("reconcile_nearleaf", source_id=None, chunk_id=None)
     out: dict[int, NearLeafVerdict] = {}
     for batch in _batch_clusters(clusters):
         inputs = {
@@ -1139,9 +1156,11 @@ def nearleaf_verdicts(
                 model=model,
                 effort=effort,
                 runner=runner,
-                parser=parse_nearleaf,
+                parser=parse_nearleaf, context=context,
             )
             payload: dict[int, NearLeafVerdict] = result.payload
+        except RecordingError:
+            raise
         except Exception:  # noqa: BLE001 - a failed batch degrades its clusters, never crashes
             payload = {}
         for local_id, global_i in enumerate(batch):
@@ -1509,6 +1528,7 @@ def run_near_leaf(
     model: str | None,
     effort: str | None,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
     use_llm: bool = True,
 ) -> NearLeafResult:
     """Near-leaf pass over the EXACT-reconciled rows. Generates candidates, builds
@@ -1519,7 +1539,7 @@ def run_near_leaf(
     candidates = generate_candidates(rows, taxonomy)
     clusters = build_clusters(rows, candidates, taxonomy)
     verdicts = nearleaf_verdicts(
-        clusters, engine=engine, model=model, effort=effort, runner=runner, use_llm=use_llm
+        clusters, engine=engine, model=model, effort=effort, runner=runner, use_llm=use_llm, context=context
     )
 
     decisions = [apply_cluster(clusters[i], verdicts[i], taxonomy) for i in range(len(clusters))]
@@ -1680,7 +1700,10 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
     audit_path = write_csv(out_dir / "reconcile-audit.csv", AUDIT_COLUMNS, result.audit_rows, spreadsheet_safe=False)
 
     summary_path = out_dir / "reconcile-summary.md"
-    summary_path.write_text(render_summary(result, paths), encoding="utf-8")
+    summary_provenance = provenance.stage_lines(
+        "reconcile", paths, context=result.recording_context, captured=result.stage_provenance,
+    )
+    summary_path.write_text(render_summary(result, paths) + "\n" + "\n".join(summary_provenance), encoding="utf-8")
 
     failures_path = write_csv(
         out_dir / "reconcile-failures-client.csv",
@@ -1757,6 +1780,7 @@ def main(argv: list[str] | None = None) -> int:
         effort=args.effort,
         use_llm=not args.no_llm,
         near_leaf=args.near_leaf,
+        context=RecordingContext(args.out_dir.name, args.out_dir.parent / "work" / args.out_dir.name / "model-records", "reconcile", input_files=tuple(args.outputs), upstream_lineage=tuple(str(p) for p in args.outputs)),
     )
     written = write_outputs(result, args.out_dir, args.outputs)
 

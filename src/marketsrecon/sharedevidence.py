@@ -38,6 +38,7 @@ from typing import Callable
 
 from marketsrecon.engine_settings import extract_json
 from marketsrecon import llm
+from marketsrecon.recording import RecordingContext, RecordingError, require_context
 from marketsrecon.commentary import append_note, commentary_from_row, display_locator
 from marketsrecon.confidence import normalize_quote_text
 from marketsrecon.csvio import write_csv
@@ -81,6 +82,7 @@ class EvidenceGroup:
     source_title: str
     evidence: str
     members: tuple[Member, ...]
+    source_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +190,7 @@ def parse_select_evidence(raw_response: str) -> dict[int, GroupVerdict]:
 
 def _group_input(group: EvidenceGroup) -> dict:
     return {
+        "source_id": group.source_id,
         "group_id": group.group_id,
         "firm": group.firm,
         "source_title": group.source_title,
@@ -214,6 +217,7 @@ def judge_groups(
     model: str | None = DEFAULT_MODEL,
     effort: str | None = DEFAULT_EFFORT,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
     use_llm: bool = True,
 ) -> dict[int, GroupVerdict]:
     """One batched call per BATCH_MAX_GROUPS groups. Any failure, or a missing
@@ -223,9 +227,16 @@ def judge_groups(
         return {}
     if not use_llm:
         return {g.group_id: GroupVerdict((), _NO_LLM_REASON, failed=True) for g in groups}
+    context = require_context(context).for_stage("shared_evidence", source_id=None, chunk_id=None)
     verdicts: dict[int, GroupVerdict] = {}
     for start in range(0, len(groups), BATCH_MAX_GROUPS):
         batch = groups[start:start + BATCH_MAX_GROUPS]
+        source_ids = tuple(sorted({g.source_id for g in batch if g.source_id}))
+        call_context = context.for_stage(
+            "shared_evidence",
+            source_id=source_ids[0] if len(source_ids) == 1 else None,
+            upstream_lineage=source_ids,
+        )
         try:
             result = llm.call_parsed(
                 SELECT_EVIDENCE_PROMPT,
@@ -234,9 +245,11 @@ def judge_groups(
                 model=model,
                 effort=effort,
                 runner=runner,
-                parser=parse_select_evidence,
+                parser=parse_select_evidence, context=call_context,
             )
             payload: dict[int, GroupVerdict] = result.payload
+        except RecordingError:
+            raise
         except Exception:  # noqa: BLE001 - fail closed, never crash the run
             payload = {}
         for group in batch:
@@ -252,11 +265,12 @@ def make_judge(
     model: str | None = DEFAULT_MODEL,
     effort: str | None = DEFAULT_EFFORT,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
     use_llm: bool = True,
 ) -> Judge:
     def judge(groups: list[EvidenceGroup]) -> dict[int, GroupVerdict]:
         return judge_groups(
-            groups, engine=engine, model=model, effort=effort, runner=runner, use_llm=use_llm
+            groups, engine=engine, model=model, effort=effort, runner=runner, use_llm=use_llm, context=context
         )
 
     return judge
@@ -373,6 +387,7 @@ def build_groups(entries: list[Entry]) -> list[EvidenceGroup]:
             groups.append(
                 EvidenceGroup(
                     group_id=len(groups),
+                    source_id=first.source_key,
                     firm=first.firm,
                     source_title=first.source_title,
                     evidence=max((m.evidence for m in members), key=len),
@@ -557,7 +572,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(groups)} shared-evidence groups over {rows_involved} rows (of {len(rows)})")
         print(f"{-(-len(groups) // BATCH_MAX_GROUPS)} LLM calls at {BATCH_MAX_GROUPS} groups per call")
         return 0
-    judge = make_judge(engine=args.engine, model=args.model, effort=args.effort, use_llm=not args.no_llm)
+    judge = make_judge(engine=args.engine, model=args.model, effort=args.effort, use_llm=not args.no_llm,
+        context=RecordingContext(args.out_dir.name, args.out_dir / "work" / "model-records", "shared_evidence", input_files=(args.output,)))
     survivors, failures, audit, result = gate_rows(rows, judge)
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -10,12 +10,21 @@ from __future__ import annotations
 
 import json
 import subprocess
+import hashlib
+import time
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from marketsrecon.engine_settings import extract_json
 from marketsrecon.schemas import CandidateCall, CheckVerdict, SchemaError
+from marketsrecon import provenance
+from marketsrecon.recording import (
+    SCHEMA_VERSION, RecordingContext, RecordingError, content_hash, jsonable,
+    require_context, write_attempt,
+)
 
 
 Runner = Callable[[list[str], str], subprocess.CompletedProcess[str]]
@@ -62,6 +71,7 @@ class EngineConfig:
     ) -> list[str]:
         args = list(self.command_prefix)
         if self.name == "codex":
+            args += ["--json"]
             # Headless readers must return the extraction/review JSON, not a
             # later answer to an interactive Stop hook (e.g. a STATE.md nudge).
             # Scope this to this process; leave user config and sandbox intact.
@@ -70,6 +80,7 @@ class EngineConfig:
             if effort is not None:
                 args += ["-c", f'model_reasoning_effort="{effort}"']
         else:
+            args += ["--output-format", "json"]
             if model is not None:
                 args += ["--model", model]
             if effort is not None:
@@ -91,6 +102,7 @@ class LLMCallResult:
     raw_response: str
     engine: str
     attempts: int
+    record_paths: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +113,7 @@ class ParsedCallResult:
     raw_response: str
     engine: str
     attempts: int
+    record_paths: tuple[Path, ...] = ()
 
 
 class LLMParseError(ValueError):
@@ -117,6 +130,7 @@ def call(
     max_repair_attempts: int = 2,
     runner: Runner | None = None,
     template_vars: dict[str, Any] | None = None,
+    context: RecordingContext | None = None,
 ) -> LLMCallResult:
     """Call one engine with fresh subprocess context and parse candidate JSON.
 
@@ -142,9 +156,10 @@ def call(
         runner=runner,
         template_vars=template_vars,
         parser=parse_response,
+        context=context,
     )
     candidates, summary = result.payload
-    return LLMCallResult(candidates, summary, result.raw_response, engine, result.attempts)
+    return LLMCallResult(candidates, summary, result.raw_response, engine, result.attempts, result.record_paths)
 
 
 def call_parsed(
@@ -158,6 +173,7 @@ def call_parsed(
     runner: Runner | None = None,
     template_vars: dict[str, Any] | None = None,
     parser: Callable[[str], Any],
+    context: RecordingContext | None = None,
 ) -> ParsedCallResult:
     """Like ``call`` but with a step-specific response parser (checker/arbiter).
 
@@ -175,26 +191,186 @@ def call_parsed(
         valid = ", ".join(config.efforts)
         raise ValueError(f"unknown {engine} effort {effort!r}; expected one of {valid}")
 
+    context = require_context(context)
+    if isinstance(max_repair_attempts, bool) or not isinstance(max_repair_attempts, int) or max_repair_attempts < 0:
+        raise ValueError("max_repair_attempts must be a non-negative integer")
     prompt_path = Path(prompt_file)
-    base_prompt = _fill_template(prompt_path.read_text(encoding="utf-8"), template_vars)
+    prompt_bytes = prompt_path.read_bytes()
+    template = prompt_bytes.decode("utf-8")
+    base_prompt = _fill_template(template, template_vars)
+    try:
+        input_file_hashes = {str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest()
+                             for path in context.input_files}
+        version = provenance.collect()
+        metadata = {
+            "schema_version": SCHEMA_VERSION, "run_id": context.run_id,
+            "call_id": uuid.uuid4().hex, "source_id": context.source_id,
+            "chunk_id": context.chunk_id, "stage": context.stage,
+            "upstream_lineage": list(context.upstream_lineage),
+            "engine": engine, "model": model, "effort": effort,
+            "prompt_file": str(prompt_path.resolve()), "prompt_file_name": prompt_path.name,
+            "prompt_file_hash": hashlib.sha256(prompt_bytes).hexdigest(),
+            "prompt_template": template, "template_variables": jsonable(template_vars or {}),
+            "template_variables_hash": content_hash(template_vars or {}),
+            "inputs": jsonable(inputs), "inputs_hash": content_hash(inputs),
+            "input_file_hashes": input_file_hashes,
+            "implementation_hash": version["implementation"], "code_commit": version["commit"],
+            "configuration": {"engine": engine, "model": model, "effort": effort,
+                              "max_repair_attempts": max_repair_attempts},
+            "configuration_version": SCHEMA_VERSION,
+            "parser": f"{parser.__module__}.{parser.__qualname__}",
+        }
+        metadata["configuration_hash"] = content_hash(metadata["configuration"])
+    except (OSError, TypeError, ValueError) as exc:
+        raise RecordingError(f"could not capture model-call inputs: {exc}") from exc
     runner = runner or _default_runner
     prompt = _compose_prompt(base_prompt, inputs)
     last_error = ""
     raw_response = ""
+    record_paths: list[Path] = []
 
     for attempt in range(1, max_repair_attempts + 2):
-        completed = runner(config.command(prompt, model=model, effort=effort), prompt)
-        if completed.returncode != 0:
-            raise RuntimeError(completed.stderr.strip() or f"{engine} exited with non-zero status")
-        raw_response = completed.stdout
+        command = config.command(prompt, model=model, effort=effort)
+        started_at = datetime.now(timezone.utc).isoformat()
+        started = time.monotonic()
+        record = {
+            **metadata, "attempt": attempt, "started_at": started_at,
+            "full_prompt": prompt, "command": command,
+            "raw_stdout": "", "raw_stderr": "", "exit_code": None,
+            "response_text": "", "raw_response_json": None,
+            "parsed_payload": None, "parse_error": None, "exception": None,
+            "usage": None, "usage_reason": "provider did not report usage",
+            "raw_provider_usage": None, "provider_reported_cost_usd": None,
+            "estimated_api_equivalent_cost": None, "actual_expenditure": None,
+        }
+
+        def persist(status: str) -> None:
+            record["status"] = status
+            record["ended_at"] = datetime.now(timezone.utc).isoformat()
+            record["duration_seconds"] = time.monotonic() - started
+            record_paths.append(write_attempt(context, record))
+
         try:
+            completed = runner(command, prompt)
+        except Exception as exc:
+            record["raw_stdout"] = _text(getattr(exc, "stdout", None) or getattr(exc, "output", None))
+            record["raw_stderr"] = _text(getattr(exc, "stderr", None))
+            record["exception"] = {"type": type(exc).__name__, "message": str(exc)}
+            record["exit_code"] = getattr(exc, "returncode", None)
+            try:
+                text, usage, cost, _ = _provider_output(engine, record["raw_stdout"])
+                record["response_text"] = text
+                record["raw_provider_usage"] = usage
+                record["usage"] = _reported_tokens(usage)
+                record["usage_reason"] = None if record["usage"] is not None else "provider did not report token usage"
+                record["provider_reported_cost_usd"] = cost
+            except (ValueError, TypeError, AttributeError):
+                pass  # Preserve partial streams even when their event is incomplete.
+            persist("timeout" if isinstance(exc, subprocess.TimeoutExpired) else "runner_error")
+            raise
+        record["raw_stdout"] = completed.stdout or ""
+        record["raw_stderr"] = completed.stderr or ""
+        record["exit_code"] = completed.returncode
+        try:
+            raw_response, usage, provider_cost, provider_error = _provider_output(engine, completed.stdout or "")
+        except (ValueError, TypeError, AttributeError):
+            # Malformed event output still becomes a parse failure and is repairable.
+            raw_response, usage, provider_cost, provider_error = completed.stdout or "", None, None, None
+        record["response_text"] = raw_response
+        record["raw_provider_usage"] = usage
+        record["usage"] = _reported_tokens(usage)
+        record["usage_reason"] = None if record["usage"] is not None else "provider did not report token usage"
+        record["provider_reported_cost_usd"] = provider_cost
+        if completed.returncode != 0 or provider_error:
+            persist("engine_error")
+            raise RuntimeError(provider_error or (completed.stderr or "").strip() or f"{engine} exited with non-zero status")
+        try:
+            try:
+                record["raw_response_json"] = json.loads(extract_json(raw_response))
+            except (json.JSONDecodeError, TypeError):
+                pass  # A prose parser (firm pages) legitimately accepts non-JSON.
             payload = parser(raw_response)
-            return ParsedCallResult(payload, raw_response, engine, attempt)
+            record["parsed_payload"] = jsonable(payload)
         except (json.JSONDecodeError, SchemaError, TypeError, ValueError) as exc:
             last_error = str(exc)
+            record["parse_error"] = {"type": type(exc).__name__, "message": last_error}
+            persist("parse_error")
             prompt = _repair_prompt(base_prompt, inputs, raw_response, last_error)
+        except Exception as exc:
+            record["parse_error"] = {"type": type(exc).__name__, "message": str(exc)}
+            persist("parser_error")
+            raise
+        else:
+            persist("success")
+            return ParsedCallResult(payload, raw_response, engine, attempt, tuple(record_paths))
 
     raise LLMParseError(f"invalid LLM JSON after repair attempts: {last_error}")
+
+
+def _text(value: Any) -> str:
+    return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value or ""
+
+
+def _reported_tokens(usage: Any) -> dict[str, Any] | None:
+    if not isinstance(usage, dict):
+        return None
+    names = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_read_input_tokens",
+             "cache_creation_input_tokens", "reasoning_output_tokens", "total_tokens")
+    tokens = {key: usage[key] for key in names if key in usage and isinstance(usage[key], (int, float))
+              and not isinstance(usage[key], bool) and usage[key] >= 0}
+    return {"source": "provider_reported", **tokens} if tokens else None
+
+
+def _provider_output(engine: str, stdout: str) -> tuple[str, Any, Any, str | None]:
+    """Unwrap CLI transport only; retain the original bytes separately in records.
+
+    Plain stdout remains supported for injected runners and older CLI versions.
+    Claude's JSON result and Codex's JSONL agent_message/turn.completed events
+    are transport envelopes, not the step parser's domain JSON.
+    """
+    try:
+        value = json.loads(stdout)
+    except json.JSONDecodeError:
+        value = None
+    if engine == "claude" and isinstance(value, dict) and value.get("type") == "result":
+        result = value.get("result", "")
+        if not isinstance(result, str):
+            result = json.dumps(result, ensure_ascii=False)
+        error = str(value.get("errors") or result or "provider reported an error") if value.get("is_error") else None
+        cost = value.get("total_cost_usd")
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
+            cost = None
+        return result, value.get("usage"), cost, error
+    if engine == "codex":
+        events = []
+        for line in stdout.splitlines():
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                return stdout, None, None, None
+            if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+                return stdout, None, None, None
+            events.append(event)
+        if events and any(event["type"] in {"thread.started", "turn.started", "turn.completed", "item.completed", "turn.failed", "error"} for event in events):
+            messages, usage, error = [], None, None
+            for event in events:
+                item = event.get("item") or {}
+                if not isinstance(item, dict):
+                    raise ValueError("invalid Codex event item")
+                if event["type"] == "item.completed" and item.get("type") == "agent_message":
+                    message = item.get("text", "")
+                    if not isinstance(message, str):
+                        raise ValueError("invalid Codex agent message")
+                    messages.append(message)
+                if event["type"] == "turn.completed":
+                    usage = event.get("usage")
+                if event["type"] in {"turn.failed", "error"}:
+                    detail = event.get("error") or event.get("message") or "provider reported an error"
+                    error = detail.get("message", str(detail)) if isinstance(detail, dict) else str(detail)
+            return messages[-1] if messages else "", usage, None, error
+    return stdout, None, None, None
 
 
 def parse_response(raw_response: str) -> tuple[list[CandidateCall], str]:

@@ -4,6 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
 from pathlib import Path
 
 from marketsrecon import sharedevidence
@@ -68,7 +69,7 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual(LONG, groups[0].evidence)
 
 
-class ParseAndJudgeTest(unittest.TestCase):
+class ParseAndJudgeTest(RecordingTestCase):
     def test_parse_contract(self) -> None:
         verdicts = parse_select_evidence('{"groups": [{"group_id": 0, "keep": [2, 2], "reason": "names it"}]}')
         self.assertEqual(GroupVerdict((2,), "names it"), verdicts[0])
@@ -99,14 +100,14 @@ class ParseAndJudgeTest(unittest.TestCase):
             body = {"groups": [{"group_id": i, "keep": [0], "reason": "first"} for i in ids]}
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps(body), stderr="")
 
-        verdicts = judge_groups(groups, engine="claude", model="opus", effort="medium", runner=runner)
+        verdicts = judge_groups(groups, engine="claude", model="opus", effort="medium", runner=runner, context=self.recording_context)
         self.assertEqual([sharedevidence.BATCH_MAX_GROUPS, 1], calls)
         self.assertEqual((0,), verdicts[0].keep)
         self.assertTrue(verdicts[sharedevidence.BATCH_MAX_GROUPS].failed)
 
     def test_no_llm_degrades_every_group(self) -> None:
         group = EvidenceGroup(0, "F", "D", "e", (Member(0, "A", "O", "r", "stated", "", ""),))
-        self.assertTrue(judge_groups([group], use_llm=False)[0].failed)
+        self.assertTrue(judge_groups([group], use_llm=False, context=self.recording_context)[0].failed)
 
 
 class ApplyTest(unittest.TestCase):

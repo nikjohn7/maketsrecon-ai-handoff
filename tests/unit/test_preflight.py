@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
 from pathlib import Path
 
 from marketsrecon.ingest import Chunk, IngestedSource, SourceRecord
@@ -83,7 +84,7 @@ class SweepTest(unittest.TestCase):
         self.assertTrue(heads["s1"].startswith("PIMCO body"))
 
 
-class ContentCheckTest(unittest.TestCase):
+class ContentCheckTest(RecordingTestCase):
     def _records(self) -> list[PreflightRecord]:
         return [
             PreflightRecord("s1", "Aberdeen", "EMD Outlook", "u1", "ok"),
@@ -112,6 +113,7 @@ class ContentCheckTest(unittest.TestCase):
             model=None,
             effort="medium",
             runner=runner,
+            context=self.recording_context,
         )
 
         # Only the two OK sources were checked, in checkable order (s1, s3).
@@ -128,7 +130,8 @@ class ContentCheckTest(unittest.TestCase):
 
         records = self._records()
         run_content_check(
-            records, {"s1": "a", "s3": "b"}, engine="codex", model=None, effort="medium", runner=runner
+            records, {"s1": "a", "s3": "b"}, engine="codex", model=None, effort="medium", runner=runner,
+            context=self.recording_context,
         )
 
         self.assertEqual("unchecked", records[0].content_check)
@@ -148,7 +151,7 @@ class ContentCheckTest(unittest.TestCase):
         def runner(command, prompt):
             raise FileNotFoundError("engine missing")
         records = self._records()
-        run_content_check(records, {"s1": "a", "s3": "b"}, runner=runner)
+        run_content_check(records, {"s1": "a", "s3": "b"}, runner=runner, context=self.recording_context)
         self.assertEqual("unchecked", records[0].content_check)
         self.assertEqual("unchecked", records[2].content_check)
 

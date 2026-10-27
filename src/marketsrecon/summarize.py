@@ -39,7 +39,8 @@ from pathlib import Path
 from typing import Callable
 
 from marketsrecon.engine_settings import extract_json, resolve_model
-from marketsrecon import llm
+from marketsrecon import llm, provenance
+from marketsrecon.recording import RecordingContext, require_context
 from marketsrecon.rows import Row, load_rows
 from marketsrecon.normalize import leaf_key, normalize_firm
 from marketsrecon.ingest import slugify
@@ -261,6 +262,7 @@ def digest_source(
     model: str | None,
     effort: str | None,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
 ) -> dict:
     """One LLM call: read the native document (grounded by kept calls + memory),
     emit a structured digest. The native document reaches the model the same way
@@ -283,6 +285,8 @@ def digest_source(
             for row in source.kept_rows
         ],
     }
+    context = require_context(context).for_stage("digest", source_id=source.source_id, chunk_id=None,
+        input_files=(source.native_doc,), upstream_lineage=(source.source_id,))
     result = llm.call_parsed(
         DIGEST_PROMPT,
         inputs,
@@ -291,7 +295,7 @@ def digest_source(
         effort=effort,
         runner=runner,
         template_vars={"memory": source.memory_text},
-        parser=parse_digest,
+        parser=parse_digest, context=context,
     )
     return result.payload
 
@@ -305,18 +309,22 @@ def run_digests(
     model: str | None = DIGEST_MODEL,
     effort: str | None = DIGEST_EFFORT,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
 ) -> list[Path]:
     """Digest every selected source of the run into one JSON file per source."""
+    context = context or RecordingContext(run_dir.name, _work_dir_for(run_dir) / "model-records", "digest")
+    captured = provenance.capture_stage([run_dir / "output.csv"])
     sources = load_run_sources(run_dir, only=only)
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for source in sources:
         payload = digest_source(
-            source, engine=engine, model=model, effort=effort, runner=runner
+            source, engine=engine, model=model, effort=effort, runner=runner, context=context
         )
         path = out_dir / f"{source.source_id}.json"
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
         written.append(path)
+    _write_provenance(out_dir, "digest", [run_dir / "output.csv"], context, captured)
     return written
 
 
@@ -571,7 +579,9 @@ def write_firm_page(
     model: str | None,
     effort: str | None,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
 ) -> str:
+    context = require_context(context).for_stage("firm_page", source_id=None, chunk_id=None)
     inputs = {
         "firm": firm,
         "digests": digests,
@@ -585,7 +595,7 @@ def write_firm_page(
         model=model,
         effort=effort,
         runner=runner,
-        parser=parse_firm_page,
+        parser=parse_firm_page, context=context,
     )
     return result.payload
 
@@ -615,6 +625,7 @@ def run_firmpages(
     model: str | None = FIRMPAGE_MODEL,
     effort: str | None = FIRMPAGE_EFFORT,
     runner: Runner | None = None,
+    context: RecordingContext | None = None,
 ) -> list[Path]:
     """Synthesize one markdown page per firm from its digests + reconciled calls.
 
@@ -622,6 +633,11 @@ def run_firmpages(
     - conflicting rows must never be synthesized without verdicts. With a single
     source per selected firm and no crosscheck, reconciliation is pass-through.
     `firms` filters to a subset (matched on normalized firm name)."""
+    digest_paths = sorted(digests_dir.glob("*.json"))
+    input_paths = output_paths + digest_paths + ([crosscheck_path] if crosscheck_path is not None else [])
+    context = context or RecordingContext(out_dir.name, out_dir.parent / "work" / out_dir.name / "model-records", "firm_page",
+        input_files=tuple(input_paths), upstream_lineage=tuple(str(path) for path in input_paths))
+    captured = provenance.capture_stage(input_paths)
     by_firm = _load_digests(digests_dir)
     if firms is not None:
         wanted = {normalize_firm(f) for f in firms}
@@ -655,12 +671,13 @@ def run_firmpages(
             engine=engine,
             model=model,
             effort=effort,
-            runner=runner,
+            runner=runner, context=context,
         )
         path = out_dir / f"{slugify(firm)}.md"
         # House style backstop: the prompt forbids em dashes, the writer enforces it.
         path.write_text(page.replace("—", "-").rstrip() + "\n", encoding="utf-8")
         written.append(path)
+    _write_provenance(out_dir, "firm_page", input_paths, context, captured)
     return written
 
 
@@ -746,6 +763,7 @@ def bind_pages(pages_dir: Path, out_path: Path, *, title: str | None = None) -> 
     if not pages:
         raise SummarizeError(f"no firm pages (*.md) found in {pages_dir}")
 
+    captured = provenance.capture_stage(pages)
     document = Document()
     if title:
         document.add_heading(title, level=0)
@@ -757,6 +775,7 @@ def bind_pages(pages_dir: Path, out_path: Path, *, title: str | None = None) -> 
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     document.save(str(out_path))
+    _write_provenance(out_path.parent, "bind", pages, None, captured)
     return out_path
 
 
@@ -830,6 +849,12 @@ def main(argv: list[str] | None = None) -> int:
         out = bind_pages(args.pages, args.out, title=args.title)
         print(f"bind: wrote {out}")
     return 0
+
+
+def _write_provenance(out_dir: Path, stage: str, inputs: list[Path], context, captured) -> None:
+    report = out_dir / "provenance" / f"{stage}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text("\n".join(provenance.stage_lines(stage, inputs, context=context, captured=captured)), encoding="utf-8")
 
 
 if __name__ == "__main__":  # pragma: no cover

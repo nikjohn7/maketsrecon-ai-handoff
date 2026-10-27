@@ -336,10 +336,18 @@ def export(
 ) -> dict[str, object]:
     """Write `<out_dir>/<stem>.csv` + `.xlsx` (and the failures file as CSV +
     XLSX when given). Returns a small report."""
+    from marketsrecon import provenance
+
+    input_paths = [Path(output_csv)]
+    input_paths += [Path(path) for path in (failures_csv, nearleaf_audit) if path is not None]
+    captured = provenance.capture_stage(input_paths)
     _, rows = read_csv(output_csv)
     failure_rows = read_csv(failures_csv, spreadsheet_escaped=failures_spreadsheet_escaped)[1] if failures_csv is not None else None
     report = write_client_files(out_dir, rows, failure_rows, stem=stem, nearleaf_audit=nearleaf_audit)
-    (Path(out_dir) / "export-report.md").write_text(render_report(report), encoding="utf-8")
+    report_provenance = provenance.stage_lines("export", input_paths, captured=captured)
+    (Path(out_dir) / "export-report.md").write_text(
+        render_report(report) + "\n" + "\n".join(report_provenance), encoding="utf-8",
+    )
     return report
 
 

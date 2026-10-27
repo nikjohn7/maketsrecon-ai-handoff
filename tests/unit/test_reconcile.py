@@ -5,6 +5,8 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
+from marketsrecon.recording import RecordingContext
 from pathlib import Path
 
 from marketsrecon import reconcile
@@ -84,7 +86,7 @@ def _row(
 # --------------------------------------------------------------------------- #
 
 
-class ScopeParseTests(unittest.TestCase):
+class ScopeParseTests(RecordingTestCase):
     def test_valid_verdicts_parse(self) -> None:
         raw = json.dumps(
             {"groups": [
@@ -109,7 +111,7 @@ class ScopeParseTests(unittest.TestCase):
 
     def test_no_llm_degrades_all_to_needs_human(self) -> None:
         groups = [[_row(view="O"), _row(view="U")]]
-        verdicts = scope_verdicts(groups, engine="claude", model="sonnet", effort="medium", use_llm=False)
+        verdicts = scope_verdicts(groups, engine="claude", model="sonnet", effort="medium", use_llm=False, context=self.recording_context)
         self.assertEqual(VERDICT_NEEDS_HUMAN, verdicts[0].verdict)
 
     def test_engine_failure_degrades_all_to_needs_human(self) -> None:
@@ -117,7 +119,7 @@ class ScopeParseTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
 
         groups = [[_row(view="O"), _row(view="U")]]
-        verdicts = scope_verdicts(groups, engine="claude", model="sonnet", effort="medium", runner=runner)
+        verdicts = scope_verdicts(groups, engine="claude", model="sonnet", effort="medium", runner=runner, context=self.recording_context)
         self.assertEqual(VERDICT_NEEDS_HUMAN, verdicts[0].verdict)
 
     def test_missing_group_verdict_degrades_that_key(self) -> None:
@@ -130,7 +132,7 @@ class ScopeParseTests(unittest.TestCase):
             )
 
         groups = [[_row(view="O"), _row(view="O")], [_row(view="O"), _row(view="U")]]
-        verdicts = scope_verdicts(groups, engine="claude", model="sonnet", effort="medium", runner=runner)
+        verdicts = scope_verdicts(groups, engine="claude", model="sonnet", effort="medium", runner=runner, context=self.recording_context)
         self.assertEqual(VERDICT_SAME_CLAIM, verdicts[0].verdict)
         self.assertEqual(VERDICT_NEEDS_HUMAN, verdicts[1].verdict)
 
@@ -353,6 +355,7 @@ def _reconcile_rows(rows, *, verdict, use_llm=True):
     """Drive run_reconcile over an in-memory row list by writing them to a temp
     output.csv and forcing a single scope verdict via a mock runner."""
     with tempfile.TemporaryDirectory() as tmp:
+        context = RecordingContext("unit", Path(tmp) / "records", "reconcile")
         path = Path(tmp) / "output.csv"
         with path.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=reconcile.OUTPUT_COLUMNS, extrasaction="ignore")
@@ -361,7 +364,7 @@ def _reconcile_rows(rows, *, verdict, use_llm=True):
                 writer.writerow(row.raw)
 
         if not use_llm:
-            return run_reconcile([path], engine="claude", model="sonnet", effort="medium", use_llm=False)
+            return run_reconcile([path], engine="claude", model="sonnet", effort="medium", use_llm=False, context=context)
 
         def runner(command, prompt):
             # Answer every batched group (ids 0..9 covers these small fixtures)
@@ -369,7 +372,7 @@ def _reconcile_rows(rows, *, verdict, use_llm=True):
             groups = [{"group_id": i, "verdict": verdict, "reason": "test"} for i in range(10)]
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"groups": groups}), stderr="")
 
-        return run_reconcile([path], engine="claude", model="sonnet", effort="medium", runner=runner)
+        return run_reconcile([path], engine="claude", model="sonnet", effort="medium", runner=runner, context=context)
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
@@ -606,7 +609,7 @@ class NearLeafCoverageTests(unittest.TestCase):
         self.assertEqual(cov, coverage_advisory(rows, _TAX))  # deterministic
 
 
-class NearLeafEndToEndTests(unittest.TestCase):
+class NearLeafEndToEndTests(RecordingTestCase):
     """run_near_leaf + run_reconcile(near_leaf=True) with a branching mock runner
     that answers both the exact scope gate and the near-leaf judge."""
 
@@ -632,7 +635,7 @@ class NearLeafEndToEndTests(unittest.TestCase):
             {"member_row_ids": [0, 1], "relationship": "same_claim",
              "canonical_leaf": "Intermediate US Treasuries", "reason": "same"}]}]}
         result = run_near_leaf(full, taxonomy=_TAX, engine="claude", model="opus",
-                               effort="medium", runner=self._branching_runner(resp))
+                               effort="medium", runner=self._branching_runner(resp), context=self.recording_context)
         self.assertEqual(2, len(result.output_rows))  # 3 -> 2 (one merged away)
         self.assertEqual(1, result.merged_count)
         self.assertEqual(1, result.cluster_count)
@@ -661,6 +664,7 @@ class NearLeafEndToEndTests(unittest.TestCase):
             result = run_reconcile(
                 [path], engine="claude", model="opus", effort="medium",
                 runner=self._branching_runner(resp), near_leaf=True, taxonomy=_TAX,
+                context=self.recording_context,
             )
             self.assertIsNotNone(result.near_leaf)
             self.assertEqual(1, result.near_leaf.merged_count)
