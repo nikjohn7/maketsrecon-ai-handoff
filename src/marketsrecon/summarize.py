@@ -312,9 +312,15 @@ def run_digests(
     context: RecordingContext | None = None,
 ) -> list[Path]:
     """Digest every selected source of the run into one JSON file per source."""
-    context = context or RecordingContext(run_dir.name, _work_dir_for(run_dir) / "model-records", "digest")
-    captured = provenance.capture_stage([run_dir / "output.csv"])
+    run_dir = run_dir.resolve()
+    context = context or RecordingContext(run_dir.name or "digest", _work_dir_for(run_dir) / "model-records", "digest")
     sources = load_run_sources(run_dir, only=only)
+    work_dir = _work_dir_for(run_dir)
+    input_paths = [run_dir / "output.csv"]
+    for source in sources:
+        source_dir = work_dir / source.source_id
+        input_paths.extend([source_dir / "memory.md", source_dir / "chunks.json", source.native_doc])
+    captured = provenance.capture_stage(input_paths)
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for source in sources:
@@ -324,7 +330,7 @@ def run_digests(
         path = out_dir / f"{source.source_id}.json"
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
         written.append(path)
-    _write_provenance(out_dir, "digest", [run_dir / "output.csv"], context, captured)
+    _write_provenance(out_dir, "digest", input_paths, context, captured)
     return written
 
 
@@ -635,7 +641,8 @@ def run_firmpages(
     `firms` filters to a subset (matched on normalized firm name)."""
     digest_paths = sorted(digests_dir.glob("*.json"))
     input_paths = output_paths + digest_paths + ([crosscheck_path] if crosscheck_path is not None else [])
-    context = context or RecordingContext(out_dir.name, out_dir.parent / "work" / out_dir.name / "model-records", "firm_page",
+    record_out_dir = out_dir.resolve()
+    context = context or RecordingContext(record_out_dir.name or "firm-page", record_out_dir.parent / "work" / record_out_dir.name / "model-records", "firm_page",
         input_files=tuple(input_paths), upstream_lineage=tuple(str(path) for path in input_paths))
     captured = provenance.capture_stage(input_paths)
     by_firm = _load_digests(digests_dir)

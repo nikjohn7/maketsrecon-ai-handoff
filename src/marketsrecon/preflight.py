@@ -452,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         run_content_check(
             records, snapshot_heads, engine=args.engine, model=model, effort=effort,
-            context=RecordingContext(out_dir.name, out_dir / "work" / "model-records", "preflight_content")
+            context=RecordingContext(out_dir.resolve().name or "preflight", out_dir / "work" / "model-records", "preflight_content")
         )
 
     csv_path, report_path = write_outputs(out_dir, records)

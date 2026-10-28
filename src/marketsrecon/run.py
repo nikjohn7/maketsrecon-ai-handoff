@@ -837,8 +837,7 @@ def _make_arbiter(
     context = require_context(context)
 
     def arbiter(group) -> tuple[int | None, str]:
-        call_context = context.for_stage("arbiter", source_id=group[0].candidate.source_id,
-            chunk_id=group[0].candidate.chunk_id,
+        call_context = context.for_stage("arbiter", source_id=None, chunk_id=None,
             upstream_lineage=tuple(sorted({item.candidate.source_id for item in group})))
         first = group[0].candidate
         inputs = {

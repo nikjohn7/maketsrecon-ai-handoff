@@ -640,6 +640,14 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
             return subprocess.CompletedProcess(command, 0, stdout='{"winning_index": 0, "reasoning": "outlook"}', stderr="")
         arbiter = _make_arbiter("conventions", source_infos=infos, engine="codex", model=None, effort="medium", runner=runner, context=self.recording_context)
         self.assertEqual((0, "outlook"), arbiter(group))
+        index = json.loads((self.recording_context.record_dir / "index.json").read_text())
+        self.assertEqual(1, index["record_count"])
+        item = index["attempts"][0]
+        record = json.loads((self.recording_context.record_dir / item["file"]).read_text())
+        for attribution in (item, record):
+            self.assertIsNone(attribution["source_id"])
+            self.assertIsNone(attribution["chunk_id"])
+            self.assertEqual(["opaque-1", "opaque-2"], attribution["upstream_lineage"])
 
 
 class GroupResolutionTest(RecordingTestCase):
@@ -1222,10 +1230,11 @@ def _call_candidate() -> CandidateCall:
 
 class ChunkContentTest(unittest.TestCase):
     def test_pdf_chunk_points_at_native_pages(self) -> None:
-        ingested = _ingested_pdf(Path("/tmp"))
-        content = _chunk_content(ingested, ingested.chunks[0])
-        self.assertIn("pages 1-5", content)
-        self.assertIn("rendered pages", content)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ingested = _ingested_pdf(Path(temp_dir))
+            content = _chunk_content(ingested, ingested.chunks[0])
+            self.assertIn("pages 1-5", content)
+            self.assertIn("rendered pages", content)
 
     def test_html_chunk_returns_char_slice(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

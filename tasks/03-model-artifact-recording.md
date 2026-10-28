@@ -182,3 +182,43 @@ until an authorized run.
 | `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS: 23 positive regressions; missing and synthetic-tampered references fail as expected; 581 tests and 464 subtests pass without POC; product and POC metadata each have 0 changed entries; 199 artifacts and 32 documents unchanged. |
 | `git diff main -- src/marketsrecon/sharedevidence.py src/marketsrecon/preflight.py` | PASS: no model input key changes. |
 | `git diff --check` | PASS. |
+
+### Additional review fixes (2026-10-28)
+
+All nine supplied P2 findings were valid and fixed on the existing task branch:
+
+| Finding | Root cause and correction |
+| --- | --- |
+| PDF fixture leaked into `/tmp` | One test passed the shared temporary root into a helper that now writes a native PDF. Its fixture now lives inside `TemporaryDirectory`. |
+| Stage input hashes exposed machine paths | Both hash-generation paths used absolute path keys. Reports now use numbered sanitized basenames, preserve every digest and distinguish duplicate filenames. |
+| Preflight rejected `--out-dir .` | `Path('.').name` is empty. Recording uses the resolved directory name with a nonempty fallback. |
+| Shared-evidence rejected `--out-dir .` even with `--no-llm` | Context validation ran before the deterministic gate. Its run ID now uses the resolved directory name with a nonempty fallback. |
+| Non-finite provider usage/cost prevented attempt publication | Numeric checks admitted non-finite floats and nested raw usage reached strict JSON serialization. Invalid counts/costs become unknown, structured metadata replaces non-finite numbers with null, and original stdout is retained. |
+| Arbitration misattributed multi-source calls | Context copied the first candidate's IDs. Source/chunk IDs are now null; lineage keeps all contributing source IDs. |
+| Recording documentation overstated report coverage | Binder/export reports do not receive a recording context. The documentation now limits destination/index/count coverage to model-stage reports with context. |
+| Supplied reconcile context omitted required inputs | Only the default context added stage paths. Required file hashes and lineage are now merged with supplied context values, preserving additional inputs. |
+| Digest provenance omitted source artifacts | Stage capture listed only the run CSV. It now also hashes each selected source's memory ledger, chunk manifest and native document before model dispatch. |
+
+Independent review found the same empty-name cause in reconcile's CLI, digest
+`--run .` and firm-page `--out-dir .`. These adjacent entry points were fixed
+within the recording scope; regression tests cover their resolved destinations.
+The execution/model/prompt/interpretation policy is unchanged.
+
+Two isolated workers implemented the adapter and provenance groups; the lead
+integrated all seven worker files with matching SHA-256 before follow-up
+edits. Cross-review of the integrated changes and the adjacent-path follow-up
+found no remaining blocking issue. Both task worktrees were removed after
+checking that they contained only integrated edits and no other untracked
+nonignored files; the unrelated worktree was preserved. All supplied findings
+were fixed, so no invalid/deferred finding required a thread reply or resolution.
+
+| Command | Result |
+| --- | --- |
+| `.venv/bin/python -m pytest tests/unit/test_recording.py tests/unit/test_stage_recording.py tests/unit/test_preflight.py tests/unit/test_sharedevidence.py tests/unit/test_run.py -q` | PASS: 164 tests and 2 subtests. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS, exit 0: 23 positive regressions; unset and synthetic-tampered negative gates fail visibly as expected; unit gate without POC passes 610 tests and 464 subtests, no skips; product and POC metadata each have 0 changed entries; 199 artifacts and 32 documents unchanged. Log: `/private/tmp/marketsrecon-review-acceptance.log`. |
+| `.venv/bin/python -B scripts/check_seed_assets.py` | PASS: prompt and taxonomy hashes match. |
+| `git diff --check` | PASS. |
+| `git worktree list` | PASS: primary and unrelated existing worktree only; both task worktrees removed. The older adapter path is also absent, so its stale state-file cleanup note was removed. |
+
+No real product model/API run, push, PR creation, deployment or private-fixture
+copy occurred. Task 04 remains blocked on control scope and execution approval.

@@ -12,8 +12,10 @@ and firm-page commands use a work directory beside their output directory;
 the Python `run_reconcile` default uses `reconcile-model-records/` under the current directory, outside the pipeline work tree.
 Preflight and standalone shared-evidence commands use their output's `work/`.
 Python callers can select a destination with `RecordingContext.record_dir`.
-Run manifests and stage provenance reports list the destination, index and
-current invocation's record count and the directory total. These private artifacts remain on this machine until the client
+Run manifests and model-stage provenance reports with a recording context list
+the destination, index, current invocation's record count and directory total.
+Binder and export provenance reports omit these recording details.
+These private artifacts remain on this machine until the client
 storage and retention decision is recorded. They contain source material and
 must follow the same access policy as the documents. Do not commit them.
 
@@ -38,6 +40,8 @@ Statuses are `success`, `parse_error`, `parser_error`, `recording_error`, `engin
 `runner_error` and `timeout`. Exhausted repairs retain all failed attempts.
 Claude JSON result envelopes and Codex JSONL events are unwrapped for the
 stage parser while their original stdout remains unchanged in the record.
+Non-finite provider token counts and costs are unknown; non-finite numbers in
+structured usage metadata become null. The original stdout preserves them.
 
 `index.json` contains `schema_version`, `run_id`, `record_count` and ordered
 `attempts`. Each entry identifies its file, call/attempt, stage, source/chunk,
@@ -62,6 +66,9 @@ firm-page and binder reports live under their output directory's
 record code/configuration assets and hashes of stage input files; model stages
 also list their recording index. Original machine results and summary prose
 are unaffected by this reporting.
+Input hash entries use numbered, sanitized basenames rather than machine
+paths. Digest inputs include the run CSV and each selected source's memory
+ledger, chunk manifest and native document.
 
 To replay a completed record, resolve its recorded parser from the installed
 version and pass `response_text` to it. Compare

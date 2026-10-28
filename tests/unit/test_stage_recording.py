@@ -1,4 +1,5 @@
 """Exercise the real stage callers and adapter with synthetic documents only."""
+import hashlib
 import json
 import subprocess
 from collections import Counter
@@ -164,35 +165,51 @@ def test_independent_reconcile_recording_and_provenance(tmp_path):
     written = reconcile.write_outputs(result, tmp_path / "out", [source])
     report = written["summary"].read_text()
     assert "## Provenance" in report and "record count: 1" in report
-    assert str(source.resolve()) in report
+    provenance_section = report.split("## Provenance", 1)[1].split("## Model-call records", 1)[0]
+    assert str(source.resolve()) not in provenance_section
+    assert hashlib.sha256(source.read_bytes()).hexdigest() in provenance_section
 
 
-def test_independent_summarize_records_and_stage_provenance(tmp_path):
+@pytest.mark.parametrize("current_directory", [False, True])
+def test_independent_summarize_records_and_stage_provenance(tmp_path, monkeypatch, current_directory):
     run_dir = tmp_path / "synthetic"
     source_dir = tmp_path / "work" / "synthetic" / "s1"
     source_dir.mkdir(parents=True)
     native = source_dir / "native.md"
     native.write_text(QUOTE)
-    (source_dir / "memory.md").write_text("# Synthetic - Synthetic outlook  (s1)\n")
-    (source_dir / "chunks.json").write_text(json.dumps([{"source_path": str(native)}]))
+    memory = source_dir / "memory.md"
+    chunks = source_dir / "chunks.json"
+    memory.write_text("# Synthetic - Synthetic outlook  (s1)\n")
+    chunks.write_text(json.dumps([{"source_path": str(native)}]))
     source_csv = write_csv(run_dir / "output.csv", reconcile.OUTPUT_COLUMNS, [_row(firm="Synthetic", source="Synthetic outlook").raw], spreadsheet_safe=False)
+    digest_hashes = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (source_csv, memory, chunks, native)}
     stages = []
 
     def runner(command, prompt):
         inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
         stage = "digest" if "source_id" in inputs else "firm_page"
         stages.append(stage)
+        if stage == "digest":
+            memory.write_text("changed after capture")
         value = RESPONSES[stage]
         return subprocess.CompletedProcess(command, 0, value if isinstance(value, str) else json.dumps(value), "")
 
     digests = tmp_path / "digests"
     pages = tmp_path / "pages"
-    summarize.run_digests(run_dir, digests, runner=runner)
-    summarize.run_firmpages(digests, [source_csv], pages, runner=runner)
+    if current_directory:
+        monkeypatch.chdir(run_dir)
+    summarize.run_digests(Path(".") if current_directory else run_dir, digests, runner=runner)
+    if current_directory:
+        pages.mkdir()
+        monkeypatch.chdir(pages)
+    summarize.run_firmpages(digests, [source_csv], Path(".") if current_directory else pages, runner=runner)
     assert stages == ["digest", "firm_page"]
     for stage, directory in [("digest", digests), ("firm_page", pages)]:
         report = (directory / "provenance" / f"{stage}.md").read_text()
         assert "## Provenance" in report and "record count: 1" in report
+        if stage == "digest":
+            assert all(digest in report for digest in digest_hashes)
+            assert hashlib.sha256(memory.read_bytes()).hexdigest() not in report
     assert len(list(digests.glob("*.json"))) == len(list(pages.glob("*.md"))) == 1
     summarize.bind_pages(pages, tmp_path / "binder.docx")
     assert "## Provenance" in (tmp_path / "provenance" / "bind.md").read_text()
@@ -251,6 +268,35 @@ def test_reconcile_default_destination_and_all_input_lineage(tmp_path, monkeypat
     assert record["upstream_lineage"] == [str(path) for path in paths]
     assert set(record["input_file_hashes"]) == {str(path.resolve()) for path in paths}
     assert not (tmp_path / "work" / "first" / "model-records").exists()
+
+
+@pytest.mark.parametrize("with_extras", [False, True])
+def test_reconcile_supplied_context_includes_required_inputs_and_preserves_extras(tmp_path, with_extras):
+    paths = [write_csv(tmp_path / name / "output.csv", reconcile.OUTPUT_COLUMNS,
+                       [_row(source=name).raw], spreadsheet_safe=False) for name in ("first", "second")]
+    extra = tmp_path / "extra.txt"
+    extra.write_text("additional input")
+    context = RecordingContext("batch", tmp_path / "records", "reconcile",
+                               input_files=(extra, paths[0]) if with_extras else (),
+                               upstream_lineage=("prior", str(paths[0])) if with_extras else ())
+    runner = lambda command, prompt: subprocess.CompletedProcess(command, 0, json.dumps(RESPONSES["reconcile_scope"]), "")
+    reconcile.run_reconcile(paths, context=context, runner=runner)
+    index = json.loads((context.record_dir / "index.json").read_text())
+    record = json.loads((context.record_dir / index["attempts"][0]["file"]).read_text())
+    assert record["upstream_lineage"] == (["prior"] if with_extras else []) + list(map(str, paths))
+    assert set(record["input_file_hashes"]) == {str(path.resolve()) for path in ([extra] if with_extras else []) + paths}
+    assert not (tmp_path / "work" / "first" / "model-records").exists()
+
+
+def test_reconcile_cli_current_directory_without_llm(tmp_path, monkeypatch):
+    source = write_csv(tmp_path / "input.csv", reconcile.OUTPUT_COLUMNS,
+                       [_row().raw], spreadsheet_safe=False)
+    monkeypatch.chdir(tmp_path)
+    assert reconcile.main(["--outputs", str(source), "--out-dir", ".", "--no-llm"]) == 0
+    assert (tmp_path / "output.csv").is_file()
+    summary = (tmp_path / "reconcile-summary.md").read_text()
+    expected_records = tmp_path.parent / "work" / tmp_path.name / "model-records"
+    assert f"record directory: {expected_records}" in summary
 
 
 def test_repeated_pipeline_counts_invocations_and_custom_checker_destination(tmp_path):

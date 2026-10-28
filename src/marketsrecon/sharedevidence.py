@@ -572,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{-(-len(groups) // BATCH_MAX_GROUPS)} LLM calls at {BATCH_MAX_GROUPS} groups per call")
         return 0
     judge = make_judge(engine=args.engine, model=args.model, effort=args.effort, use_llm=not args.no_llm,
-        context=RecordingContext(args.out_dir.name, args.out_dir / "work" / "model-records", "shared_evidence", input_files=(args.output,)))
+        context=RecordingContext(args.out_dir.resolve().name or "shared-evidence", args.out_dir / "work" / "model-records", "shared_evidence", input_files=(args.output,)))
     survivors, failures, audit, result = gate_rows(rows, judge)
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)

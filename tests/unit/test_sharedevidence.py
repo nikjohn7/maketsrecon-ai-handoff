@@ -224,5 +224,26 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(("claude", "claude-opus-5-5", "medium"), (sharedevidence.DEFAULT_ENGINE, sharedevidence.DEFAULT_MODEL, sharedevidence.DEFAULT_EFFORT))
 
 
+def test_cli_current_directory_without_llm_writes_outputs(tmp_path, monkeypatch):
+    from marketsrecon.csvio import read_csv, write_csv
+
+    rows = [GateRowsTest()._row(leaf, LONG) for leaf in ("Small/Mid-Cap", "Supply Chain Reshoring")]
+    source = write_csv(tmp_path / "input.csv", tuple(rows[0]), rows)
+    monkeypatch.chdir(tmp_path)
+
+    def unexpected_runner(*_):
+        raise AssertionError("no model should run")
+
+    monkeypatch.setattr("marketsrecon.llm._default_runner", unexpected_runner)
+
+    assert sharedevidence.main(["--output", str(source), "--out-dir", ".", "--no-llm"]) == 0
+    _, output = read_csv(tmp_path / "output.csv")
+    assert len(output) == 2
+    assert {row["review_flag"] for row in output} == {"review"}
+    assert (tmp_path / "shared-evidence-summary.md").is_file()
+    assert (tmp_path / "shared-evidence-audit.csv").is_file()
+    assert (tmp_path / "output-client.xlsx").is_file()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -704,7 +704,11 @@ def run_reconcile(
     (same LLM engine/model/effort - no independent default). Records model attempts; result files are written by write_outputs."""
     context = context or RecordingContext(
         "reconcile", Path.cwd() / "reconcile-model-records", "reconcile",
-        input_files=tuple(paths), upstream_lineage=tuple(str(p) for p in paths),
+    )
+    context = context.for_stage(
+        context.stage,
+        input_files=tuple(dict.fromkeys((*context.input_files, *paths))),
+        upstream_lineage=tuple(dict.fromkeys((*context.upstream_lineage, *(str(p) for p in paths)))),
     )
     captured = provenance.capture_stage(paths)
     rows = load_rows(paths)
@@ -1772,6 +1776,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     model = _resolve_model(args.engine, args.model)
+    record_out_dir = args.out_dir.resolve()
     result = run_reconcile(
         args.outputs,
         engine=args.engine,
@@ -1779,7 +1784,7 @@ def main(argv: list[str] | None = None) -> int:
         effort=args.effort,
         use_llm=not args.no_llm,
         near_leaf=args.near_leaf,
-        context=RecordingContext(args.out_dir.name, args.out_dir.parent / "work" / args.out_dir.name / "model-records", "reconcile", input_files=tuple(args.outputs), upstream_lineage=tuple(str(p) for p in args.outputs)),
+        context=RecordingContext(record_out_dir.name or "reconcile", record_out_dir.parent / "work" / record_out_dir.name / "model-records", "reconcile", input_files=tuple(args.outputs), upstream_lineage=tuple(str(p) for p in args.outputs)),
     )
     written = write_outputs(result, args.out_dir, args.outputs)
 
