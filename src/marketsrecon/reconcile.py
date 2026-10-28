@@ -92,11 +92,17 @@ REASON_SUPERSEDED = "superseded_by_reconcile"
 REASON_NEAR_LEAF_MERGED = "near_leaf_merged"
 REASON_NEAR_LEAF_SUPERSEDED = "near_leaf_superseded"
 
-# --- Near-leaf candidate generation (deterministic, two bounded lanes) -------- #
+# --- Near-leaf candidate generation (deterministic, three bounded lanes) ------ #
 LANE_STRUCTURAL = "structural"
 LANE_SHORT_LABEL = "short_label_containment"
+LANE_SIBLING_CATEGORY = "sibling_category"
 STRUCTURAL_MIN_OVERLAP = 0.50
 SHORT_LABEL_MAX_TOKENS = 2
+# Locked categories whose leaves describe one dimension in vocabularies the
+# token lanes cannot bridge ("Duration - Long" vs "Long-Dated Bonds"). Two of
+# their leaves pair only when the firm has a row on each from the same source
+# with the same view (task 06). The judge still decides every merge.
+SIBLING_CATEGORIES = frozenset({"Fixed Income - Duration"})
 
 # Near-leaf grouping relationships the model may return.
 NL_SAME_CLAIM = "same_claim"
@@ -778,7 +784,7 @@ def run_reconcile(
 # Phase 3 - near-leaf reconciliation (opt-in)
 #
 # Runs AFTER the exact-leaf pass above, over its reconciled rows, so the 61-key
-# exact baseline is preserved and never touched when --near-leaf is off. Two
+# exact baseline is preserved and never touched when --near-leaf is off. Three
 # deterministic candidate lanes pull same-firm related leaves into clusters; an
 # LLM partitions each cluster's rows into collective calls (merge) vs distinct
 # calls (keep separate); deterministic code applies the partition, fails closed
@@ -850,9 +856,16 @@ def _classify_pair(a: LeafMeta, b: LeafMeta) -> str | None:
     return None
 
 
+def _sibling_pair(a: LeafMeta, b: LeafMeta, claims_a: set[tuple[str, str]],
+                  claims_b: set[tuple[str, str]]) -> bool:
+    """Sibling-category lane: both leaves in one listed category, and a row on
+    each from the same source with the same view."""
+    return a.category == b.category and a.category in SIBLING_CATEGORIES and bool(claims_a & claims_b)
+
+
 def generate_candidates(rows: list[Row], taxonomy: Taxonomy) -> list[NearLeafCandidate]:
     """Deterministic near-leaf candidates: distinct locked leaves under the SAME
-    firm and SAME top-level asset class that pass either bounded lane. Output is
+    firm and SAME top-level asset class that pass a bounded lane. Output is
     sorted and deduplicated (one edge per unordered leaf pair)."""
     meta_cache: dict[str, LeafMeta | None] = {}
 
@@ -862,9 +875,11 @@ def generate_candidates(rows: list[Row], taxonomy: Taxonomy) -> list[NearLeafCan
         return meta_cache[label]
 
     leaves_by_firm: dict[str, set[str]] = {}
+    claims: dict[tuple[str, str], set[tuple[str, str]]] = {}
     firm_display: dict[str, str] = {}
     for row in rows:
         leaves_by_firm.setdefault(row.firm_key, set()).add(row.leaf)
+        claims.setdefault((row.firm_key, row.leaf), set()).add((row.source_title, row.view))
         firm_display.setdefault(row.firm_key, row.firm)
 
     candidates: list[NearLeafCandidate] = []
@@ -876,6 +891,9 @@ def generate_candidates(rows: list[Row], taxonomy: Taxonomy) -> list[NearLeafCan
                 if ma is None or mb is None:
                     continue
                 lane = _classify_pair(ma, mb)
+                if lane is None and _sibling_pair(ma, mb, claims[(firm_key, ma.label)],
+                                                  claims[(firm_key, mb.label)]):
+                    lane = LANE_SIBLING_CATEGORY
                 if lane is None:
                     continue
                 lo, hi = sorted((ma, mb), key=lambda m: (m.number, m.label))
@@ -1655,7 +1673,8 @@ def render_summary(result: ReconcileResult, paths: list[Path]) -> str:
         lines.append(
             "A second deterministic-candidate + LLM-partition pass over the "
             "exact-reconciled rows: same-firm related leaves are clustered by two "
-            "bounded lexical lanes, an LLM groups each cluster's rows into "
+            "bounded lexical lanes and one same-source sibling-category lane, an "
+            "LLM groups each cluster's rows into "
             "collective calls (merged onto a validated canonical leaf) vs distinct "
             "calls (kept), and any contract violation fails closed to needs_human. "
             "Every near-leaf survivor is flagged for review in this first run."
