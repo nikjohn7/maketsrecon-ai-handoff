@@ -9,11 +9,11 @@ execution authorization.
 The normal pipeline writes `work/<run-id>/model-records/` (or the equivalent
 under `--out-root`). Digests reuse that run's directory. Standalone reconcile
 and firm-page commands use a work directory beside their output directory;
-the Python `run_reconcile` default uses the invocation directory's `work/`.
+the Python `run_reconcile` default uses `reconcile-model-records/` under the current directory, outside the pipeline work tree.
 Preflight and standalone shared-evidence commands use their output's `work/`.
 Python callers can select a destination with `RecordingContext.record_dir`.
 Run manifests and stage provenance reports list the destination, index and
-record count. These private artifacts remain on this machine until the client
+current invocation's record count and the directory total. These private artifacts remain on this machine until the client
 storage and retention decision is recorded. They contain source material and
 must follow the same access policy as the documents. Do not commit them.
 
@@ -24,24 +24,24 @@ share a call ID and have increasing attempt numbers. Each file contains:
 
 | Fields | Meaning |
 | --- | --- |
-| `schema_version`, `run_id`, `call_id`, `source_id`, `chunk_id`, `stage`, `upstream_lineage` | Version and caller attribution; batched stages use null source/chunk IDs and list the contributing identities or input paths. |
+| `schema_version`, `run_id`, `invocation_id`, `call_id`, `source_id`, `chunk_id`, `stage`, `upstream_lineage` | Version and caller attribution; a new invocation ID distinguishes entry point executions that share a directory. Batched stages use null source/chunk IDs and list the contributing identities or input paths. |
 | `engine`, `model`, `effort`, `command`, `configuration`, `configuration_version`, `configuration_hash` | Effective request settings; an omitted provider setting is null, never guessed. |
 | `prompt_file`, `prompt_file_name`, `prompt_file_hash`, `prompt_template`, `template_variables`, `template_variables_hash`, `full_prompt` | Original template, variables and exact attempt prompt, including repairs. |
 | `inputs`, `inputs_hash`, `input_file_hashes`, `implementation_hash`, `code_commit` | Request content and SHA-256 versions; explicit missing input files error before dispatch. |
 | `started_at`, `ended_at`, `duration_seconds`, `attempt`, `status` | UTC timestamps, monotonic duration and attempt outcome. |
 | `raw_stdout`, `raw_stderr`, `exit_code`, `exception` | Original transport streams and process outcome, including partial streams on exceptions. |
-| `response_text`, `raw_response_json`, `parser`, `parsed_payload`, `parse_error` | Unwrapped response, original domain JSON where available, parser identity and its JSON-normalized result or error. Unknown response fields remain in `raw_response_json` and the raw streams. |
+| `response_text`, `raw_response_json`, `parser`, `parsed_payload`, `parse_error`, `recording_error` | Unwrapped response, original domain JSON where available, parser identity and its JSON-normalized result or error. Recording errors are reported separately from parse errors. Unknown response fields remain in `raw_response_json` and the raw streams. |
 | `usage`, `usage_reason`, `raw_provider_usage`, `provider_reported_cost_usd` | Available CLI-reported tokens, complete usage metadata and separately reported monetary cost. Missing usage is null with a reason. An explicitly reported zero is retained. |
 | `estimated_api_equivalent_cost`, `actual_expenditure` | Null: neither estimate tables nor actual billing reconciliation are implemented here. CLI-reported cost does not establish subscription/API expenditure. |
 
-Statuses are `success`, `parse_error`, `parser_error`, `engine_error`,
+Statuses are `success`, `parse_error`, `parser_error`, `recording_error`, `engine_error`,
 `runner_error` and `timeout`. Exhausted repairs retain all failed attempts.
 Claude JSON result envelopes and Codex JSONL events are unwrapped for the
 stage parser while their original stdout remains unchanged in the record.
 
 `index.json` contains `schema_version`, `run_id`, `record_count` and ordered
 `attempts`. Each entry identifies its file, call/attempt, stage, source/chunk,
-start time, status and upstream lineage. Record publication and index updates
+invocation ID, start time, status and upstream lineage. Record publication and index updates
 use a directory lock plus flushed temporary files and atomic rename. A failed
 index update errors visibly; rebuilding the index recovers any already
 published complete record. Different run IDs cannot share a directory.

@@ -702,9 +702,8 @@ def run_reconcile(
     """Load → group → scope gate → merge/precedence (the exact-leaf pass). When
     `near_leaf` is set, a second Phase 3 pass runs over the exact-reconciled rows
     (same LLM engine/model/effort - no independent default). Records model attempts; result files are written by write_outputs."""
-    run_label = (paths[0].parent.name if paths else "") or "reconcile"
     context = context or RecordingContext(
-        run_label, Path.cwd() / "work" / run_label / "model-records", "reconcile",
+        "reconcile", Path.cwd() / "reconcile-model-records", "reconcile",
         input_files=tuple(paths), upstream_lineage=tuple(str(p) for p in paths),
     )
     captured = provenance.capture_stage(paths)

@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-10-27_
+_Last updated: 2026-10-28_
 
 ## Current State
 
@@ -10,7 +10,7 @@ independent of deferred evaluation/crosscheck modules. Operational paths use
 the invocation directory; assets and provenance use the installed package.
 Runtime prompt corrections have separate hashes, and the locked 396-leaf
 taxonomy includes the authorized Canada category correction. The unit suite
-passes 574 tests and 464 subtests without skips; task 01 verified an external
+passes 581 tests and 464 subtests without skips; task 01 verified an external
 wheel install and all seven CLI help/resource checks. Default discovery is
 unit-only; explicit qv3 checks verify 199 artifacts and 32 documents before
 replay and error when `MR_POC_ROOT` is unavailable or altered. Task 02 is
@@ -30,6 +30,7 @@ with cleanup. No real model run, deployment or client application has been creat
 
 ## Recent Changes
 
+- 2026-10-28: Restored original model inputs and fixed recording error handling, invocation counts, reconcile and checker destinations, and incremental index recovery; fake-runner and qv3 checks passed.
 - 2026-10-27: Completed independently reviewed recording for all 11 retained model stages, source candidate/verdict JSON, reported usage and downstream provenance; recording and qv3 acceptance checks passed.
 - 2026-10-27: Closed the regression model-runner guard gap and clarified integrity and historical acceptance evidence.
 - 2026-10-27: Completed independently reviewed deterministic regression checks, coverage inventory and external-scratch acceptance; resolved CSV compatibility while preserving engine escaping and reference hashes.
@@ -40,6 +41,7 @@ with cleanup. No real model run, deployment or client application has been creat
 
 ## Next / Open
 
+- Independent review noted that non-finite usage or cost in a malformed provider envelope can still prevent attempt publication; actual CLI output formats remain unverified pending an authorized run.
 - Recommended next: agree scope, critical cases and execution authorization for `tasks/04-recorded-control-baseline.md` (BLOCKED). Task 03 is complete; no real control run is authorized.
 - Full extraction/checker/judgment/summary replay remains unavailable because original model requests and verdicts were not recorded. The bounded deterministic reconciliation replay reuses uniquely mapped audit decisions; `REPLAY_COVERAGE.md` records the exact boundary.
 - Proposed critical cases for a future control run await confirmation in `FIXTURE_INVENTORY.md` section 4.

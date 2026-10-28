@@ -203,7 +203,7 @@ def call_parsed(
                              for path in context.input_files}
         version = provenance.collect()
         metadata = {
-            "schema_version": SCHEMA_VERSION, "run_id": context.run_id,
+            "schema_version": SCHEMA_VERSION, "run_id": context.run_id, "invocation_id": context.invocation_id,
             "call_id": uuid.uuid4().hex, "source_id": context.source_id,
             "chunk_id": context.chunk_id, "stage": context.stage,
             "upstream_lineage": list(context.upstream_lineage),
@@ -286,11 +286,12 @@ def call_parsed(
             raise RuntimeError(provider_error or (completed.stderr or "").strip() or f"{engine} exited with non-zero status")
         try:
             try:
-                record["raw_response_json"] = json.loads(extract_json(raw_response))
-            except (json.JSONDecodeError, TypeError):
+                raw_json = json.loads(extract_json(raw_response))
+                json.dumps(raw_json, allow_nan=False)
+                record["raw_response_json"] = raw_json
+            except (json.JSONDecodeError, TypeError, ValueError):
                 pass  # A prose parser (firm pages) legitimately accepts non-JSON.
             payload = parser(raw_response)
-            record["parsed_payload"] = jsonable(payload)
         except (json.JSONDecodeError, SchemaError, TypeError, ValueError) as exc:
             last_error = str(exc)
             record["parse_error"] = {"type": type(exc).__name__, "message": last_error}
@@ -301,6 +302,14 @@ def call_parsed(
             persist("parser_error")
             raise
         else:
+            try:
+                record["parsed_payload"] = jsonable(payload)
+                json.dumps(record["parsed_payload"], allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                record["parsed_payload"] = None
+                record["recording_error"] = {"type": type(exc).__name__, "message": str(exc)}
+                persist("recording_error")
+                raise RecordingError(f"could not record parser payload: {exc}") from exc
             persist("success")
             return ParsedCallResult(payload, raw_response, engine, attempt, tuple(record_paths))
 

@@ -224,3 +224,52 @@ def test_checker_missing_expected_document_is_visible(tmp_path):
     with pytest.raises(RecordingError, match="inputs"):
         run._check_candidates(source, [], engine="claude", model="fable", effort="high", context=context,
                               native_source_path=tmp_path / "missing.pdf", runner=lambda *args: pytest.fail("runner must not be called"))
+
+
+def test_unrecordable_checker_payload_propagates(tmp_path):
+    context = RecordingContext("bad", tmp_path / "records", "checker")
+    calls = []
+    def runner(command, prompt):
+        calls.append(prompt)
+        return subprocess.CompletedProcess(command, 0, "{}", "")
+    with patch("marketsrecon.run.parse_verdicts", lambda _: {1, 2}):
+        with pytest.raises(RecordingError, match="parser payload"):
+            _invoke("checker", tmp_path, runner, context)
+    assert len(calls) == 1
+    assert json.loads((context.record_dir / "index.json").read_text())["attempts"][0]["status"] == "recording_error"
+
+
+def test_reconcile_default_destination_and_all_input_lineage(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    paths = [write_csv(tmp_path / "runs" / name / "output.csv", reconcile.OUTPUT_COLUMNS,
+                       [_row(source=name).raw], spreadsheet_safe=False) for name in ("first", "second")]
+    runner = lambda command, prompt: subprocess.CompletedProcess(command, 0, json.dumps(RESPONSES["reconcile_scope"]), "")
+    reconcile.run_reconcile(paths, runner=runner)
+    records_dir = tmp_path / "reconcile-model-records"
+    index = json.loads((records_dir / "index.json").read_text())
+    record = json.loads((records_dir / index["attempts"][0]["file"]).read_text())
+    assert record["upstream_lineage"] == [str(path) for path in paths]
+    assert set(record["input_file_hashes"]) == {str(path.resolve()) for path in paths}
+    assert not (tmp_path / "work" / "first" / "model-records").exists()
+
+
+def test_repeated_pipeline_counts_invocations_and_custom_checker_destination(tmp_path):
+    source = _md_source("s1", "Synthetic", "Synthetic outlook")
+    calls = []
+    def runner(command, prompt):
+        inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
+        calls.append(inputs)
+        payload = ({"summary": "stance", "candidates": [_echoed_candidate("s1", inputs["chunk_id"], "US Equities", QUOTE, "char:0-2000")]}
+                   if "chunk_id" in inputs else json.loads(_passing_verdicts(1)))
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+    record_dir = tmp_path / "outside" / "records"
+    with patch("marketsrecon.run.create_snapshot", side_effect=lambda source, work: _ingested_md(source, work, QUOTE)):
+        for _ in range(2):
+            context = RecordingContext("repeat", record_dir, "run")
+            before = len(calls)
+            _, failures, run_dir = run.run_pipeline(sources=[source], run_id="repeat", engine="claude", model="fable", effort="high", runner=runner, out_root=tmp_path, context=context)
+            assert not failures
+            manifest = (run_dir / "manifest.md").read_text()
+            assert f"- record count: {len(calls) - before}\n" in manifest
+            assert f"- directory total record count: {len(calls)}\n" in manifest
+    assert (tmp_path / "work" / "repeat" / "s1" / "checker-verdicts.json").exists()

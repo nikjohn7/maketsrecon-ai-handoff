@@ -11,10 +11,11 @@ import hashlib
 import json
 import os
 import tempfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 SCHEMA_VERSION = 1
 
@@ -32,6 +33,7 @@ class RecordingContext:
     chunk_id: str | None = None
     upstream_lineage: tuple[str, ...] = ()
     input_files: tuple[Path, ...] = ()
+    invocation_id: str = field(default_factory=lambda: uuid4().hex)
 
     def __post_init__(self) -> None:
         if not self.run_id.strip() or not self.stage.strip():
@@ -92,20 +94,24 @@ def atomic_json(path: Path, value: Any) -> None:
 
 
 def _index(context: RecordingContext) -> dict[str, Any]:
-    """Rebuild under the writer lock, including attempts interrupted before indexing."""
+    """Update under the writer lock, recovering attempts missing from the index."""
     index_path = context.record_dir / "index.json"
+    attempts = []
     if index_path.exists():
         existing = json.loads(index_path.read_text(encoding="utf-8"))
         if existing["run_id"] != context.run_id:
             raise ValueError("record directory already belongs to a different run")
-    attempts = []
+        attempts = existing["attempts"]
+    indexed = {item["file"] for item in attempts}
     for path in sorted(context.record_dir.glob("attempt-*.json")):
+        if path.name in indexed:
+            continue
         record = json.loads(path.read_text(encoding="utf-8"))
         if record["run_id"] != context.run_id:
             raise ValueError("record directory already belongs to a different run")
         attempts.append({
             "file": path.name,
-            **{key: record[key] for key in ("call_id", "attempt", "stage", "run_id", "source_id",
+            **{key: record[key] for key in ("call_id", "attempt", "stage", "run_id", "invocation_id", "source_id",
                                            "chunk_id", "status", "started_at", "upstream_lineage")},
         })
     attempts.sort(key=lambda item: (item["started_at"], item["call_id"], item["attempt"]))
@@ -142,6 +148,8 @@ def manifest_lines(context: RecordingContext) -> list[str]:
             atomic_json(context.record_dir / "index.json", index)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise RecordingError(f"could not persist model-attempt index: {exc}") from exc
+    invocation_count = sum(item["invocation_id"] == context.invocation_id for item in index["attempts"])
     return ["## Model-call records", f"- record directory: {context.record_dir.resolve()}",
             f"- record index: {(context.record_dir / 'index.json').resolve()}",
-            f"- record count: {index['record_count']}", ""]
+            f"- invocation id: {context.invocation_id}",
+            f"- record count: {invocation_count}", f"- directory total record count: {index['record_count']}", ""]

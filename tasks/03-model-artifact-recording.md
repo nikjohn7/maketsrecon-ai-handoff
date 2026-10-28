@@ -157,3 +157,28 @@ because it contains uncommitted files. It is preserved at
 `/private/tmp/marketsrecon-task03-adapter` on `task/03-recording-adapter`; its
 four adapter files are integrated in the primary worktree. Cleanup awaits
 explicit approval and does not affect acceptance results or the task commit.
+
+### Review fixes (2026-10-28)
+
+Restored the main-branch shared-evidence and preflight input key sets in a
+separate commit. The standalone shared-evidence command attributes records to
+its composite `firm::title::url` document key, not pipeline source IDs.
+Recording errors now propagate without repair; invocations have separate IDs
+and counts; Python reconcile has a separate default destination; checker
+verdicts follow source memory; and indexing reads only unindexed attempts.
+Synthetic tests cover each fix, recovery, non-finite parser payloads and raw
+domain JSON. An independent reviewer rechecked the changes and found no
+remaining blocker to the six findings. The reviewer noted a separate edge:
+non-finite usage or cost in malformed provider envelopes can still prevent an
+attempt from being published. Actual CLI output formats remain unverified
+until an authorized run.
+
+| Command | Result |
+| --- | --- |
+| `.venv/bin/python -m pytest -q` | PASS: 581 tests and 464 subtests, no skips. |
+| `.venv/bin/python -m pytest tests/unit/test_recording.py tests/unit/test_stage_recording.py -q` | PASS: 69 tests. |
+| `.venv/bin/python -m pytest tests/unit/test_sharedevidence.py tests/unit/test_preflight.py -q` | PASS: 29 tests. |
+| `.venv/bin/python -B scripts/check_seed_assets.py` | PASS: prompt and taxonomy hashes match. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS: 23 positive regressions; missing and synthetic-tampered references fail as expected; 581 tests and 464 subtests pass without POC; product and POC metadata each have 0 changed entries; 199 artifacts and 32 documents unchanged. |
+| `git diff main -- src/marketsrecon/sharedevidence.py src/marketsrecon/preflight.py` | PASS: no model input key changes. |
+| `git diff --check` | PASS. |

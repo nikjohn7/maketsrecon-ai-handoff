@@ -324,7 +324,7 @@ def run_pipeline(
                 engine=checker_engine,
                 model=checker_model,
                 effort=checker_effort,
-                runner=runner, context=context,
+                runner=runner, context=context, source_work_dir=Path(work_dir) / source.source_id,
                 # A paired PDF is the page image the checker can open; only
                 # `pdf:` candidates are routed to it (pdf_context).
                 native_source_path=ingested.pdf_native_path or ingested.native_source_path,
@@ -539,6 +539,7 @@ def _check_candidates(
     effort: str | None,
     runner=None,
     context: RecordingContext | None = None,
+    source_work_dir: Path | None = None,
     native_source_path: str | Path | None = None,
     visual_unverified: set[int] | None = None,
     checker_context: bool = False,
@@ -625,7 +626,7 @@ def _check_candidates(
         )
         return {}, failure
     atomic_json(
-        context.record_dir.parent / source.source_id / "checker-verdicts.json",
+        (source_work_dir or context.record_dir.parent / source.source_id) / "checker-verdicts.json",
         {
             "verdicts": jsonable(result.payload),
             "raw_response": result.raw_response,

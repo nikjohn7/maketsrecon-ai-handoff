@@ -55,6 +55,7 @@ def test_complete_record_and_exact_parser_replay(setup_call):
     assert record["parsed_payload"] == json.loads(record["response_text"]) == result.payload
     assert record["raw_response_json"] == result.payload
     assert record["run_id"] == "fake-run"
+    assert record["invocation_id"] == index["attempts"][0]["invocation_id"] == context.invocation_id
     assert record["source_id"] == "source-a"
     assert record["chunk_id"] == "char:0-20"
     assert record["upstream_lineage"] == ["candidate-a"]
@@ -297,3 +298,47 @@ def test_malformed_transport_is_recorded_and_repaired(setup_call):
                              runner=lambda command, text: subprocess.CompletedProcess(command, 0, next(responses), ""))
     assert result.payload == ([], "ok")
     assert [record["status"] for record in records(context)[1]] == ["parse_error", "success"]
+
+
+@pytest.mark.parametrize("payload", [{1, 2}, float("nan")])
+def test_unrecordable_payload_does_not_trigger_repair(setup_call, payload):
+    prompt, context = setup_call
+    calls = []
+    def runner(command, text):
+        calls.append(text)
+        return subprocess.CompletedProcess(command, 0, "{}", "")
+    with pytest.raises(recording.RecordingError, match="parser payload"):
+        llm.call_parsed(prompt, {}, engine="claude", context=context, parser=lambda _: payload, runner=runner)
+    saved = records(context)[1]
+    assert len(calls) == len(saved) == 1
+    assert saved[0]["status"] == "recording_error"
+    assert saved[0]["parsed_payload"] is None
+    assert saved[0]["recording_error"]["type"] in {"TypeError", "ValueError"}
+
+
+def test_nonfinite_raw_json_does_not_prevent_recording(setup_call):
+    prompt, context = setup_call
+    with pytest.raises(recording.RecordingError):
+        llm.call_parsed(prompt, {}, engine="claude", context=context, parser=json.loads,
+                        runner=lambda command, text: subprocess.CompletedProcess(command, 0, '{"x": NaN}', ""))
+    saved = records(context)[1][0]
+    assert saved["status"] == "recording_error"
+    assert saved["raw_response_json"] is None
+
+
+def test_index_recovers_unindexed_file_without_reopening_indexed_attempts(setup_call):
+    invoke(setup_call, ['{"first": true}'])
+    context = setup_call[1]
+    index, saved = records(context)
+    orphan = dict(saved[0], call_id="orphan", started_at="9999")
+    recording.atomic_json(context.record_dir / "attempt-orphan-1.json", orphan)
+    original = Path.read_text
+    reads = []
+    def tracked(path, *args, **kwargs):
+        reads.append(path.name)
+        return original(path, *args, **kwargs)
+    with patch.object(Path, "read_text", tracked):
+        recording.manifest_lines(context)
+    assert index["attempts"][0]["file"] not in reads
+    assert "attempt-orphan-1.json" in reads
+    assert records(context)[0]["record_count"] == 2
