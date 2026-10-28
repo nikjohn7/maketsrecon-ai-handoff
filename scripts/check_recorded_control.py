@@ -17,6 +17,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 from marketsrecon.commentary import PDF_READ_MARKER, commentary_from_row
 from marketsrecon.ingest import slugify
+from marketsrecon.pagecheck import cited_pages
 from marketsrecon.recording import atomic_json
 from marketsrecon.recording import content_hash
 from scripts.recorded_control import LIMIT, REPO, TITLES, check_destination, digest, read_json, verify_records
@@ -207,9 +208,9 @@ def grid_passes(row, title, expected, additional_pages=()):
     return False
 
 
-def grid_page_overrides(root, grid_path, source_pdf, grid):
+def grid_page_overrides(root, grid_path, source_pdf, grid, path=None):
     """Accept only privately documented, independently reviewed duplicate grids."""
-    path=root/'reviewed-grid-pages.json'
+    path=path or root/'reviewed-grid-pages.json'
     if not path.exists(): return {}
     review=read_json(path)
     if (review['source_title']!=TITLES[1] or review['source_pdf_sha256']!=digest(source_pdf)
@@ -227,8 +228,67 @@ def grid_page_overrides(root, grid_path, source_pdf, grid):
     return result
 
 
+# Task 06: the fresh extractor may name the inferred long-rate claim with either
+# locked leaf; both passages are on original PDF physical page 5 (task 05).
+TIKEHAU_COMPANIONS = ('Duration - Long', 'Long-Dated Bonds')
+TIKEHAU_PAGE = 5
+REVIEW_FLAGS = ('review', 'strong_review')
+
+
+def reviewed_findings(root):
+    """The prior control's source-review findings and final rows, bound to its
+    recorded outcome; None for a control without a recorded correction."""
+    if not (root / 'correction.json').exists():
+        return None
+    prior = Path(read_json(root / 'correction.json')['prior_root'])
+    path = prior / 'source-review-findings.json'
+    if digest(path) != read_json(prior / 'control-outcome.json')['source_review_sha256']:
+        raise ValueError('prior source-review findings differ from the recorded outcome')
+    data = read_json(path)
+    findings = {f['id']: f for f in data['findings']}
+    # The same original PDF and grid control: reuse the prior root's reviewed
+    # duplicate-page map only when it is the one these findings recorded.
+    grid_map = prior / 'reviewed-grid-pages.json'
+    if digest(grid_map) != data['grid_page_review_sha256']:
+        raise ValueError('prior reviewed grid-page map differs from the recorded findings')
+    return findings, csv_rows(prior / 'live/reconciled/output.csv'), grid_map
+
+
+def global_ig_qualified(rows, finding):
+    identity = ('Firm', 'Source', 'Sub-Asset Class', 'View')
+    matches = [r for r in rows if all(r[k] == finding['row'][k] for k in identity)]
+    verdict = finding['checker_verdict']
+    unclear = [f for f in ('supports_view', 'forward_looking', 'asset_match') if verdict.get(f) == 'unclear']
+    return (len(matches) == 1 and matches[0]['review_flag'] in REVIEW_FLAGS and bool(unclear)
+            and verdict['note'] in matches[0]['Reviewer Notes']
+            and all(f'{f}=unclear' in matches[0]['Reviewer Notes'] for f in unclear))
+
+
+def ai_scopes_preserved(rows, prior_rows, finding):
+    """The reviewed AI difference: the qualified Equity AI call keeps its view,
+    evidence and review flag, and no evidence either AI-related leaf held in the
+    prior final output is lost. No AI merge is required or forced."""
+    firm = finding['row']['Firm']
+    ai = [r for r in rows if r['Firm'] == firm and r['Sub-Asset Class'] == finding['row']['Sub-Asset Class']]
+    qualification = finding['row']['Reviewer Notes'].strip()
+    if (len(ai) != 1 or ai[0]['View'] != finding['row']['View'] or ai[0]['review_flag'] not in REVIEW_FLAGS
+            or not qualification or qualification not in ai[0]['Reviewer Notes']
+            or finding['row']['Verbatim Evidence'] not in {s.evidence for s in source_segments(ai[0], finding['row']['Source'])}):
+        return False
+    # The finding records the other scope's passage as retained in US Large Cap.
+    for leaf in (finding['row']['Sub-Asset Class'], 'US Large Cap'):
+        before = {s.evidence for r in prior_rows if r['Firm'] == firm and r['Sub-Asset Class'] == leaf
+                  for s in commentary_from_row(r).segments}
+        after = {s.evidence for r in rows if r['Firm'] == firm and r['Sub-Asset Class'] == leaf
+                 for s in commentary_from_row(r).segments}
+        if not before or not before <= after:
+            return False
+    return True
+
+
 def critical_cases(root, poc):
     live = root / "live"
+    reviewed = reviewed_findings(root)
     reference = poc / "client-runs/runs-23102026-16rows"
     grid_path = reference / "quality-v2-validation/neuberger-rendered-grid-control.json"
     grid = read_json(grid_path)["checked_cells"]
@@ -236,7 +296,8 @@ def critical_cases(root, poc):
         raise ValueError("unexpected grid-control size")
     from marketsrecon.ingest import load_sources
     source_pdf=next(s.pdf_path for s in load_sources(root/'sources.csv') if s.source==TITLES[1])
-    additional_pages=grid_page_overrides(root,grid_path,source_pdf,grid)
+    grid_map=None if reviewed is None or (root/'reviewed-grid-pages.json').exists() else reviewed[2]
+    additional_pages=grid_page_overrides(root,grid_path,source_pdf,grid,grid_map)
     rows = csv_rows(live / "reconciled/output.csv")
     failures = []
     grid_results = []
@@ -255,23 +316,38 @@ def critical_cases(root, poc):
         final = [r for r in rows if r['Firm'] == 'Neuberger Berman' and r['Sub-Asset Class'] == leaf]
         fresh = [r for r in audit if r['Firm'] == 'Neuberger Berman' and r['Sub-Asset Class'] == leaf]
         okay = len(final) == 1 and all(source_segments(final[0],t) for t in TITLES[:2]) and any(r['action']=='merged' for r in fresh)
-        merge_results.append({'leaf':leaf,'pass':okay})
+        result = {'leaf':leaf,'pass':okay}
+        if not okay and reviewed and leaf == reviewed[0]['neuberger-ai-scope-difference']['row']['Sub-Asset Class']:
+            # Reported, source-reviewed difference (tasks 04/05): distinct scopes.
+            result['reviewed_difference'] = ai_scopes_preserved(rows, reviewed[1], reviewed[0]['neuberger-ai-scope-difference'])
+            okay = result['reviewed_difference']
+        merge_results.append(result)
         if not okay: failures.append(f"historical merge needs review: {leaf}")
-    tikehau = [r for r in rows if r['Firm']=='Tikehau Capital' and r['Sub-Asset Class'] in ('Duration','Duration - Long')]
+    global_ig = None
+    if reviewed:
+        global_ig = global_ig_qualified(rows, reviewed[0]['global-ig-review-loss'])
+        if not global_ig: failures.append('Global IG retained checker qualification')
+    tikehau_leaves = ('Duration', *TIKEHAU_COMPANIONS)
+    tikehau = [r for r in rows if r['Firm']=='Tikehau Capital' and r['Sub-Asset Class'] in tikehau_leaves]
     near = csv_rows(live / 'reconciled/reconcile-nearleaf-audit.csv')
     tikehau_ok = len(tikehau)==1 and tikehau[0]['Sub-Asset Class']=='Duration' and tikehau[0]['View']=='U'
     tikehau_ok = tikehau_ok and any(r.get('Firm')=='Tikehau Capital'
-        and r.get('original_leaf')=='Duration - Long' and r.get('canonical_leaf')=='Duration'
+        and r.get('original_leaf') in TIKEHAU_COMPANIONS and r.get('canonical_leaf')=='Duration'
         and r.get('mapping_action')=='merged' and r.get('relationship_verdict')=='same_claim'
         and r.get('review_required')=='true' for r in near)
     if tikehau_ok:
         before = csv_rows(live / 'control/output.csv')
-        by_leaf = {leaf:{s.evidence for r in before if r['Firm']=='Tikehau Capital'
-                    and r['Sub-Asset Class']==leaf for s in source_segments(r,TITLES[2]) if s.locator.strip()}
-                   for leaf in ('Duration','Duration - Long')}
-        evidence=set.union(*by_leaf.values())
-        preserved = {s.evidence for s in source_segments(tikehau[0],TITLES[2])}
-        tikehau_ok = all(by_leaf.values()) and evidence <= preserved and tikehau[0].get('review_flag') in ('review','strong_review')
+        by_leaf = {leaf:[s for r in before if r['Firm']=='Tikehau Capital'
+                    and r['Sub-Asset Class']==leaf for s in source_segments(r,TITLES[2])]
+                   for leaf in tikehau_leaves}
+        present = [segments for leaf, segments in by_leaf.items() if segments]
+        before_segments = [s for segments in present for s in segments]
+        final_segments = source_segments(tikehau[0],TITLES[2])
+        # Both claims, every passage on the source-reviewed page, before and after.
+        tikehau_ok = (len(present) == 2 and bool(by_leaf['Duration'])
+                      and all(cited_pages(s.locator) == (TIKEHAU_PAGE,) for s in before_segments + final_segments)
+                      and {s.evidence for s in before_segments} <= {s.evidence for s in final_segments}
+                      and tikehau[0].get('review_flag') in REVIEW_FLAGS)
     if not tikehau_ok: failures.append('Tikehau duration near-leaf case needs review')
     state = [r for r in rows if TITLES[3] in r['Source']]
     state_ok = bool(state) and all(r['Date']=='06/10/2026' for r in state)
@@ -282,8 +358,9 @@ def critical_cases(root, poc):
                     and metadata.get('source_id')==slugify(f"{state[0]['Firm']} {TITLES[3]}"))
     if not state_ok: failures.append('State Street source date')
     return {'grid_control_sha256':digest(grid_path),
-            'reviewed_grid_pages_sha256':digest(root/'reviewed-grid-pages.json') if additional_pages else None,
+            'reviewed_grid_pages_sha256':digest(grid_map or root/'reviewed-grid-pages.json') if additional_pages else None,
             'additional_grid_pages':additional_pages,'grid':grid_results,'same_view_merges':merge_results,
+            'global_ig_qualification':global_ig,
             'tikehau_duration':tikehau_ok,'state_street_date':state_ok,'findings':failures,
             'note':'Automated checks identify cases for source/evidence review; historical counts are not ground truth.'}
 
@@ -313,6 +390,9 @@ def main():
             'critical':critical_cases(root,poc)}
     if (root/'continuation.json').exists():
         report['continuation']=verify_continuation(root)
+    if (root/'correction.json').exists():
+        from scripts.correct_recorded_control import verify_correction
+        report['correction']=verify_correction(root)
     sys.path.insert(0,str(REPO))
     from tests.qv3_support import verify_reference
     from scripts.check_qv3_acceptance import listing
