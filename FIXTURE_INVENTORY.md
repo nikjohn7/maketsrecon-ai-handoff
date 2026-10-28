@@ -127,9 +127,21 @@ hash; the full policy is in `PRODUCT_PLAN.md` section 10.
 
 Stages not exercised by any deterministic check: analyze, checker, arbiter, visual verifier, shared-evidence gate, scope gate and near-leaf judgment themselves, digest and firm-page generation. These require the M1 recording work and an authorized control run before they have a replayable baseline.
 
-Critical acceptance cases for the first new control run should be fixed before it runs (plan section 10). Candidates from qv3: the 12 Neuberger same-view merges, the single Tikehau near-leaf merge, the 42 Neuberger grid endpoints and the State Street date `06/10/2026`. These are proposals for the user to confirm, not decisions.
+Critical acceptance cases for the first new control run were approved on
+2026-10-28 in `tasks/04-recorded-control-baseline.md`: examine the 12 Neuberger
+same-view merge cases, the Tikehau near-leaf case, 42 Neuberger grid endpoints
+and State Street date `06/10/2026`. The task brief defines the approved
+source-bound expectations and handling of material differences; qv3 remains a
+comparison reference, not automatically ground truth. The first control stopped
+before fresh-result critical-case validation and remains incomplete.
 
 ## 5. Storage and access decision (decided 2026-10-26)
+
+Task 04 exception approved 2026-10-28: only the four original pairs named in
+`tasks/04-recorded-control-baseline.md` may produce new working copies,
+snapshots and rendered pages under its approved private external control root.
+Historical POC run artifacts stay in place, and the POC remains unchanged.
+The rules below continue to govern historical fixtures and other tasks.
 
 - The qv3 artifacts stay where they are, under
   `../poc/client-runs/runs-23102026-16rows/` and `../poc/client-inputs/`.

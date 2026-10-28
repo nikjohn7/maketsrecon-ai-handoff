@@ -117,5 +117,22 @@ preserves that encoding and compares decoded logical values while separately
 enforcing canonical raw encoding. Synthetic tests cover formula prefixes,
 literal apostrophes, missing and extra escapes; ordinary CSV comparisons stay
 literal. The reference, engine and exported content remain unchanged.
-Future full replay still needs task 03 recording and a separately authorized
-control run.
+Task 03 recording is complete. Full recorded downstream replay still needs a
+completed control baseline.
+
+## Task 04 recorded prefix (2026-10-28)
+
+The authorized four-document control stopped on a checker CLI argument error
+after 12 successful extraction attempts for its first document. Its private
+runner journal and index account for all 13 invocations, and the 12 extraction
+responses reproduce their saved parser payloads exactly. The failed checker
+attempt has no verdict; no assembly, reconciliation, exports or summaries were
+produced. This is parser replay of a recorded prefix, not completed extraction
+validation or downstream replay.
+
+`scripts/recorded_control.py audit` verifies this partial boundary without
+models. The full strict replay runner and output comparator are exercised with
+synthetic data only so far. Their real-control acceptance, all fresh critical
+cases, and independent approval of a completed baseline remain unavailable.
+See task 04 for the private location, exact commands, failed-run evidence and
+the requirement for new authorization before a replacement control.

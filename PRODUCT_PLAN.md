@@ -67,6 +67,12 @@ regression suite reads it in place through an environment variable, after a
 hash check; absent artifacts make those checks error visibly. Client-derived
 POC test fixtures are not copied. Details in `FIXTURE_INVENTORY.md` section 5.
 
+Task 04 exception approved 2026-10-28: its four explicitly selected original
+document pairs may produce new control working copies, snapshots and rendered
+pages under the private external destination recorded in its brief. Historical
+POC run artifacts remain in place and the POC remains unchanged. This grants
+no general fixture-copying permission.
+
 Meaningful regression fixtures may contain client-derived content. Decide their storage and access before seeding a package that depends on them. Private external storage is acceptable; fixtures need not be committed to Git. The plan must specify retrieval, integrity checks and the command that runs the regression suite. A missing private fixture must not silently turn a required regression check into a passing check.
 
 ## 5. Application structure
