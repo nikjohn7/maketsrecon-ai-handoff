@@ -24,6 +24,12 @@ def test_d1_integrity(qv3):
 
 def test_model_guard_blocks_preimported_alias(scratch, monkeypatch):
     import subprocess
+    from marketsrecon.recording import RecordingContext
+    from marketsrecon import llm
+
+    # Capturing call provenance uses Git, also through subprocess.run. Keep this
+    # guard focused on provider dispatch, with an explicit recording context.
+    monkeypatch.setattr(llm.provenance, "collect", lambda: {"implementation": "synthetic", "commit": "synthetic"})
 
     def unexpected_subprocess(*args, **kwargs):
         raise AssertionError("model subprocess must not start")
@@ -32,7 +38,8 @@ def test_model_guard_blocks_preimported_alias(scratch, monkeypatch):
     prompt = scratch / "synthetic-prompt.md"
     prompt.write_text("synthetic prompt", encoding="utf-8")
     with pytest.raises(pytest.fail.Exception, match="must not call models or the network"):
-        imported_call_parsed(prompt, {}, engine="claude", parser=lambda value: value)
+        imported_call_parsed(prompt, {}, engine="claude", parser=lambda value: value,
+                             context=RecordingContext("guard", scratch / "model-records", "guard"))
 
 
 @pytest.mark.parametrize("source_name,target,count", [

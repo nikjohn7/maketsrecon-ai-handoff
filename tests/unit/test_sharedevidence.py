@@ -4,6 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
 from pathlib import Path
 
 from marketsrecon import sharedevidence
@@ -68,7 +69,7 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual(LONG, groups[0].evidence)
 
 
-class ParseAndJudgeTest(unittest.TestCase):
+class ParseAndJudgeTest(RecordingTestCase):
     def test_parse_contract(self) -> None:
         verdicts = parse_select_evidence('{"groups": [{"group_id": 0, "keep": [2, 2], "reason": "names it"}]}')
         self.assertEqual(GroupVerdict((2,), "names it"), verdicts[0])
@@ -92,6 +93,11 @@ class ParseAndJudgeTest(unittest.TestCase):
         def runner(command, prompt):
             marker = "## Machine-readable inputs\n"
             payload = json.loads(prompt[prompt.rindex(marker) + len(marker):])
+            self.assertEqual({"groups"}, set(payload))
+            for group in payload["groups"]:
+                self.assertEqual({"group_id", "firm", "source_title", "evidence_quote", "candidates"}, set(group))
+                for candidate in group["candidates"]:
+                    self.assertEqual({"row_id", "sub_asset_class", "asset_class", "category", "view", "reasoning", "basis"}, set(candidate))
             ids = [g["group_id"] for g in payload.get("groups", [])]
             calls.append(len(ids))
             if len(calls) == 2:
@@ -99,14 +105,14 @@ class ParseAndJudgeTest(unittest.TestCase):
             body = {"groups": [{"group_id": i, "keep": [0], "reason": "first"} for i in ids]}
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps(body), stderr="")
 
-        verdicts = judge_groups(groups, engine="claude", model="opus", effort="medium", runner=runner)
+        verdicts = judge_groups(groups, engine="claude", model="opus", effort="medium", runner=runner, context=self.recording_context)
         self.assertEqual([sharedevidence.BATCH_MAX_GROUPS, 1], calls)
         self.assertEqual((0,), verdicts[0].keep)
         self.assertTrue(verdicts[sharedevidence.BATCH_MAX_GROUPS].failed)
 
     def test_no_llm_degrades_every_group(self) -> None:
         group = EvidenceGroup(0, "F", "D", "e", (Member(0, "A", "O", "r", "stated", "", ""),))
-        self.assertTrue(judge_groups([group], use_llm=False)[0].failed)
+        self.assertTrue(judge_groups([group], use_llm=False, context=self.recording_context)[0].failed)
 
 
 class ApplyTest(unittest.TestCase):
@@ -216,6 +222,27 @@ class GateRowsTest(unittest.TestCase):
 class MatrixTest(unittest.TestCase):
     def test_defaults(self) -> None:
         self.assertEqual(("claude", "claude-opus-5-5", "medium"), (sharedevidence.DEFAULT_ENGINE, sharedevidence.DEFAULT_MODEL, sharedevidence.DEFAULT_EFFORT))
+
+
+def test_cli_current_directory_without_llm_writes_outputs(tmp_path, monkeypatch):
+    from marketsrecon.csvio import read_csv, write_csv
+
+    rows = [GateRowsTest()._row(leaf, LONG) for leaf in ("Small/Mid-Cap", "Supply Chain Reshoring")]
+    source = write_csv(tmp_path / "input.csv", tuple(rows[0]), rows)
+    monkeypatch.chdir(tmp_path)
+
+    def unexpected_runner(*_):
+        raise AssertionError("no model should run")
+
+    monkeypatch.setattr("marketsrecon.llm._default_runner", unexpected_runner)
+
+    assert sharedevidence.main(["--output", str(source), "--out-dir", ".", "--no-llm"]) == 0
+    _, output = read_csv(tmp_path / "output.csv")
+    assert len(output) == 2
+    assert {row["review_flag"] for row in output} == {"review"}
+    assert (tmp_path / "shared-evidence-summary.md").is_file()
+    assert (tmp_path / "shared-evidence-audit.csv").is_file()
+    assert (tmp_path / "output-client.xlsx").is_file()
 
 
 if __name__ == "__main__":

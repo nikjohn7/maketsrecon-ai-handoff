@@ -36,9 +36,17 @@ from marketsrecon.llm import (
     parse_verdicts,
 )
 from marketsrecon import provenance, sharedevidence
+from marketsrecon.recording import (
+    RecordingContext,
+    RecordingError,
+    atomic_json,
+    jsonable,
+    manifest_lines as recording_lines,
+    require_context,
+)
 from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
 from marketsrecon.taxonomy import load_taxonomy
-from marketsrecon.engine_settings import resolve_engine_settings
+from marketsrecon.engine_settings import extract_json, resolve_engine_settings
 
 
 from marketsrecon.resources import PROMPTS_DIR
@@ -83,6 +91,7 @@ def run_pipeline(
     evidence_model: str | None = sharedevidence.DEFAULT_MODEL,
     evidence_effort: str = sharedevidence.DEFAULT_EFFORT,
     runner=None,
+    context: RecordingContext | None = None,
     analyze_prompt: str | Path = ANALYZE_PROMPT,
     brain_text: str | None = None,
     conventions_text: str | None = None,
@@ -129,6 +138,10 @@ def run_pipeline(
         work_dir = Path("work") / run_id
         run_dir = Path("runs") / run_id
 
+    context = context or RecordingContext(run_id, work_dir / "model-records", "run")
+    if context.run_id != run_id:
+        raise ValueError("recording context run_id must match the pipeline run_id")
+
     group_map: dict[str, str] = {}
     grouping: dict[str, object] | None = None
     if group_notes_text:
@@ -138,7 +151,7 @@ def run_pipeline(
             engine=grouper_engine,
             model=grouper_model,
             effort=grouper_effort,
-            runner=runner,
+            runner=runner, context=context,
         )
         group_map = {
             source_id: group["group_id"] for group in groups for source_id in group["source_ids"]
@@ -268,7 +281,7 @@ def run_pipeline(
             engine=engine,
             model=model,
             effort=effort,
-            runner=runner,
+            runner=runner, context=context,
             analyze_prompt=analyze_prompt,
             initial_memory=group_ledgers.get(group_id, "") if group_id else "",
         )
@@ -311,7 +324,7 @@ def run_pipeline(
                 engine=checker_engine,
                 model=checker_model,
                 effort=checker_effort,
-                runner=runner,
+                runner=runner, context=context, source_work_dir=Path(work_dir) / source.source_id,
                 # A paired PDF is the page image the checker can open; only
                 # `pdf:` candidates are routed to it (pdf_context).
                 native_source_path=ingested.pdf_native_path or ingested.native_source_path,
@@ -352,7 +365,7 @@ def run_pipeline(
         engine=arbiter_engine,
         model=arbiter_model,
         effort=arbiter_effort,
-        runner=runner,
+        runner=runner, context=context,
     )
     quote_visual_stats = {
         "attempted": 0,
@@ -365,14 +378,14 @@ def run_pipeline(
         engine=quote_visual_engine,
         model=quote_visual_model,
         effort=quote_visual_effort,
-        runner=runner,
+        runner=runner, context=context,
         stats=quote_visual_stats,
     )
     # Shared-evidence gate (src/sharedevidence.py): one passage cited for
     # several leaves keeps only the most compelling call(s). Judgment-tier model.
     shared_evidence_judge = (
         sharedevidence.make_judge(
-            engine=evidence_engine, model=evidence_model, effort=evidence_effort, runner=runner
+            engine=evidence_engine, model=evidence_model, effort=evidence_effort, runner=runner, context=context
         )
         if evidence_gate
         else None
@@ -421,6 +434,8 @@ def run_pipeline(
         quote_visual_stats=quote_visual_stats,
         provenance=run_provenance,
     )
+    with (run_dir / "manifest.md").open("a", encoding="utf-8") as handle:
+        handle.write("\n" + "\n".join(recording_lines(context)) + "\n")
     return result, chunk_failures, run_dir
 
 
@@ -440,6 +455,7 @@ def analyze_source(
     model: str | None = None,
     effort: str | None = None,
     runner=None,
+    context: RecordingContext | None = None,
     analyze_prompt: str | Path = ANALYZE_PROMPT,
     initial_memory: str = "",
 ) -> tuple[list[CandidateCall], list[FailureRecord]]:
@@ -449,12 +465,13 @@ def analyze_source(
     carry a grouped companion document's ledger into this document's read.
     """
     source = ingested.source
+    context = context or RecordingContext(Path(work_dir).name, Path(work_dir) / "model-records", "analyze")
     memory_path = Path(work_dir) / source.source_id / "memory.md"
     memory_path.write_text(_memory_header(source) + initial_memory, encoding="utf-8")
 
     candidates: list[CandidateCall] = []
     failures: list[FailureRecord] = []
-    for chunk in ingested.chunks:
+    for chunk_number, chunk in enumerate(ingested.chunks):
         template_vars = {
             "taxonomy": taxonomy_block,
             "brain_examples": brain_text,
@@ -472,7 +489,13 @@ def analyze_source(
                 effort=effort,
                 runner=runner,
                 template_vars=template_vars,
+                context=context.for_stage(
+                    "analyze", source_id=source.source_id, chunk_id=chunk.chunk_id,
+                    input_files=(Path(chunk.source_path),),
+                ),
             )
+        except RecordingError:
+            raise
         except CHUNK_CALL_ERRORS as exc:
             reason = "json_parse_error" if isinstance(exc, LLMParseError) else "engine_error"
             failures.append(
@@ -480,6 +503,17 @@ def analyze_source(
             )
             _append_memory(memory_path, chunk.chunk_id, f"({reason}; chunk skipped)", [])
             continue
+
+        atomic_json(
+            memory_path.parent / "candidates" / f"chunk-{chunk_number}.json",
+            {
+                "chunk_id": chunk.chunk_id,
+                "candidates": jsonable(call_result.candidates),
+                "returned_payload": json.loads(extract_json(call_result.raw_response)),
+                "raw_response": call_result.raw_response,
+                "records": [str(p) for p in call_result.record_paths],
+            },
+        )
 
         # The source and chunk ids route evidence lookup and validation
         # (Markdown vs paired PDF), so they are the source and chunk actually
@@ -504,6 +538,8 @@ def _check_candidates(
     model: str | None,
     effort: str | None,
     runner=None,
+    context: RecordingContext | None = None,
+    source_work_dir: Path | None = None,
     native_source_path: str | Path | None = None,
     visual_unverified: set[int] | None = None,
     checker_context: bool = False,
@@ -534,6 +570,11 @@ def _check_candidates(
     with a paired PDF: `pdf:` candidates are routed on it with the PDF page
     image, Markdown candidates on the Markdown text with no page image.
     """
+    context = require_context(context).for_stage(
+        "checker", source_id=source.source_id, chunk_id=None,
+        upstream_lineage=(source.source_id,),
+        input_files=(Path(native_source_path),) if native_source_path else (),
+    )
     native_pdf = _native_pdf_path(native_source_path)
     inputs = {
         "source_id": source.source_id,
@@ -575,13 +616,23 @@ def _check_candidates(
             effort=effort,
             runner=runner,
             template_vars={"conventions": conventions, "memory": memory_text},
-            parser=parse_verdicts,
+            parser=parse_verdicts, context=context,
         )
+    except RecordingError:
+        raise
     except CHUNK_CALL_ERRORS as exc:
         failure = FailureRecord.from_chunk(
             "checker_error", str(exc)[:300], source.source_id, "checker"
         )
         return {}, failure
+    atomic_json(
+        (source_work_dir or context.record_dir.parent / source.source_id) / "checker-verdicts.json",
+        {
+            "verdicts": jsonable(result.payload),
+            "raw_response": result.raw_response,
+            "records": [str(p) for p in result.record_paths],
+        },
+    )
     verdict_map = {
         verdict.index: verdict
         for verdict in result.payload
@@ -772,6 +823,7 @@ def _make_arbiter(
     model: str | None,
     effort: str | None,
     runner=None,
+    context: RecordingContext | None = None,
 ):
     """Build the conflict arbiter callable handed to assemble_candidates.
 
@@ -782,7 +834,11 @@ def _make_arbiter(
     documents of an analyst-grouped source set.
     """
 
+    context = require_context(context)
+
     def arbiter(group) -> tuple[int | None, str]:
+        call_context = context.for_stage("arbiter", source_id=None, chunk_id=None,
+            upstream_lineage=tuple(sorted({item.candidate.source_id for item in group})))
         first = group[0].candidate
         inputs = {
             "source_id": first.source_id,
@@ -811,8 +867,10 @@ def _make_arbiter(
                 effort=effort,
                 runner=runner,
                 template_vars={"conventions": conventions_text},
-                parser=parse_arbitration,
+                parser=parse_arbitration, context=call_context,
             )
+        except RecordingError:
+            raise
         except CHUNK_CALL_ERRORS as exc:
             return None, f"arbiter error: {str(exc)[:200]}"
         return result.payload
@@ -826,6 +884,7 @@ def _make_quote_visual_verifier(
     model: str | None,
     effort: str | None,
     runner=None,
+    context: RecordingContext | None = None,
     stats: dict[str, int] | None = None,
 ):
     """Build the tier-3 categorical quote verifier.
@@ -835,7 +894,11 @@ def _make_quote_visual_verifier(
     all return a non-keeping judgment rather than crashing assembly.
     """
 
+    context = require_context(context)
+
     def verifier(candidate: CandidateCall, source: SourceInfo, native_source_path: Path | None) -> str:
+        call_context = context.for_stage("visual_verifier", source_id=source.source_id, chunk_id=candidate.chunk_id,
+            input_files=((Path(native_source_path),) if native_source_path else ()))
         if stats is not None:
             stats["attempted"] = stats.get("attempted", 0) + 1
         if native_source_path is None or native_source_path.suffix.lower() != ".pdf":
@@ -860,8 +923,10 @@ def _make_quote_visual_verifier(
                 model=model,
                 effort=effort,
                 runner=runner,
-                parser=parse_quote_visual_verification,
+                parser=parse_quote_visual_verification, context=call_context,
             )
+        except RecordingError:
+            raise
         except CHUNK_CALL_ERRORS:
             if stats is not None:
                 stats["malformed"] = stats.get("malformed", 0) + 1
@@ -882,6 +947,7 @@ def _resolve_groups(
     model: str | None,
     effort: str | None,
     runner=None,
+    context: RecordingContext | None = None,
 ) -> tuple[list[dict[str, object]], list[str]]:
     """Resolve free-text analyst group notes into an explicit grouping plan.
 
@@ -891,6 +957,8 @@ def _resolve_groups(
     what was and wasn't grouped. A failed resolver call degrades to an
     ungrouped run, never a crash.
     """
+    call_context = require_context(context).for_stage("group_resolver", source_id=None, chunk_id=None,
+        upstream_lineage=tuple(source.source_id for source in sources))
     inputs = {
         "sources": [
             {
@@ -911,8 +979,10 @@ def _resolve_groups(
             effort=effort,
             runner=runner,
             template_vars={"group_notes": notes_text},
-            parser=parse_groups,
+            parser=parse_groups, context=call_context,
         )
+    except RecordingError:
+        raise
     except CHUNK_CALL_ERRORS as exc:
         return [], [f"group-notes resolution failed; run proceeds ungrouped: {str(exc)[:200]}"]
 

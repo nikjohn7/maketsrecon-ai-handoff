@@ -40,6 +40,7 @@ from marketsrecon.ingest import (
 )
 from marketsrecon.csvio import CSV_ENCODING
 from marketsrecon.llm import LLMParseError, call_parsed
+from marketsrecon.recording import RecordingContext, RecordingError, require_context
 from marketsrecon.engine_settings import extract_json, resolve_engine_settings, resolve_model
 
 
@@ -216,6 +217,7 @@ def run_content_check(
     model: str | None = DEFAULT_MODEL,
     effort: str = DEFAULT_EFFORT,
     runner=None,
+    context: RecordingContext | None = None,
 ) -> None:
     """Set each OK record's ``content_check`` in place via one batched LLM call.
 
@@ -225,6 +227,8 @@ def run_content_check(
     checkable = [record for record in records if record.status == "ok"]
     if not checkable:
         return
+    context = require_context(context).for_stage("preflight_content", source_id=None, chunk_id=None,
+        upstream_lineage=tuple(record.source_id for record in checkable))
     inputs = {
         "sources": [
             {
@@ -244,8 +248,10 @@ def run_content_check(
             model=model,
             effort=effort,
             runner=runner,
-            parser=parse_content_verdicts,
+            parser=parse_content_verdicts, context=context,
         )
+    except RecordingError:
+        raise
     except CONTENT_CHECK_ERRORS as exc:
         for record in checkable:
             record.content_check = "unchecked"
@@ -445,7 +451,8 @@ def main(argv: list[str] | None = None) -> int:
                 record.content_reason = "content check skipped (--no-llm)"
     else:
         run_content_check(
-            records, snapshot_heads, engine=args.engine, model=model, effort=effort
+            records, snapshot_heads, engine=args.engine, model=model, effort=effort,
+            context=RecordingContext(out_dir.resolve().name or "preflight", out_dir / "work" / "model-records", "preflight_content")
         )
 
     csv_path, report_path = write_outputs(out_dir, records)

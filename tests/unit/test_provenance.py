@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -27,6 +28,29 @@ def _git(root: Path, *args: str) -> None:
 
 
 class ProvenanceTest(unittest.TestCase):
+    def test_stage_inputs_are_safe_distinct_identifiers_and_keep_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths = [root / "a" / "input name.csv", root / "b" / "input name.csv"]
+            for index, path in enumerate(paths):
+                path.parent.mkdir()
+                path.write_text(f"data {index}")
+            hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
+            captured = provenance.capture_stage(paths)
+            self.assertEqual(list(captured["input_hashes"]), ["0001-input_name.csv", "0002-input_name.csv"])
+            paths[0].write_text("changed")
+            lines = provenance.stage_lines("test", paths, captured=captured)
+            self.assertEqual([line for line in lines if line.startswith("- input ")], [
+                f"- input 0001-input_name.csv: {hashes[0]}",
+                f"- input 0002-input_name.csv: {hashes[1]}",
+            ])
+            legacy = dict(captured, input_hashes={str(paths[0]): hashes[0]})
+            fallback = dict(captured)
+            del fallback["input_hashes"]
+            for report in (lines, provenance.stage_lines("test", paths, captured=legacy),
+                           provenance.stage_lines("test", paths, captured=fallback)):
+                self.assertNotIn(str(root), "\n".join(report))
+
     def test_hashes_cover_code_prompts_and_taxonomy_only(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

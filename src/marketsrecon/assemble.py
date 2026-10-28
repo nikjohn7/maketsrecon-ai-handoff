@@ -784,8 +784,12 @@ def _visual_quote_check(
     native_source_path: Path | None,
     verifier: QuoteVisualVerifier,
 ) -> EvidenceCheck:
+    from marketsrecon.recording import RecordingError
+
     try:
         judgment = verifier(candidate, source, native_source_path)
+    except RecordingError:
+        raise
     except Exception as exc:
         judgment = "malformed"
         detail = f"visual verifier failed: {type(exc).__name__}: {exc}"

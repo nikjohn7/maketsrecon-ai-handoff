@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,7 +48,8 @@ def _pdf_source() -> SourceRecord:
 def _ingested_pdf(work_dir: Path) -> IngestedSource:
     source = _pdf_source()
     (work_dir / source.source_id).mkdir(parents=True, exist_ok=True)
-    pdf_path = Path("/tmp/does-not-need-to-exist.pdf")
+    pdf_path = work_dir / source.source_id / "native.pdf"
+    pdf_path.write_bytes(b"%PDF synthetic model input")
     chunks = [
         Chunk(chunk_id="p1-5", locator="p.1-5", source_path=pdf_path),
         Chunk(chunk_id="p6-10", locator="p.6-10", source_path=pdf_path),
@@ -407,11 +409,13 @@ class ResolveEngineSettingsTest(unittest.TestCase):
                 runner=runner,
             )
 
-        self.assertEqual(["--model", "fable"], commands[0][2:4])
-        self.assertEqual(["--effort", "high"], commands[0][4:6])
+        model_index = commands[0].index("--model")
+        effort_index = commands[0].index("--effort")
+        self.assertEqual("fable", commands[0][model_index + 1])
+        self.assertEqual("high", commands[0][effort_index + 1])
 
 
-class CheckerAndArbiterStepTest(unittest.TestCase):
+class CheckerAndArbiterStepTest(RecordingTestCase):
     def test_check_candidates_maps_verdicts_and_uses_engine_settings(self) -> None:
         commands: list[list[str]] = []
         prompts: list[str] = []
@@ -452,6 +456,7 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             model=None,
             effort="high",
             runner=runner,
+            context=self.recording_context,
         )
 
         self.assertIsNone(failure)
@@ -493,6 +498,7 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             model=None,
             effort="high",
             runner=runner,
+            context=self.recording_context,
         )
 
         self.assertIsNone(failure)
@@ -533,6 +539,7 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             effort="high",
             runner=self._verdict_runner(prompts),
             snapshot_text="Before.\n\nWe are overweight the segment strongly.\n\nAfter.",
+            context=self.recording_context,
         )
         self.assertNotIn('"evidence_context"', prompts[0])
         self.assertNotIn('"context_unreliable"', prompts[0])
@@ -552,6 +559,7 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
                 "We are overweight the segment. Fundamentals stay supportive.\n\n"
                 "A closing paragraph on rates."
             ),
+            context=self.recording_context,
         )
         self.assertIn('"evidence_context"', prompts[0])
         self.assertIn("Macro framing paragraph", prompts[0])
@@ -566,10 +574,11 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             model=None,
             effort="high",
             runner=self._verdict_runner(prompts),
-            native_source_path=Path("/tmp/doc.pdf"),
+            native_source_path=self.synthetic_file("doc.pdf"),
             checker_context=True,
             snapshot_text="Before.\n\nWe are overweight the segment strongly.\n\nAfter.",
             scrambled_pages=frozenset({3}),
+            context=self.recording_context,
         )
         self.assertIn('"context_unreliable"', prompts[0])
         # No trustworthy text is shipped for a degraded page.
@@ -586,6 +595,7 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             model=None,
             effort="high",
             runner=runner,
+            context=self.recording_context,
         )
 
         self.assertEqual({}, verdict_map)
@@ -604,7 +614,8 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             )
 
         arbiter = _make_arbiter(
-            "brain text", engine="codex", model=None, effort="medium", runner=good_runner
+            "brain text", engine="codex", model=None, effort="medium", runner=good_runner,
+            context=self.recording_context,
         )
         self.assertEqual((1, "dial wins"), arbiter(group))
 
@@ -612,7 +623,8 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
 
         arbiter = _make_arbiter(
-            "brain text", engine="codex", model=None, effort="medium", runner=bad_runner
+            "brain text", engine="codex", model=None, effort="medium", runner=bad_runner,
+            context=self.recording_context,
         )
         winner, reasoning = arbiter(group)
         self.assertIsNone(winner)
@@ -626,11 +638,19 @@ class CheckerAndArbiterStepTest(unittest.TestCase):
             data = json.loads(prompt.split("## Machine-readable inputs\n")[-1])
             self.assertEqual(["Outlook", "Review"], [c["source_title"] for c in data["candidates"]])
             return subprocess.CompletedProcess(command, 0, stdout='{"winning_index": 0, "reasoning": "outlook"}', stderr="")
-        arbiter = _make_arbiter("conventions", source_infos=infos, engine="codex", model=None, effort="medium", runner=runner)
+        arbiter = _make_arbiter("conventions", source_infos=infos, engine="codex", model=None, effort="medium", runner=runner, context=self.recording_context)
         self.assertEqual((0, "outlook"), arbiter(group))
+        index = json.loads((self.recording_context.record_dir / "index.json").read_text())
+        self.assertEqual(1, index["record_count"])
+        item = index["attempts"][0]
+        record = json.loads((self.recording_context.record_dir / item["file"]).read_text())
+        for attribution in (item, record):
+            self.assertIsNone(attribution["source_id"])
+            self.assertIsNone(attribution["chunk_id"])
+            self.assertEqual(["opaque-1", "opaque-2"], attribution["upstream_lineage"])
 
 
-class GroupResolutionTest(unittest.TestCase):
+class GroupResolutionTest(RecordingTestCase):
     def _sources(self) -> list[SourceRecord]:
         def record(source_id: str, title: str) -> SourceRecord:
             return SourceRecord(
@@ -665,7 +685,8 @@ class GroupResolutionTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=response, stderr="")
 
         groups, warnings = _resolve_groups(
-            self._sources(), "notes text", engine="codex", model=None, effort="low", runner=runner
+            self._sources(), "notes text", engine="codex", model=None, effort="low", runner=runner,
+            context=self.recording_context,
         )
 
         self.assertEqual(1, len(groups))
@@ -686,7 +707,8 @@ class GroupResolutionTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=response, stderr="")
 
         groups, warnings = _resolve_groups(
-            self._sources(), "notes text", engine="codex", model=None, effort="low", runner=runner
+            self._sources(), "notes text", engine="codex", model=None, effort="low", runner=runner,
+            context=self.recording_context,
         )
 
         self.assertEqual([], groups)
@@ -697,7 +719,8 @@ class GroupResolutionTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
 
         groups, warnings = _resolve_groups(
-            self._sources(), "notes text", engine="codex", model=None, effort="low", runner=runner
+            self._sources(), "notes text", engine="codex", model=None, effort="low", runner=runner,
+            context=self.recording_context,
         )
 
         self.assertEqual([], groups)
@@ -1153,12 +1176,13 @@ class PairedPdfChunkTextTest(unittest.TestCase):
                 )
             manifest = (run_dir / "manifest.md").read_text(encoding="utf-8")
         self.assertEqual("provenance", events[0])
-        self.assertEqual(1, events.count("provenance"))
+        # The run snapshot and each individual call snapshot precede dispatch.
+        self.assertEqual(["provenance", "provenance", "model"], events)
         self.assertIn("model", events)
         self.assertIn("- code commit: abc123", manifest)
 
 
-class QuoteVisualVerifierTest(unittest.TestCase):
+class QuoteVisualVerifierTest(RecordingTestCase):
     def test_malformed_llm_response_fails_closed_and_updates_stats(self) -> None:
         calls = 0
 
@@ -1180,6 +1204,7 @@ class QuoteVisualVerifierTest(unittest.TestCase):
             effort="medium",
             runner=runner,
             stats=stats,
+            context=self.recording_context,
         )
         judgment = verifier(
             _call_candidate(),
@@ -1190,7 +1215,7 @@ class QuoteVisualVerifierTest(unittest.TestCase):
                 source="Layered Uncertainty",
                 url="https://example.test/pimco",
             ),
-            Path("/tmp/source.pdf"),
+            self.synthetic_file("source.pdf"),
         )
 
         self.assertEqual("malformed", judgment)
@@ -1205,10 +1230,11 @@ def _call_candidate() -> CandidateCall:
 
 class ChunkContentTest(unittest.TestCase):
     def test_pdf_chunk_points_at_native_pages(self) -> None:
-        ingested = _ingested_pdf(Path("/tmp"))
-        content = _chunk_content(ingested, ingested.chunks[0])
-        self.assertIn("pages 1-5", content)
-        self.assertIn("rendered pages", content)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ingested = _ingested_pdf(Path(temp_dir))
+            content = _chunk_content(ingested, ingested.chunks[0])
+            self.assertIn("pages 1-5", content)
+            self.assertIn("rendered pages", content)
 
     def test_html_chunk_returns_char_slice(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

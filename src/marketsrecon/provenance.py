@@ -9,6 +9,7 @@ lines. Git is optional: outside a repository the commit reads `unknown`.
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 from pathlib import Path
 
@@ -98,4 +99,39 @@ def manifest_lines(provenance: dict[str, object]) -> list[str]:
     ]
     files = provenance.get("files") or {}
     lines += [f"- {name}: {digest[:12]}" for name, digest in files.items() if not name.endswith(".py")]
+    return lines + [""]
+
+
+def _safe_input_name(path: str) -> str:
+    """Use only a report-safe basename, never local directory components."""
+    basename = path.replace("\\", "/").rsplit("/", 1)[-1]
+    return re.sub(r"[^A-Za-z0-9._-]", "_", basename) or "input"
+
+
+def _input_hashes(inputs: list[Path]) -> dict[str, str]:
+    return {
+        f"{index:04d}-{_safe_input_name(str(path))}": hashlib.sha256(path.read_bytes()).hexdigest()
+        for index, path in enumerate(inputs, 1)
+    }
+
+
+def capture_stage(inputs: list[Path]) -> dict[str, object]:
+    captured = collect()
+    captured["input_hashes"] = _input_hashes(inputs)
+    return captured
+
+
+def stage_lines(stage: str, inputs: list[Path], *, context=None, captured=None) -> list[str]:
+    """Provenance for standalone stages, with content hashes of their inputs."""
+    captured = captured if captured is not None else capture_stage(inputs)
+    lines = manifest_lines(captured)
+    lines.append(f"- stage: {stage}")
+    input_hashes = captured.get("input_hashes")
+    if input_hashes is None:
+        input_hashes = _input_hashes(inputs)
+    lines += [f"- input {_safe_input_name(path)}: {digest}" for path, digest in input_hashes.items()]
+    if context is not None:
+        from marketsrecon.recording import manifest_lines as recording_lines
+
+        lines += recording_lines(context)
     return lines + [""]

@@ -18,6 +18,7 @@ from marketsrecon.llm import (
     resolve_codex_model,
 )
 from marketsrecon.schemas import SchemaError
+from marketsrecon.recording import RecordingContext
 
 
 class LLMTest(unittest.TestCase):
@@ -27,13 +28,13 @@ class LLMTest(unittest.TestCase):
 
     def test_claude_command_carries_model_and_effort(self) -> None:
         command = ENGINE_CONFIGS["claude"].command("go", model="fable", effort="high")
-        self.assertEqual(["claude", "-p", "--model", "fable", "--effort", "high", "go"], command)
+        self.assertEqual(["claude", "-p", "--output-format", "json", "--model", "fable", "--effort", "high", "go"], command)
 
     def test_codex_default_model_command_disables_interactive_hooks(self) -> None:
         # A Stop hook can replace valid extraction JSON with its own reply.
         command = ENGINE_CONFIGS["codex"].command("go", effort="high")
         self.assertEqual(
-            ["codex", "exec", "-c", "features.hooks=false", "-m", "gpt-5.5", "-c", 'model_reasoning_effort="high"', "go"],
+            ["codex", "exec", "--json", "-c", "features.hooks=false", "-m", "gpt-5.5", "-c", 'model_reasoning_effort="high"', "go"],
             command,
         )
         self.assertEqual("gpt-5.5", DEFAULT_CODEX_MODEL)
@@ -42,7 +43,7 @@ class LLMTest(unittest.TestCase):
         for model in CODEX_MODELS:
             command = ENGINE_CONFIGS["codex"].command("go", model=model, effort="high")
             self.assertEqual(
-                ["codex", "exec", "-c", "features.hooks=false", "-m", model, "-c", 'model_reasoning_effort="high"', "go"],
+                ["codex", "exec", "--json", "-c", "features.hooks=false", "-m", model, "-c", 'model_reasoning_effort="high"', "go"],
                 command,
             )
 
@@ -61,7 +62,7 @@ class LLMTest(unittest.TestCase):
             prompt_path = Path(temp_dir) / "prompt.md"
             prompt_path.write_text("Analyze.", encoding="utf-8")
             call(prompt_path, {"chunk_id": "p1-5"}, engine="codex", model="gpt-5.6-sol",
-                 effort="high", runner=runner)
+                 effort="high", runner=runner, context=RecordingContext("test", Path(temp_dir) / "records", "test"))
 
         self.assertIn("gpt-5.6-sol", commands[0])
 
@@ -99,7 +100,7 @@ class LLMTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             prompt_path = Path(temp_dir) / "prompt.md"
             prompt_path.write_text("Analyze.", encoding="utf-8")
-            result = call(prompt_path, {"chunk_id": "p1-5"}, engine="codex", runner=runner)
+            result = call(prompt_path, {"chunk_id": "p1-5"}, engine="codex", runner=runner, context=RecordingContext("test", Path(temp_dir) / "records", "test"))
 
         self.assertEqual("codex", result.engine)
         self.assertEqual(2, result.attempts)
@@ -121,7 +122,7 @@ class LLMTest(unittest.TestCase):
                 prompt_path,
                 {"chunk_id": "p1-5"},
                 engine="claude",
-                runner=runner,
+                runner=runner, context=RecordingContext("test", Path(temp_dir) / "records", "test"),
                 template_vars={"taxonomy": "- Global Equities"},
             )
 
@@ -229,7 +230,7 @@ class StepParserTest(unittest.TestCase):
                 {"sub_asset_class": "Cash"},
                 engine="codex",
                 effort="medium",
-                runner=runner,
+                runner=runner, context=RecordingContext("test", Path(temp_dir) / "records", "test"),
                 parser=parse_arbitration,
             )
 

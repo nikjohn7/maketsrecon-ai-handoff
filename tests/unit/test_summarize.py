@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
 from unittest import mock
 import zipfile
 from pathlib import Path
@@ -217,7 +218,7 @@ class LoadRunSourcesTests(unittest.TestCase):
                 load_run_sources(run_dir, only={"nope"})
 
 
-class DigestPlumbingTests(unittest.TestCase):
+class DigestPlumbingTests(RecordingTestCase):
     """The native document, the kept calls, and the rolling memory reach the prompt."""
 
     def test_native_calls_and_memory_reach_prompt(self) -> None:
@@ -249,7 +250,7 @@ class DigestPlumbingTests(unittest.TestCase):
                 }
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload), stderr="")
 
-            result = digest_source(source, engine="codex", model=None, effort="medium", runner=runner)
+            result = digest_source(source, engine="codex", model=None, effort="medium", runner=runner, context=self.recording_context)
 
             self.assertEqual("Acme", result["firm"])
             self.assertIn(str(native.resolve()), captured["prompt"])
@@ -360,7 +361,7 @@ class ReconcileTests(unittest.TestCase):
             self.assertEqual(("O", "U"), call.views)
 
 
-class FirmPagesTests(unittest.TestCase):
+class FirmPagesTests(RecordingTestCase):
     def _digest(self, dir_: Path, sid: str, firm: str, title: str) -> None:
         (dir_ / f"{sid}.json").write_text(
             json.dumps({
@@ -385,7 +386,7 @@ class FirmPagesTests(unittest.TestCase):
                 raise AssertionError("must not call the LLM when it should fail loudly")
 
             with self.assertRaises(SummarizeError):
-                run_firmpages(digests, [out], tmp / "pages", crosscheck_path=None, runner=runner)
+                run_firmpages(digests, [out], tmp / "pages", crosscheck_path=None, runner=runner, context=self.recording_context)
 
     def test_single_source_passthrough_writes_page(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -401,7 +402,7 @@ class FirmPagesTests(unittest.TestCase):
             def runner(command, prompt):
                 return subprocess.CompletedProcess(command, 0, stdout=page, stderr="")
 
-            written = run_firmpages(digests, [out], tmp / "pages", crosscheck_path=None, runner=runner)
+            written = run_firmpages(digests, [out], tmp / "pages", crosscheck_path=None, runner=runner, context=self.recording_context)
 
             self.assertEqual(1, len(written))
             self.assertTrue(written[0].read_text(encoding="utf-8").startswith("# Acme"))

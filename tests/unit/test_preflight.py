@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from tests.recording_support import RecordingTestCase
 from pathlib import Path
 
 from marketsrecon.ingest import Chunk, IngestedSource, SourceRecord
@@ -83,7 +84,7 @@ class SweepTest(unittest.TestCase):
         self.assertTrue(heads["s1"].startswith("PIMCO body"))
 
 
-class ContentCheckTest(unittest.TestCase):
+class ContentCheckTest(RecordingTestCase):
     def _records(self) -> list[PreflightRecord]:
         return [
             PreflightRecord("s1", "Aberdeen", "EMD Outlook", "u1", "ok"),
@@ -102,6 +103,11 @@ class ContentCheckTest(unittest.TestCase):
         )
 
         def runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
+            marker = "## Machine-readable inputs\n"
+            payload = json.loads(prompt[prompt.rindex(marker) + len(marker):])
+            self.assertEqual({"sources"}, set(payload))
+            for source in payload["sources"]:
+                self.assertEqual({"index", "firm", "expected_title", "snapshot_head"}, set(source))
             return subprocess.CompletedProcess(command, 0, stdout=response, stderr="")
 
         records = self._records()
@@ -112,6 +118,7 @@ class ContentCheckTest(unittest.TestCase):
             model=None,
             effort="medium",
             runner=runner,
+            context=self.recording_context,
         )
 
         # Only the two OK sources were checked, in checkable order (s1, s3).
@@ -128,7 +135,8 @@ class ContentCheckTest(unittest.TestCase):
 
         records = self._records()
         run_content_check(
-            records, {"s1": "a", "s3": "b"}, engine="codex", model=None, effort="medium", runner=runner
+            records, {"s1": "a", "s3": "b"}, engine="codex", model=None, effort="medium", runner=runner,
+            context=self.recording_context,
         )
 
         self.assertEqual("unchecked", records[0].content_check)
@@ -148,7 +156,7 @@ class ContentCheckTest(unittest.TestCase):
         def runner(command, prompt):
             raise FileNotFoundError("engine missing")
         records = self._records()
-        run_content_check(records, {"s1": "a", "s3": "b"}, runner=runner)
+        run_content_check(records, {"s1": "a", "s3": "b"}, runner=runner, context=self.recording_context)
         self.assertEqual("unchecked", records[0].content_check)
         self.assertEqual("unchecked", records[2].content_check)
 
@@ -265,6 +273,31 @@ class PreflightModelDefaultTest(unittest.TestCase):
     def test_explicit_model_passes_through(self) -> None:
         model, _ = self._resolve(["--engine", "claude", "--model", "opus"])
         self.assertEqual("opus", model)
+
+
+def test_cli_current_directory_records_content_check(tmp_path, monkeypatch):
+    from marketsrecon import preflight
+
+    monkeypatch.chdir(tmp_path)
+    record = PreflightRecord("s1", "Synthetic", "Outlook", "", "ok")
+    monkeypatch.setattr(preflight, "load_preflight_sources", lambda _: [])
+    monkeypatch.setattr(preflight, "sweep", lambda *_: ([record], {"s1": "Synthetic outlook"}))
+    calls = []
+
+    def runner(command, prompt):
+        calls.append(prompt)
+        payload = {"verdicts": [{"index": 0, "verdict": "looks_right", "reason": "matches"}]}
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+    original_check = preflight.run_content_check
+    monkeypatch.setattr(preflight, "run_content_check", lambda *args, **kwargs: original_check(*args, runner=runner, **kwargs))
+    assert preflight.main(["--sources", "synthetic.csv", "--out-dir", "."]) == 0
+    assert (tmp_path / "preflight.csv").is_file()
+    assert (tmp_path / "preflight-report.md").is_file()
+    index = json.loads((tmp_path / "work" / "model-records" / "index.json").read_text())
+    assert index["run_id"] == tmp_path.name
+    assert index["record_count"] == len(calls) == 1
+    assert record.content_check == "looks_right"
 
 
 if __name__ == "__main__":

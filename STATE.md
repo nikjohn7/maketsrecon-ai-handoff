@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-10-27_
+_Last updated: 2026-10-28_
 
 ## Current State
 
@@ -10,7 +10,7 @@ independent of deferred evaluation/crosscheck modules. Operational paths use
 the invocation directory; assets and provenance use the installed package.
 Runtime prompt corrections have separate hashes, and the locked 396-leaf
 taxonomy includes the authorized Canada category correction. The unit suite
-passes 512 tests and 464 subtests without skips; task 01 verified an external
+passes 610 tests and 464 subtests without skips; task 01 verified an external
 wheel install and all seven CLI help/resource checks. Default discovery is
 unit-only; explicit qv3 checks verify 199 artifacts and 32 documents before
 replay and error when `MR_POC_ROOT` is unavailable or altered. Task 02 is
@@ -20,23 +20,31 @@ D10 reproduces 225 final rows and 13 ordered failures from recorded decisions;
 D9 confidence rescoring is unavailable. Generated XLSX comparisons reject
 formula cells, D9 reads pinned source paths only, and the regression guard
 blocks the default model runner even through pre-imported aliases.
-The private reference remains in the unchanged POC, and replay writes use
-external temporary directories with cleanup. No model run, deployment or
-client application has been created.
+Every retained model stage records explicit context, requests, raw responses,
+parsed outputs, attempts, hashes and available usage in atomic private work
+artifacts; unknown and non-finite provider usage stays null. Stage input
+hash entries use sanitized identifiers, and digest provenance covers the CSV,
+memory ledgers, chunk manifests and native documents. Per-source candidate/checker JSON, run
+indexes and downstream provenance are verified with fake runners, including
+independent reconcile and summarize generation. The private reference remains
+in the unchanged POC, and replay writes use external temporary directories
+with cleanup. No real model run, deployment or client application has been created.
 
 ## Recent Changes
 
+- 2026-10-28: Fixed nine review findings covering test isolation, non-finite usage, complete input provenance, arbitration attribution, current-directory CLI runs and recording documentation; independent review and qv3 acceptance passed.
+- 2026-10-28: Restored original model inputs and fixed recording error handling, invocation counts, reconcile and checker destinations, and incremental index recovery; fake-runner and qv3 checks passed.
+- 2026-10-27: Completed independently reviewed recording for all 11 retained model stages, source candidate/verdict JSON, reported usage and downstream provenance; recording and qv3 acceptance checks passed.
 - 2026-10-27: Closed the regression model-runner guard gap and clarified integrity and historical acceptance evidence.
-- 2026-10-27: Strengthened deterministic regression comparisons and acceptance scratch and listing checks; follow-up independent review remains pending.
 - 2026-10-27: Completed independently reviewed deterministic regression checks, coverage inventory and external-scratch acceptance; resolved CSV compatibility while preserving engine escaping and reference hashes.
 - 2026-10-27: Corrected the `RE - Canada` category to North America with user authorization and pinned the updated taxonomy hash.
 - 2026-10-27: Corrected review findings in validation, source handling, evidence, reconciliation, exports and prompts; recorded current asset hashes.
 - 2026-10-27: Seeded and independently reviewed the engine package, synthetic unit fixtures, package resources and local development hooks; recorded acceptance evidence in task 01.
-- 2026-10-26: Approved migration and fixture boundaries, pinned the qv3 reference hashes, and recorded packaged-application delivery decisions.
 
 ## Next / Open
 
-- Recommended next: `tasks/03-model-artifact-recording.md` (READY), which authorizes fake-runner recording work only. Task 02 is complete; any real control run still requires separate authorization.
+- Actual CLI output formats remain unverified pending an authorized run.
+- Recommended next: agree scope, critical cases and execution authorization for `tasks/04-recorded-control-baseline.md` (BLOCKED). Task 03 is complete; no real control run is authorized.
 - Full extraction/checker/judgment/summary replay remains unavailable because original model requests and verdicts were not recorded. The bounded deterministic reconciliation replay reuses uniquely mapped audit decisions; `REPLAY_COVERAGE.md` records the exact boundary.
 - Proposed critical cases for a future control run await confirmation in `FIXTURE_INVENTORY.md` section 4.
 - Client questions in `PRODUCT_PLAN.md` section 14 remain open, including providers, application run location, access and retention. The private fixture access decision is settled in `FIXTURE_INVENTORY.md` section 5.

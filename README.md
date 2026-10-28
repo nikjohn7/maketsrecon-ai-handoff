@@ -31,6 +31,12 @@ AI self-attribution. Hook setup requires the venv first. Codex may require trust
 review before enabling repository hooks; see the
 [official hook documentation](https://learn.chatgpt.com/docs/hooks).
 
+Model calls require explicit recording context and persist every attempt,
+including repairs and failures, under a private work directory. See
+[Model-call recording](docs/MODEL_RECORDING.md) for the schema, usage semantics,
+stage provenance and parser replay boundary. Real model execution remains a
+separately authorized task.
+
 ## Package and resources
 
 The installable package is `src/marketsrecon/`. Prompts and the locked taxonomy
