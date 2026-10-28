@@ -242,6 +242,11 @@ Before the first new control run, persist model requests, raw responses, parsed 
 
 A fresh small control run then supplies a recorded baseline for downstream no-model replay. Review differences against qv3 on normalized results and evidence. Model variability means a fresh run is behavioral evidence, not proof of exact equivalence. Define critical acceptance cases before the run; do not use an arbitrary row-match percentage as the only gate.
 
+Task 04 continuation approved 2026-10-28 may replay its 12 verified successful
+extraction responses before resuming live execution at the failed checker,
+within the original cumulative invocation limit. This bounded control exercise
+does not add production chunk-level resume or change the M3 recovery contract.
+
 Keep API migration comparisons separate from structural-refactor comparisons where possible. Paid control runs require an agreed scope and execution authorization.
 
 After client feedback, record approved judgments and missed calls. Reserve fresh documents to assess generalization after quality tuning. Existing qv3 output is a regression reference, not automatically ground truth.

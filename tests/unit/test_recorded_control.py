@@ -8,7 +8,7 @@ import pytest
 from scripts import recorded_control as control
 from marketsrecon.recording import RecordingError
 from tests.unit.test_run import _echoed_candidate, _passing_verdicts
-from scripts.check_recorded_control import compare_replay, grid_passes, source_segments, verify_record_integrity
+from scripts.check_recorded_control import compare_replay, grid_passes, grid_page_overrides, source_segments, verify_record_integrity
 from marketsrecon.commentary import Commentary, Segment, row_columns
 
 QUOTE = "We are overweight US Equities in our portfolio over the coming year."
@@ -152,6 +152,30 @@ def test_grid_evidence_is_bound_to_source_page_and_stance(change):
 def test_merged_title_list_is_not_evidence_lineage():
     row={'Source':'First | Second',**row_columns(Commentary((Segment('', 'p.5 (read from PDF)','Synthetic','Synthetic evidence'),)))}
     assert source_segments(row,'Second') == []
+
+
+@pytest.mark.parametrize('tamper',['none','source','view','page','leaf'])
+def test_equivalent_grid_pages_require_reviewed_source_hash_and_endpoint(tmp_path,tamper):
+    source=tmp_path/'source.pdf';source.write_bytes(b'synthetic source')
+    reference=tmp_path/'control.json';reference.write_text('{}')
+    grid={'Synthetic leaf':{'view':'N','page':5}}
+    review={'source_title':control.TITLES[1],'source_pdf_sha256':control.digest(source),
+            'grid_control_sha256':control.digest(reference),'reviewed_by':['lead','independent'],
+            'equivalents':{'Synthetic leaf':{'view':'N','detailed_page':5,
+                                           'additional_pages':[4],'reason':'Synthetic duplicated grid'}}}
+    if tamper=='source': source.write_bytes(b'changed')
+    if tamper=='view': review['equivalents']['Synthetic leaf']['view']='O'
+    if tamper=='page': review['equivalents']['Synthetic leaf']['additional_pages']=[7]
+    if tamper=='leaf': review['equivalents']['Other']=review['equivalents'].pop('Synthetic leaf')
+    control.atomic_json(tmp_path/'reviewed-grid-pages.json',review)
+    if tamper!='none':
+        with pytest.raises(ValueError): grid_page_overrides(tmp_path,reference,source,grid)
+    else:
+        pages=grid_page_overrides(tmp_path,reference,source,grid)
+        row={'Source':control.TITLES[1],'View':'N',
+             **row_columns(Commentary((Segment('','p.4 (read from PDF)','Synthetic','Synthetic evidence'),)))}
+        assert not grid_passes(row,control.TITLES[1],grid['Synthetic leaf'])
+        assert grid_passes(row,control.TITLES[1],grid['Synthetic leaf'],pages['Synthetic leaf'])
 
 
 def test_source_list_mutation_is_rejected_before_loading(tmp_path):

@@ -46,10 +46,11 @@ def forbidden_runner(*args, **kwargs):
 class BoundedRunner:
     """Single-use serial journal; counts launches, including repair invocations."""
 
-    def __init__(self, root: Path, *, launch=subprocess.Popen, limit=LIMIT):
+    def __init__(self, root: Path, *, launch=subprocess.Popen, limit=LIMIT,
+                 journal_name="runner-journal.json"):
         self.root, self.launch, self.limit = root, launch, limit
         self.entries = []
-        self.journal = root / "runner-journal.json"
+        self.journal = root / journal_name
         if self.journal.exists():
             raise RecordingError("control already started; automatic rerun is forbidden")
         atomic_json(self.journal, self.entries)
@@ -68,7 +69,7 @@ class BoundedRunner:
                   "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                   "--no-session-persistence", "--add-dir", str(self.root), "--"])
         command[-1:-1] = extra
-        entry = {"sequence": len(self.entries) + 1, "command": list(command),
+        entry = {"sequence": len(self.entries) + 1, "command": list(command), "execution_kind":"live",
                  "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "status": "reserved"}
         self.entries.append(entry)
         atomic_json(self.journal, self.entries)
@@ -267,7 +268,9 @@ def verify_records(root, *, allow_incomplete=False):
         else:
             terminal_failures.append({'stage':record['stage'],'status':record['status'],'attempt':record['attempt']})
     report = {'attempts':len(records),'successful_parser_replays':parser_successes,
-              'expected_parse_failures':parser_failures,'terminal_failures':terminal_failures}
+              'expected_parse_failures':parser_failures,'terminal_failures':terminal_failures,
+              'actual_runner_invocations':sum(e.get('execution_kind','live')=='live' and e.get('pid') is not None for e in entries),
+              'reused_response_count':sum(e.get('execution_kind')=='replayed' for e in entries)}
     if terminal_failures and not allow_incomplete:
         raise RecordingError(f"incomplete baseline: {terminal_failures}")
     print(json.dumps(report,indent=2))

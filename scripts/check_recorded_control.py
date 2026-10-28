@@ -19,7 +19,7 @@ from marketsrecon.commentary import PDF_READ_MARKER, commentary_from_row
 from marketsrecon.ingest import slugify
 from marketsrecon.recording import atomic_json
 from marketsrecon.recording import content_hash
-from scripts.recorded_control import REPO, TITLES, check_destination, digest, read_json, verify_records
+from scripts.recorded_control import LIMIT, REPO, TITLES, check_destination, digest, read_json, verify_records
 
 
 def normalized(value, root):
@@ -131,6 +131,62 @@ def verify_record_integrity(live):
             raise ValueError('repair allowance exceeded')
 
 
+def verify_continuation(root):
+    """Reconcile historical response reuse separately from new provider launches."""
+    manifest=read_json(root/'continuation.json')
+    prior=Path(manifest['prior_root'])/'live'
+    verify_records(prior,allow_incomplete=True)
+    verify_record_integrity(prior)
+    old=read_json(prior/'runner-journal.json')
+    old_index=read_json(prior/'model-records/index.json')['attempts']
+    combined=read_json(root/'live/runner-journal.json')
+    fresh=read_json(root/'live/new-runner-journal.json')
+    index=read_json(root/'live/model-records/index.json')['attempts']
+    links=manifest['source_records']
+    prior_count=sum(e.get('pid') is not None for e in old)
+    if (prior_count!=manifest['prior_actual_launches'] or len(old)!=len(old_index)
+            or manifest['new_launch_allowance']!=LIMIT-prior_count
+            or manifest['reused_responses']!=len(links) or len(links)!=len(old)-1):
+        raise ValueError('continuation prior accounting mismatch')
+    if len(combined)!=len(index) or [e['sequence'] for e in combined]!=list(range(1,len(combined)+1)):
+        raise ValueError('continuation logical sequence mismatch')
+    for position,link in enumerate(links):
+        original=prior/'model-records'/old_index[position]['file']
+        if link!={'path':str(original),'sha256':digest(original)}:
+            raise ValueError('continuation original response link mismatch')
+        entry=combined[position]
+        record=read_json(original)
+        if (entry.get('execution_kind')!='replayed' or entry.get('replayed_from')!=link
+                or entry.get('pid') is not None or record['status']!='success'
+                or entry.get('usage_accounting')!='historical response; no new provider invocation'):
+            raise ValueError('continuation replay attribution mismatch')
+        if any(entry.get(f)!=old[position].get(f) for f in ('stdout','stderr','returncode','status')):
+            raise ValueError('continuation reused response mismatch')
+        if normalized(entry['command'][-1],root/'live')!=normalized(old[position]['command'][-1],prior):
+            raise ValueError('continuation reused prompt mismatch')
+    dispatched=[e for e in combined[len(links):] if e.get('execution_kind')=='live']
+    if len(dispatched)!=len(fresh):
+        raise ValueError('continuation new launch count mismatch')
+    for position,(logical,actual) in enumerate(zip(dispatched,fresh),1):
+        expected=dict(actual,new_launch_sequence=actual['sequence'],sequence=logical['sequence'])
+        if logical!=expected or actual['sequence']!=position:
+            raise ValueError('continuation new launch journal mismatch')
+    if any(e.get('execution_kind') not in ('live','blocked') for e in combined[len(links):]):
+        raise ValueError('unexpected continuation response reuse')
+    actual_new=sum(e.get('pid') is not None for e in fresh)
+    if prior_count+actual_new>LIMIT or len(fresh)>manifest['new_launch_allowance']:
+        raise ValueError('continuation cumulative invocation cap exceeded')
+    records=[read_json(root/'live/model-records'/e['file']) for e in index]
+    return {'historical_actual_launches':prior_count,'reused_responses':len(links),
+            'new_actual_launches':actual_new,'cumulative_actual_launches':prior_count+actual_new,
+            'historical_usage_records':sum(r['usage'] is not None for r in records[:len(links)]),
+            'new_usage_records':sum(r['usage'] is not None for r,e in zip(records,combined)
+                                    if e.get('execution_kind')=='live'),
+            'unknown_new_usage_records':sum(r['usage'] is None for r,e in zip(records,combined)
+                                           if e.get('execution_kind')=='live'),
+            'actual_expenditure':None}
+
+
 def source_segments(row, title):
     titles = [t.strip() for t in row['Source'].split('|') if t.strip()]
     if title not in titles:
@@ -139,16 +195,36 @@ def source_segments(row, title):
             and (s.title == title or (not s.title and titles == [title]))]
 
 
-def grid_passes(row, title, expected):
+def grid_passes(row, title, expected, additional_pages=()):
     if row['View'] != expected['view']:
         return False
     for segment in source_segments(row,title):
         if PDF_READ_MARKER not in segment.locator:
             continue
         for start,end in re.findall(r'p\.\s*(\d+)(?:\s*[-–]\s*(\d+))?',segment.locator):
-            if int(start) <= expected['page'] <= int(end or start):
+            if any(int(start) <= page <= int(end or start) for page in (expected['page'],*additional_pages)):
                 return True
     return False
+
+
+def grid_page_overrides(root, grid_path, source_pdf, grid):
+    """Accept only privately documented, independently reviewed duplicate grids."""
+    path=root/'reviewed-grid-pages.json'
+    if not path.exists(): return {}
+    review=read_json(path)
+    if (review['source_title']!=TITLES[1] or review['source_pdf_sha256']!=digest(source_pdf)
+            or review['grid_control_sha256']!=digest(grid_path)
+            or set(review['reviewed_by'])!={'lead','independent'}):
+        raise ValueError('grid page review source/hash binding mismatch')
+    result={}
+    for leaf,entry in review['equivalents'].items():
+        expected=grid.get(leaf)
+        if (expected is None or entry['view']!=expected['view']
+                or entry['detailed_page']!=expected['page'] or expected['page'] not in (5,6)
+                or entry['additional_pages']!=[4] or not entry['reason'].strip()):
+            raise ValueError('grid page review differs from source-reviewed endpoint')
+        result[leaf]=entry['additional_pages']
+    return result
 
 
 def critical_cases(root, poc):
@@ -158,12 +234,15 @@ def critical_cases(root, poc):
     grid = read_json(grid_path)["checked_cells"]
     if len(grid) != 42:
         raise ValueError("unexpected grid-control size")
+    from marketsrecon.ingest import load_sources
+    source_pdf=next(s.pdf_path for s in load_sources(root/'sources.csv') if s.source==TITLES[1])
+    additional_pages=grid_page_overrides(root,grid_path,source_pdf,grid)
     rows = csv_rows(live / "reconciled/output.csv")
     failures = []
     grid_results = []
     for leaf, expected in grid.items():
         matches = [r for r in rows if r["Firm"] == "Neuberger Berman" and r["Sub-Asset Class"] == leaf and TITLES[1] in r["Source"]]
-        okay = len(matches) == 1 and grid_passes(matches[0],TITLES[1],expected)
+        okay = len(matches) == 1 and grid_passes(matches[0],TITLES[1],expected,additional_pages.get(leaf,()))
         grid_results.append({"leaf":leaf,"expected_view":expected['view'],"pass":okay})
         if not okay: failures.append(f"grid endpoint: {leaf}")
     audit = csv_rows(live / "reconciled/reconcile-audit.csv")
@@ -202,7 +281,9 @@ def critical_cases(root, poc):
                     and metadata.get('source_type')=='md'
                     and metadata.get('source_id')==slugify(f"{state[0]['Firm']} {TITLES[3]}"))
     if not state_ok: failures.append('State Street source date')
-    return {'grid_control_sha256':digest(grid_path),'grid':grid_results,'same_view_merges':merge_results,
+    return {'grid_control_sha256':digest(grid_path),
+            'reviewed_grid_pages_sha256':digest(root/'reviewed-grid-pages.json') if additional_pages else None,
+            'additional_grid_pages':additional_pages,'grid':grid_results,'same_view_merges':merge_results,
             'tikehau_duration':tikehau_ok,'state_street_date':state_ok,'findings':failures,
             'note':'Automated checks identify cases for source/evidence review; historical counts are not ground truth.'}
 
@@ -211,12 +292,27 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root',required=True,type=Path)
     p.add_argument('--poc-root',required=True,type=Path)
+    p.add_argument('--replay-name',default='replay')
+    p.add_argument('--accounting-only',action='store_true',
+                   help='audit an incomplete continuation without claiming baseline acceptance')
     args=p.parse_args()
     root,poc=args.root.resolve(strict=True),args.poc_root.resolve(strict=True)
     check_destination(root,poc)
+    if args.accounting_only:
+        report={'records':verify_records(root/'live',allow_incomplete=True),
+                'continuation':verify_continuation(root),'baseline_acceptance':'not assessed'}
+        verify_record_integrity(root/'live')
+        atomic_json(root/'continuation-accounting.json',report)
+        print(json.dumps(report,indent=2))
+        return 0
     verify_records(root/'live')
     verify_record_integrity(root/'live')
-    report={'replay':compare_replay(root/'live',root/'replay'),'critical':critical_cases(root,poc)}
+    from scripts.replay_recorded_control import replay_path
+    replay=replay_path(root,args.replay_name)
+    report={'replay':compare_replay(root/'live',replay),'replay_directory':str(replay),
+            'critical':critical_cases(root,poc)}
+    if (root/'continuation.json').exists():
+        report['continuation']=verify_continuation(root)
     sys.path.insert(0,str(REPO))
     from tests.qv3_support import verify_reference
     from scripts.check_qv3_acceptance import listing

@@ -1,7 +1,7 @@
 # Task 04 - Establish a recorded control baseline
 
-Status: INCOMPLETE - authorized control stopped at first checker on 2026-10-28.
-The approved single run was attempted; no replacement run is authorized.
+Status: INCOMPLETE - authorized continuation and full no-model replay completed;
+critical source/review findings remain unresolved. Required acceptance has not passed.
 Milestone: M1 (authorized recorded baseline).
 
 ## Objective
@@ -80,6 +80,22 @@ reruns, paid API calls, additional paid usage, purchases or subscription changes
 - All original acceptance gates remain mandatory, including independent review
   and downstream no-model replay. Unresolved critical failures leave the task
   incomplete. Coding/review delegates use `gpt-6.1-terra` at `xhigh`.
+
+## Continuation authorization - 2026-10-28
+
+After the failure and the explanation that the 12 saved extraction responses
+could be replayed rather than repeated, the user instructed: "ok so do what is
+needed, continue what is unfinsihed]". This authorizes validating that prefix,
+replaying it without provider calls, retrying the failed checker with the fixed
+argument vector, and completing the remaining approved documents and stages.
+Preserve `20261028-control01` unchanged; use a fresh sibling destination
+`20261028-continuation01`. All original models, prompts, critical cases, private
+boundaries and zero-additional-spend conditions remain in force. Count the
+original 13 launches against the same 120-invocation ceiling: at most 107 new
+launches remain. Reused response usage must be identified as historical, never
+counted as new usage. This is control-only replay followed by live execution,
+not production chunk-resume functionality. No missing checker/judgment verdict
+may be invented or inferred from final rows.
 
 ## Acceptance checks
 
@@ -202,14 +218,116 @@ read-only; no delegate worktree or parallel writer was used. `git worktree list`
 confirmed the lead remained in the original product worktree; the existing
 unrelated detached worktree was left unchanged.
 
-### Remaining mandatory gates and next work
+### Original stopped-control boundary
 
-Critical fresh-result cases, completed checker/judgment/summary recordings,
-full downstream replay, and independent approval of a completed baseline
-cannot run against this partial control. They are NOT passed or waived.
-Task 04 and the remaining M1 baseline gate stay incomplete.
+The first partial control could not supply completed checker/judgment/summary
+recordings or full downstream replay. The continuation below now supplies them;
+its critical findings still prevent completion of the M1 baseline gate.
 
-Next recommended work: obtain explicit authorization for a fresh bounded
-Task 04 control in a new private directory after review of the CLI fix.
-Preserve this attempt and its source-bound findings. Do not rerun automatically,
-invent missing verdicts, or treat partial parser replay as downstream replay.
+The later continuation authorization above supersedes the first attempt's
+requirement to obtain permission before further execution. Preserve the first
+attempt and its source-bound findings; do not invent missing verdicts or treat
+partial parser replay as downstream replay.
+
+### Authorized continuation and verification
+
+Continuation root:
+`/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01/`.
+The original control remains unchanged. Twelve extraction responses were reused
+only after their records, regenerated input hashes, exact requests and failed
+checker boundary matched. The retried checker and every subsequent live call
+completed successfully. The continuation contains 49 logical attempt records:
+12 reused responses and 37 new launches, for 50 actual launches across both
+attempts. All 49 parser payloads reproduce exactly; no repair was required.
+Available usage is recorded for all 37 new calls separately from the 12 reused
+usage records. Actual expenditure remains unknown, not zero.
+
+The completed pipeline produced 102 reconciled rows, 29 explicit failure rows,
+CSV/XLSX exports, four digests, three firm pages and the Word binder. Recorded
+stages comprise 31 extraction, four checker, four arbiter, one shared-evidence,
+one exact-scope, one near-leaf, four digest and three firm-page attempts.
+No visual-verifier call was triggered; this control supplies no real response
+coverage for that conditional stage. No prompt/model/policy tuning occurred.
+
+`scripts/continue_recorded_control.py` implements this specific approved prefix,
+with a separate journal for at most 107 new launches. The combined logical
+journal labels each historical response and links its original record/hash.
+`verify_continuation` reconciles both journals, verifies original response links
+and streams, checks the cumulative cap, and separates reported historical usage
+from new usage. `--accounting-only` can audit an incomplete continuation without
+requiring or claiming completed downstream replay.
+
+The two unchanged execution-harness files are preserved privately under
+`executed-harness/`, with SHA-256 values in `hashes.json`. No core engine,
+prompt, taxonomy, model default or interpretation policy changed. Independent
+read-only review found no material execution/accounting blocker after the
+regenerated-input guard was added. No parallel writing worktree was created.
+
+Source review confirmed that 19 allocation endpoints are duplicated on AAO
+physical page 4 as well as their detailed grids on pages 5/6. The verifier now
+accepts only the explicitly reviewed equivalent pages, with the same source,
+leaf, view, nonempty evidence and PDF marker. The private map is bound to the
+original PDF and historical control hashes; its independently reviewed SHA-256
+is `548c7c3dc895250a9507f2ccb3310431868f0e5a3f0ca9cd6dca97d63026f287`.
+This corrects an overly narrow citation check, not an endpoint expectation.
+The Global IG Credit scope qualification still requires final review.
+
+The first downstream replay stopped at shared-evidence invocation 40 because
+five `id(entry)` values differ across Python processes. Its directory and log
+remain intact. `scripts/replay_recorded_control.py` proves an exact ordered
+group/member-content match with only those IDs excluded, substitutes the saved
+IDs before the ordinary recorded judgment call, and maps the original verdict's
+keep IDs back for deterministic application. It rejects non-bijective IDs,
+content/order drift and verdict IDs outside their groups. The normal parsed
+payload and saved raw response remain unchanged; no judgment is inferred.
+The fresh `replay-02` completed all 49 responses with zero model calls; all 27
+supported output files and all 49 attempt records match. Its private mapping
+audit contains two groups and five IDs at one shared-evidence invocation.
+
+| Command | Result |
+| --- | --- |
+| `.venv/bin/python -B scripts/recorded_control.py prepare --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: four original source pairs and pinned reference integrity. |
+| `.venv/bin/python -B /private/tmp/task04_preflight_save.py /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01` | PASS: subscription-only preflight, included usage available, no credits or credential overrides; local Claude account cache reports extra usage disabled. No settings changed; actual expenditure remains unknown. |
+| `.venv/bin/python -B scripts/continue_recorded_control.py --validate-only --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --prior-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-control01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: 12 exact saved requests/responses replayed with regenerated input hashes; failed-checker boundary matched; zero new model launches. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_control_continuation.py tests/unit/test_recorded_control.py` | PASS: 31 tests. Covers reuse versus new dispatch, changed-input/request rejection, cap exhaustion, failed-launch counting, tampered accounting evidence and source-bound duplicate grid pages. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS, exit 0 after the page-verifier correction: 641 unit tests and 464 subtests; 23 qv3 regressions; unset/tampered references fail as expected; product/POC metadata 0 changed entries; 199 artifacts and 32 originals unchanged. Log `/private/tmp/marketsrecon-task04-continuation-final-acceptance.log`. The earlier 636-test run also passed. |
+| `.venv/bin/python -B scripts/continue_recorded_control.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --prior-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-control01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS, exit 0: completed all approved applicable stages, 37 new actual launches, 12 reused responses. Private `execution.log`. |
+| `.venv/bin/python -B scripts/recorded_control.py replay --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | FAIL, exit 1 at invocation 40: process-local shared-evidence IDs differ. No model calls. Preserved private `replay/` and `replay.log`. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_control_evidence_replay.py` | PASS: 10 tests, including real recorded/parser equality, equivalent kept/dropped outcomes, multiple batches, non-ID drift and filtered/cross-group verdict rejection. |
+| `.venv/bin/python -B scripts/replay_recorded_control.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --replay-name replay-02` | PASS, exit 0: 49 recorded responses consumed, one verified shared-evidence ID mapping, zero model calls. Private `replay-02.log`. |
+| `.venv/bin/python -B scripts/check_recorded_control.py --accounting-only --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: original 13 + new 37 = 50 actual launches, 12 reused responses, both journals reconciled, every original link/hash verified. Private `continuation-accounting.json`. |
+| `.venv/bin/python -B scripts/check_recorded_control.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --replay-name replay-02` | FAIL, exit 1 on critical screening: Tikehau case and historical AI merge difference. Replay comparison PASS (27 files / 49 attempts), grid page/view screen 42/42, historical merge screen 11/12, State Street date PASS, POC metadata 0 changes. Private `acceptance-report.json` and `acceptance.log`. |
+| `.venv/bin/python -B /private/tmp/task04_review_findings.py /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01` | PASS for verifying/reporting findings, not baseline acceptance: lead rechecked independent source-review findings against final rows, checker artifacts and audits. Private `source-review-findings.json`. |
+| `.venv/bin/python -B /private/tmp/task04_complete_continuation_audit.py /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01` | PASS: reference/input hashes and original frozen harness verified; POC metadata unchanged; final output hashes and replay/checker harness snapshots saved. Private `control-outcome.json` explicitly says INCOMPLETE. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | Final PASS, exit 0 after replay-adapter integration: 651 unit tests, 464 subtests, 23 positive regressions; both negative gates behave correctly; product/POC metadata 0 changes; 199 artifacts and 32 originals unchanged. Log `/private/tmp/marketsrecon-task04-completed-run-acceptance.log`. |
+| `git diff --check` and integrated diff review | PASS: task-only harnesses, synthetic tests and public documentation; no private artifacts, core engine changes or unrelated files. |
+
+### Final findings and next work
+
+- **Unresolved safeguard:** a retained Neuberger Global IG Credit grid passage
+  has an `asset_match=unclear` checker qualification. Same-view duplicate merging
+  retains that passage but presents the final row as decisive with no review
+  flag and omits the qualification. Structural grid checks alone do not pass
+  this semantic review requirement.
+- **Required Tikehau case fails:** fresh extraction produced Duration U and
+  Long-Dated Bonds U, rather than Duration / Duration - Long. They remain
+  separate, with no Tikehau near-leaf audit entry; the long-bond inference has
+  no final locator or review flag. Do not remap a locked label or invent a
+  judgment to reproduce historical output.
+- **Reported source-supported difference:** the historical AI merge is absent.
+  The Equity AI row preserves its Communication Services scope qualification
+  and review flag; the distinct AAO passage is retained in US Large Cap
+  evidence. Both original scopes were reviewed; forcing an AI merge would not
+  establish equivalence. This is explicitly reported under the agreed case.
+
+Independent read-only review confirmed final artifacts, the private review-map
+hash, 27-file/49-attempt replay equality, the five-ID bijection, usage separation
+and cumulative accounting. The lead checked these findings before recording
+them. This approves committing the implementation and truthful incomplete-task
+evidence, not a completed baseline. The original worktree and task branch are
+used; no delegate writing worktree, push, publication or deployment occurred.
+
+Next recommended task: [05 - Resolve recorded control findings](05-recorded-control-findings.md).
+Fix deterministic review-qualification loss first and investigate the Tikehau
+evidence/locator gap using the saved responses. Task 04 remains INCOMPLETE;
+do not tune classification, waive cases or launch more models automatically.

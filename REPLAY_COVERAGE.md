@@ -117,22 +117,42 @@ preserves that encoding and compares decoded logical values while separately
 enforcing canonical raw encoding. Synthetic tests cover formula prefixes,
 literal apostrophes, missing and extra escapes; ordinary CSV comparisons stay
 literal. The reference, engine and exported content remain unchanged.
-Task 03 recording is complete. Full recorded downstream replay still needs a
-completed control baseline.
+Task 03 recording is complete. Task 04 supplies recorded downstream replay for
+its exercised control stages; its semantic acceptance remains incomplete.
 
-## Task 04 recorded prefix (2026-10-28)
+## Task 04 recorded control and continuation (2026-10-28)
 
-The authorized four-document control stopped on a checker CLI argument error
-after 12 successful extraction attempts for its first document. Its private
-runner journal and index account for all 13 invocations, and the 12 extraction
-responses reproduce their saved parser payloads exactly. The failed checker
-attempt has no verdict; no assembly, reconciliation, exports or summaries were
-produced. This is parser replay of a recorded prefix, not completed extraction
-validation or downstream replay.
+The original control stopped after 12 successful extraction attempts and one
+checker CLI argument error. The separately authorized continuation reused those
+12 responses only after exact input/request verification, then completed 37 new
+calls. Its 49 logical records cover extraction, checker, arbiter, shared-evidence,
+exact-scope and near-leaf judgments, digests and firm pages. No conditional
+visual-verifier call occurred. The original 13 launches still count toward the
+same ceiling: 50 actual launches total, with reused usage reported separately.
 
-`scripts/recorded_control.py audit` verifies this partial boundary without
-models. The full strict replay runner and output comparator are exercised with
-synthetic data only so far. Their real-control acceptance, all fresh critical
-cases, and independent approval of a completed baseline remain unavailable.
-See task 04 for the private location, exact commands, failed-run evidence and
-the requirement for new authorization before a replacement control.
+The first full replay stopped at invocation 40 because shared-evidence requests
+use process-local Python object IDs. Both replay attempts remain private and
+intact. `scripts/replay_recorded_control.py` binds the regenerated groups to the
+saved request by exact ordered content, excluding only the five IDs. It checks
+a per-group bijection, supplies original IDs to the ordinary recorded call, and
+translates the saved verdict's IDs back for unchanged deterministic application.
+It rejects semantic/order drift, duplicate IDs and verdict IDs outside their
+groups. No verdict is inferred from final rows or altered in the parser record.
+This is a bounded replay adapter, not a production stable-ID or resume contract.
+
+The fresh `replay-02` consumes all 49 saved responses without model calls.
+All 27 supported files and all 49 semantic attempt records match: CSV/XLSX
+results and explicit failures, reconciliation audits, digests, firm pages and
+Word document content, plus requests, parser outputs and input/configuration
+provenance. The private mapping audit records two groups and five IDs. Unknown
+usage/spend stays unknown; the original failed checker has no invented verdict.
+
+Behavioral acceptance remains INCOMPLETE. All 42 AAO grid stances retain
+source-bound PDF evidence, including 19 independently verified duplicate-page
+citations; 11 overlapping grid merges and the State Street date pass. A retained
+Global IG grid passage loses its unclear checker qualification during duplicate
+merging. Tikehau does not produce the required reviewed Duration merge and its
+long-bond inference lacks a final locator. The historical AI merge differs for
+source-supported scope reasons and is reported separately. Replay equality does
+not resolve these findings. See task 04 for exact commands and private evidence;
+Task 05 is the proposed follow-up, with no automatic model rerun.
