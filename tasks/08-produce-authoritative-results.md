@@ -1,0 +1,73 @@
+# Task 08 - Produce authoritative results
+
+Status: BLOCKED - waiting for Task 07's approved contract.
+Milestone: M2 (authoritative results), step 2 of 4.
+
+## Objective
+
+Make the pipeline write the approved results file for every batch. Each fact
+is recorded as structured data at the point where it is decided. Today's CSVs,
+XLSX files and notes become projections of that file, so every client-visible
+output stays the same.
+
+## Dependencies
+
+- Task 07 complete, with the contract, ID scheme and reason-code registry
+  approved and recorded in its brief.
+- The corrected control `20261028-corrected01` and its recorded responses
+  stay available for no-model replay.
+
+## Scope
+
+1. **IDs.** Assign the approved stable IDs at ingestion (document version),
+   extraction (candidate), assembly (validated call) and reconciliation
+   (result).
+2. **Review reasons.** Record structured reason codes wherever a review flag
+   or judgment is set: confidence, the checker rule, retained-evidence
+   qualification, shared evidence, exact scope, near-leaf and arbiter. Existing
+   notes are rendered from the codes or kept identical, and review flags
+   follow from the codes.
+3. **Passages.** Page check records each passage's match basis, including
+   `columns`; this closes the Task 06 follow-up. Evidence origin comes from a
+   structured field, not the `(read from PDF)` marker. Locator display is
+   unchanged.
+4. **Lineage.** Reconciliation records merge, supersede and keep-distinct
+   lineage. Each result points to its contributing calls, passages and
+   decisions, and carries the processing-version references.
+5. **Results file.** Write the file per batch in the approved location, and
+   validate it with `results.py` before the CSVs are written.
+6. **Projection.** Derive today's output, failure and audit CSVs/XLSX from the
+   results. Keep the existing writers until the projection is proven equal.
+   Remove a writer only in a separate refactor commit.
+
+## Boundaries
+
+- No model-visible request may change. If a change would alter any prompt
+  content, stop and report. For example, replacing the shared-evidence
+  `id(entry)` values with stable IDs changes that request; that needs its
+  own decision and a recorded model call.
+- No prompt, taxonomy, model, threshold, confidence or review-policy change.
+  Business logic must not read review status or evidence origin from note or
+  locator wording.
+- Structural refactors and any policy change go in separate commits.
+
+## Acceptance checks
+
+- Required unit tests pass, plus synthetic tests for each producer and its
+  reason codes, lineage shapes, IDs and the results-file validation failures.
+- The qv3 gate passes unchanged. It also builds results records for the saved
+  qv3 data where the Task 07 feasibility report says that is possible.
+- A no-model replay of the corrected control consumes its 49 recorded
+  responses with identical requests. Its 27 compared outputs match the
+  recorded corrected control, or every difference is an explicitly reviewed
+  delta. Its results file validates. It covers the 101 results and 30
+  failure rows, plus lineage for the 11 exact-scope merges and the one
+  near-leaf merge (Tikehau).
+- Independent review passes. `STATE.md`, `REPLAY_COVERAGE.md` and this brief
+  are updated.
+
+## Excluded
+
+Changing what exports or summaries read (Task 09), analyst decisions
+(Task 10), database work, model runs, and changes to the source documents or
+fixture boundaries.

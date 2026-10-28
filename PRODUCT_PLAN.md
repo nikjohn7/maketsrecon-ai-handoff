@@ -300,23 +300,23 @@ Use reviewable commits and record checks and material limitations. Keep structur
 - Standalone dashboard or integration into an existing application? Packaged image runs on their machine or hosted for them?
 - Repository and application ownership and hosting?
 - Number of analysts and required access controls?
-- Review primarily by firm, document or call?
+- Review primarily by firm, document or call? (Decided 2026-10-29: by firm. Document and call views stay derivable.)
 - Publication-date and companion/group metadata supplied in packages?
 - URLs or PDF-only documents required at launch?
 - Acceptable providers, credentials and execution methods? Needed for M3 API completion.
 - Expected volumes and turnaround times?
 - Document retention? (Fixture access was decided on 2026-10-26: POC artifacts read in place, nothing copied.)
-- Analyst decision actions and summary outputs required at launch?
+- Analyst decision actions and summary outputs required at launch? (Asked 2026-10-29: actions not decided yet; Task 10's action step is blocked on this.)
 
 Record answers in the plan and affected task briefs. Do not let unresolved client choices silently become implementation assumptions.
 
 ## 15. Immediate next steps
 
-The product directory and intended repository name are selected. This master plan is the first planning artifact; no source code has been migrated.
+M0 and M1 are complete (see `STATE.md`). M2 runs as four tasks, decided 2026-10-29:
 
-1. Review this amended planning baseline.
-2. Inspect the POC read-only to produce the exact file/dependency inventory.
-3. Verify qv3 provenance and inventory the available regression artifacts and replay boundaries.
-4. Agree private fixture access and the remaining migration scope.
-5. Prepare initial task briefs for Git setup, seeding, deterministic checks and artifact recording.
-6. Initialize the new repository and begin implementation only within the approved scope. Hosted repository creation and deployment remain separate actions.
+1. `tasks/07-results-contract.md` - define the authoritative results contract; the user approves it before any producer work.
+2. `tasks/08-produce-authoritative-results.md` - the pipeline writes one schema-versioned results file per batch; CSV/XLSX become projections of it.
+3. `tasks/09-consume-authoritative-results.md` - exports and summaries read only the results file; the legacy re-selection paths are deleted; at most 10 subscription launches validate the regenerated summaries.
+4. `tasks/10-analyst-overlay-and-m2-acceptance.md` - the analyst decision overlay, reconfirmation and M2 acceptance. Its action set waits on the client (section 14).
+
+Storage decision (2026-10-29): version one keeps authoritative results in one versioned file per batch. A database is deferred to M3/M4, together with job state.
