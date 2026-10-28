@@ -1,7 +1,8 @@
 # Task 06 - Resolve the Tikehau control decision
 
-Status: IN PROGRESS - decisions and bounded execution authorized 2026-10-28
-(see "Recorded decisions and authorization" below).
+Status: COMPLETE - 2026-10-28. The corrected control, its no-model replay, the
+critical screen, the unit/qv3 gates and independent review passed. Task 04 and
+the M1 baseline gate are complete.
 Milestone: M1 baseline acceptance before the M2 results contract.
 
 ## Objective
@@ -76,8 +77,10 @@ choice with read-only probes against qv3 and the private control.
    (a detected two-column gutter, left column then right). Exactly one
    matching page sets the locator; several pages make it `ambiguous` (page
    removed, note given); no match stays `not_found`. A whole-page match is
-   never overridden, and the note says the page was found by reading the
-   columns in order. Measured impact: 62 of 128 qv3 `not_found` audits gain a
+   never overridden. An added or corrected page's note says the page was
+   found by reading the columns in order. A column match that confirms the
+   cited page keeps the locator unchanged, with no note, as whole-page
+   confirmations do. Measured impact: 62 of 128 qv3 `not_found` audits gain a
    unique page. D7 asserts that exact reviewed delta; it does not hide it.
    Saved qv3 rows used by D2-D4/D8/D10 are not re-page-checked and are
    unaffected. No review-flag or confidence policy changes.
@@ -116,3 +119,103 @@ Automatic model reruns, invented verdicts, arbitrary taxonomy remapping,
 unapproved policy changes, M2 contract redesign, API migration, publishing,
 deployment and POC writes. Until the decisions above are recorded, this brief
 is a decision handoff only.
+
+## Completion evidence
+
+The lead worked on `task/04-recorded-control-baseline` in the original product
+worktree, as the user instructed, with no additional worktree. Commits:
+
+- `ed03e6b`: decision record.
+- `83c9897`: page-check policy.
+- `d386ba3`: near-leaf lane policy.
+- A later commit: harness, tests and documentation.
+
+Private root, read in place:
+`/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01/`.
+The original control and continuation were not modified; a `find -newer` scan
+after the run found no changed entry in either.
+
+### Result
+
+- **Source stage.** The plan-only pass replayed all 40 source responses under
+  the Task 05 rule and stopped at invocation 41 (exact scope), whose request
+  changed. All 113 source rows keep their calls, evidence and confidence; the
+  87 source failure rows are identical. The column fallback located 48 of 66
+  control `not_found` quotes: 26 confirm the model's cited page and 22 add a
+  page; none is corrected or ambiguous. Tikehau's long-rate quote now cites
+  p.5.
+- **Live correction.** 49 logical attempts: 40 source and 2 downstream reuses
+  (State Street digest, one firm page), and 7 live launches (scope, near-leaf,
+  three digests, two firm pages). All succeeded with no repair. All 7 report
+  provider usage; actual expenditure remains unknown. Cumulative Task 04/06
+  actual launches: 50 + 7.
+- **Tikehau.** The new `sibling_category` lane formed the one Tikehau cluster.
+  The recorded near-leaf verdict is `same_claim` on canonical Duration: "Both
+  rows come from the same p.5 argument". The final row is Duration U with both
+  passages on p.5, `review_flag=review` and the merge note. Long-Dated Bonds is
+  retained as merged evidence and an explicit `near_leaf_merged` failure row.
+- **Totals.** Final rows 102 -> 101, review-flagged rows 15 -> 17 (Tikehau
+  Duration, Global IG Credit), failure rows 29 -> 30, near-leaf audit rows
+  14 -> 16.
+- **Critical screen** (no findings):
+  - 42/42 grid endpoints, using the prior root's reviewed duplicate-page map
+    bound by hash to the recorded findings.
+  - 11/12 historical merges, plus the AI case as a verified reviewed scope
+    difference. The Equity AI row keeps its view, evidence, review flag and
+    checker qualification, and no AI or US Large Cap evidence is lost. No AI
+    merge is forced.
+  - Global IG Credit keeps its `asset_match=unclear` qualification and review
+    flag.
+  - State Street `06/10/2026` with Markdown provenance.
+  - Tikehau passes the stricter check: both claims present before the merge,
+    every passage on p.5 before and after, evidence retained, review flag.
+- **Historical screen.** The continuation's own screen, rerun read-only, still
+  reports its original two findings, so its record is not rewritten.
+
+### Validity boundary
+
+Each invocation's basis is in the private `request-validity.json`, and
+`verify_correction` rechecks it from the records. Downstream reuses had
+byte-identical prompts and configuration. The reused firm-page request's
+recorded lineage files (upstream digests, `output.csv`, the reconcile audit)
+changed, but the prompt names none of them, so the model saw an identical
+request.
+
+The visual verifier stays unexercised, and the provider decision in
+`PRODUCT_PLAN.md` section 14 remains open. Column-read confirmations are not
+distinguished in the page-check audit (no audit field or note); recording that
+basis is a follow-up for the M2 results contract.
+
+### Commands and results
+
+| Exact command | Result |
+| --- | --- |
+| `.venv/bin/python -B scripts/recorded_control.py prepare --root .../20261028-corrected01 --poc-root .../poc` | PASS: four pairs; 199 artifacts and 32 originals verified. |
+| `.venv/bin/python -B /private/tmp/task04_preflight_save.py .../20261028-corrected01` | PASS: subscription-only, included usage, no credits or extra usage, no credential overrides. No settings changed. |
+| `.venv/bin/python -B scripts/correct_recorded_control.py --plan-only --root .../20261028-corrected01 --prior-root .../20261028-continuation01 --poc-root .../poc` | PASS: 40 exact source reuses; first live request at invocation 41; zero launches. |
+| `.venv/bin/python -B scripts/correct_recorded_control.py --root .../20261028-corrected01 --prior-root .../20261028-continuation01 --poc-root .../poc` | PASS, exit 0: 7 live launches under the 15 cap, 42 reuses, all 49 parser payloads reproduce. Private `execution.log`. |
+| `.venv/bin/python -B scripts/replay_recorded_control.py --root .../20261028-corrected01 --poc-root .../poc --replay-name replay-01` | PASS: 49 responses consumed, one shared-evidence ID mapping, zero model calls. |
+| `.venv/bin/python -B scripts/check_recorded_control.py --root .../20261028-corrected01 --poc-root .../poc --replay-name replay-01` | PASS, exit 0: 27 files and 49 attempts equal; 0 critical findings; correction accounting with 49 requests rechecked; 0 POC changes. Private `acceptance-report.json` and `acceptance.log`. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_control_correction.py tests/unit/test_pagecheck.py tests/unit/test_reconcile.py` | PASS: correction reuse/live/cap/boundary/named-input/stage rules, column fallback including a synthetic two-column PDF, sibling lane scope and precedence. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS, exit 0: 23 qv3 regressions including the pinned D7 delta; unset and tampered references fail visibly; 686 unit tests and 473 subtests without POC; 0 changed product/POC entries; 199 artifacts and 32 originals unchanged. Log `/private/tmp/marketsrecon-task06-acceptance.log`. |
+
+`...` abbreviates `/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04`
+and, for `poc`, `/Users/nikhil/Documents/nik-coding/marketsRecon`.
+
+Independent read-only review (a second agent; no writes, no model runs)
+covered both policy commits and the harness. It reported:
+
+- **Fixed and covered by new tests:** after-the-fact correction verification
+  weaker than claimed (boundary side, order, configuration, named inputs and
+  request hashes are now rechecked); a changed prompt-named input aborting
+  instead of going live (it now goes live); no stage guard on live launches
+  (live records must now be downstream stages); the AI reviewed difference
+  missing the qualification check (now required).
+- **Accepted and documented:** a loose plan-gate binding, and the untraced
+  column confirmations above.
+
+It found nothing material in the lane or the fallback's matching. The lead
+reran the strengthened checks on the real control before recording them.
+
+Next recommended work: the M2 results contract (`PRODUCT_PLAN.md`), including
+a page-check match-basis field. No publishing, push or deployment occurred.

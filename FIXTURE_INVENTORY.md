@@ -133,7 +133,8 @@ same-view merge cases, the Tikehau near-leaf case, 42 Neuberger grid endpoints
 and State Street date `06/10/2026`. The task brief defines the approved
 source-bound expectations and handling of material differences; qv3 remains a
 comparison reference, not automatically ground truth. The first control stopped
-before fresh-result critical-case validation and remains incomplete.
+before fresh-result critical-case validation and remains incomplete; Task 06's
+corrected control passed all approved cases.
 
 ## 5. Storage and access decision (decided 2026-10-26)
 

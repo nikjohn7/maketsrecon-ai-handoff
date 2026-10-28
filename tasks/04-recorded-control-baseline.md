@@ -1,8 +1,8 @@
 # Task 04 - Establish a recorded control baseline
 
-Status: INCOMPLETE - authorized continuation and full no-model replay completed;
-Task 05 verified the source-stage qualification fix, but the required Tikehau
-case and corrected downstream baseline remain unresolved. Acceptance has not passed.
+Status: COMPLETE - 2026-10-28. Task 06's corrected control
+(`20261028-corrected01`) passed every critical case with a full no-model
+replay. The earlier controls below remain as the historical record.
 Milestone: M1 (authorized recorded baseline).
 
 ## Objective
@@ -353,3 +353,30 @@ changed to obtain a pass. Distinct Neuberger AI scopes remain reported.
 Next recommended task: [06 - Resolve the Tikehau control decision](06-tikehau-control-decision.md).
 It is blocked pending explicit interpretation/remediation and downstream
 authorization decisions. Task 04 and M1 remain INCOMPLETE; no automatic model rerun.
+
+### Task 06 disposition and completion - 2026-10-28
+
+The user decided [Task 06](06-tikehau-control-decision.md)'s gates and
+authorized at most 15 subscription launches. Two separate policy commits
+followed: a column-ordered page-check fallback and a `Fixed Income - Duration`
+same-source sibling near-leaf lane. No prompt, taxonomy, model, confidence or
+review-flag policy changed.
+
+The corrected control reused 40 source and 2 downstream responses under exact
+request rules and made 7 live launches. A fresh `replay-01` reproduced all
+27 files and 49 attempts with zero model calls. The critical screen passed
+with no findings:
+
+- **Grid:** 42/42 grid endpoints keep current stances and PDF provenance.
+- **Historical merges:** 11 match; the AI case is a verified reviewed scope
+  difference with both scopes preserved and no forced merge.
+- **Global IG:** Global IG Credit keeps its qualification and review flag.
+- **State Street:** the date is `06/10/2026`.
+- **Tikehau:** one reviewed Duration U row from a recorded `same_claim`
+  verdict, with the stated and inferred long-rate passages both located on
+  original PDF p.5.
+
+Unit and qv3 gates passed with unchanged POC/reference hashes, and the review
+findings were resolved. Task 04's acceptance and the M1 recorded-baseline gate
+are complete. The earlier controls and their failure records above are
+unchanged.

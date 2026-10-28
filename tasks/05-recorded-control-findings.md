@@ -1,7 +1,8 @@
 # Task 05 - Resolve recorded control findings
 
 Status: COMPLETE - 2026-10-28. Required remediation checks and independent
-review passed. Task 04 remains INCOMPLETE on the named Tikehau case.
+review passed. The named Tikehau case was later resolved by Task 06, which
+completed Task 04.
 Milestone: M1 baseline remediation before the M2 results contract.
 
 ## Objective
