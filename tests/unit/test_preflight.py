@@ -103,6 +103,11 @@ class ContentCheckTest(RecordingTestCase):
         )
 
         def runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
+            marker = "## Machine-readable inputs\n"
+            payload = json.loads(prompt[prompt.rindex(marker) + len(marker):])
+            self.assertEqual({"sources"}, set(payload))
+            for source in payload["sources"]:
+                self.assertEqual({"index", "firm", "expected_title", "snapshot_head"}, set(source))
             return subprocess.CompletedProcess(command, 0, stdout=response, stderr="")
 
         records = self._records()

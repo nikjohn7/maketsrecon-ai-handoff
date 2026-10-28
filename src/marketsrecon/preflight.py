@@ -233,7 +233,6 @@ def run_content_check(
         "sources": [
             {
                 "index": index,
-                "source_id": record.source_id,
                 "firm": record.firm,
                 "expected_title": record.title,
                 "snapshot_head": snapshot_heads.get(record.source_id, ""),

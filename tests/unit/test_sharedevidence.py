@@ -93,6 +93,11 @@ class ParseAndJudgeTest(RecordingTestCase):
         def runner(command, prompt):
             marker = "## Machine-readable inputs\n"
             payload = json.loads(prompt[prompt.rindex(marker) + len(marker):])
+            self.assertEqual({"groups"}, set(payload))
+            for group in payload["groups"]:
+                self.assertEqual({"group_id", "firm", "source_title", "evidence_quote", "candidates"}, set(group))
+                for candidate in group["candidates"]:
+                    self.assertEqual({"row_id", "sub_asset_class", "asset_class", "category", "view", "reasoning", "basis"}, set(candidate))
             ids = [g["group_id"] for g in payload.get("groups", [])]
             calls.append(len(ids))
             if len(calls) == 2:

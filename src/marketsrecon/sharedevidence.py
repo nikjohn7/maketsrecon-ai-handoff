@@ -190,7 +190,6 @@ def parse_select_evidence(raw_response: str) -> dict[int, GroupVerdict]:
 
 def _group_input(group: EvidenceGroup) -> dict:
     return {
-        "source_id": group.source_id,
         "group_id": group.group_id,
         "firm": group.firm,
         "source_title": group.source_title,
