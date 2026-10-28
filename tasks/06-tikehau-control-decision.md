@@ -1,7 +1,7 @@
 # Task 06 - Resolve the Tikehau control decision
 
-Status: BLOCKED - source interpretation and bounded remediation scope need
-explicit authorization. No implementation or model execution is authorized.
+Status: IN PROGRESS - decisions and bounded execution authorized 2026-10-28
+(see "Recorded decisions and authorization" below).
 Milestone: M1 baseline acceptance before the M2 results contract.
 
 ## Objective
@@ -45,6 +45,57 @@ forcing historical labels or reusing judgments for changed substantive inputs.
    require newly authorized judgments. Specify documents, stages, settings,
    attempts and any spend limit if execution is approved. API migration remains
    subject to the provider decision in `PRODUCT_PLAN.md` section 14.
+
+## Recorded decisions and authorization - 2026-10-28
+
+The user instructed the lead to finish this task on the existing Task 04
+branch ("do whatever you need"), then chose the three recommended options
+below in an explicit decision prompt. Measurements were taken before the
+choice with read-only probes against qv3 and the private control.
+
+1. **One allocation claim.** Tikehau's long-rate passage (original Markdown
+   line 79) is the stated premise of "In this context, we prefer credit risk
+   to duration risk" (line 89); both sit in section 1, "The steepening of
+   yield curves". The fresh Long-Dated Bonds U row is therefore an inferred
+   restatement of the same underweight-duration call, anchored on the stated
+   broad Duration leaf, as the original critical case expects. This is a
+   source reading, not a label rename: Long-Dated Bonds stays a locked leaf,
+   and the merge must come from a recorded near-leaf judgment. If the judge
+   returns `distinct`, the case fails and is reported; nothing is forced.
+2. **Bounded pairing lane (policy).** Add one near-leaf candidate lane: two
+   leaves of the locked `Fixed Income - Duration` category become a candidate
+   pair for the same firm only when that firm has a row on each leaf from the
+   same source with the same view. That category mixes two vocabularies
+   (`Duration - X` and `X-Dated Bonds`) that the token lanes cannot bridge.
+   Measured impact: 0 new qv3 pairs (D10 unchanged), 1 new control pair
+   (Tikehau Duration / Long-Dated Bonds). A generic same-category lane was
+   rejected: it adds 171 qv3 pairs. Merge application, review flagging and
+   the prompt are unchanged.
+3. **Column-ordered locator fallback (policy).** When the whole-page match
+   finds a quote on no page, retry against each page's column-ordered text
+   (a detected two-column gutter, left column then right). Exactly one
+   matching page sets the locator; several pages make it `ambiguous` (page
+   removed, note given); no match stays `not_found`. A whole-page match is
+   never overridden, and the note says the page was found by reading the
+   columns in order. Measured impact: 62 of 128 qv3 `not_found` audits gain a
+   unique page. D7 asserts that exact reviewed delta; it does not hide it.
+   Saved qv3 rows used by D2-D4/D8/D10 are not re-page-checked and are
+   unaffected. No review-flag or confidence policy changes.
+4. **Downstream execution.** Build a fresh private sibling root
+   `20261028-corrected01`. Reuse the 40 source-stage responses only with
+   exact requests, configuration and regenerated input hashes (Task 05 rule).
+   A downstream request is reused only when its full prompt and configuration
+   are byte-identical and every recorded input file whose path the prompt
+   names (that is, every file the model is told to open) is unchanged. Any
+   other downstream request is a new live call, using the Task 04 model
+   matrix, subscription-authenticated CLIs only, with a fresh billing
+   preflight, at most 15 actual launches including repairs (at most two
+   repairs per logical call), and a stop on authentication, quota, budget or
+   recording problems. No paid API usage, credits or account changes. The
+   original control, continuation and their recordings stay unchanged.
+   Completion also requires a fresh full no-model replay of the corrected run.
+
+Policy changes 2 and 3 are separate commits from the harness and documentation.
 
 ## Acceptance after those decisions are recorded
 
