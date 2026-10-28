@@ -481,6 +481,159 @@ class CheckerAndArbiterAssemblyTest(unittest.TestCase):
         self.assertIn("Checker strength (kept rows)", manifest)
         self.assertIn("- adequate: 1", manifest)
 
+    def _qualified_duplicates(self, verdicts, **candidate_overrides):
+        primary = _candidate()
+        duplicate = _candidate(
+            evidence_quote="A second passage favors emerging markets equities.",
+            locator="p.4", **candidate_overrides,
+        )
+        return assemble_candidates(
+            [primary, duplicate], sources=self.sources, taxonomy=self.taxonomy,
+            snapshots={("source-1", "p1-5"): _long_snapshot(
+                primary.evidence_quote + " " + duplicate.evidence_quote
+            )}, verdicts=verdicts,
+        )
+
+    def test_retained_duplicate_keeps_each_unclear_checker_qualification(self) -> None:
+        for field in ("supports_view", "forward_looking", "asset_match"):
+            with self.subTest(field=field):
+                row = self._qualified_duplicates({
+                    0: _verdict(),
+                    1: _verdict(**{field: "unclear", "note": f"Unresolved {field}"}),
+                }).output_rows[0]
+                self.assertEqual("review", row["review_flag"])
+                self.assertEqual("High", row["band"])
+                self.assertEqual("decisive", row["checker_strength"])
+                self.assertIn("Unresolved " + field, row["Reviewer Notes"])
+                self.assertIn("p.4", row["Reviewer Notes"])
+                self.assertIn("A second passage", row["Reviewer Notes"])
+                self.assertIn(self.sources["source-1"].source, row["Reviewer Notes"])
+                self.assertIn(row["Reviewer Notes"], row["Full Commentary"])
+                self.assertIn("A second passage", row["Verbatim Evidence"])
+
+    def test_retained_duplicate_missing_checker_is_reviewable_without_note(self) -> None:
+        row = self._qualified_duplicates({0: _verdict()}).output_rows[0]
+        self.assertEqual("review", row["review_flag"])
+        self.assertIn("Checker: not run.", row["Reviewer Notes"])
+        self.assertIn("A second passage", row["Reviewer Notes"])
+
+    def test_retained_duplicate_names_unclear_fields_without_explanatory_note(self) -> None:
+        for note in ("", "Mapping needs review"):
+            for field in ("supports_view", "forward_looking", "asset_match"):
+                with self.subTest(note=note, field=field):
+                    row = self._qualified_duplicates({
+                        0: _verdict(), 1: _verdict(**{field: "unclear", "note": note}),
+                    }).output_rows[0]
+                    self.assertIn(f"{field}=unclear", row["Reviewer Notes"])
+                    self.assertEqual("review", row["review_flag"])
+
+    def test_retained_qualification_survives_legacy_commentary_reconcile_export(self) -> None:
+        from marketsrecon import commentary, export, reconcile
+
+        row = self._qualified_duplicates({
+            0: _verdict(), 1: _verdict(asset_match="unclear", note="Broader sleeve"),
+        }).output_rows[0]
+        legacy = {key: value for key, value in row.items() if key not in commentary.STRUCTURED_COLUMNS}
+        parsed = commentary.commentary_from_row(legacy)
+        self.assertEqual("A second passage favors emerging markets equities.", parsed.segments[-1].evidence)
+        self.assertIn("asset_match=unclear", parsed.notes)
+        merged, _, _ = reconcile.merge_same_view([reconcile.row_from_raw(legacy, "legacy", 0)])
+        client, _, _ = export.client_rows([merged])
+        self.assertEqual(row["Verbatim Evidence"], client[0]["Verbatim Evidence"])
+        self.assertIn("Broader sleeve", client[0]["Reviewer Notes"])
+        self.assertEqual("review", client[0]["review_flag"])
+
+    def test_supported_duplicates_do_not_invent_review(self) -> None:
+        row = self._qualified_duplicates({0: _verdict(), 1: _verdict()}).output_rows[0]
+        self.assertEqual("none", row["review_flag"])
+        self.assertEqual("", row["Reviewer Notes"])
+        self.assertIn("A second passage", row["Verbatim Evidence"])
+
+    def test_retained_duplicate_propagates_conflict_review(self) -> None:
+        row = self._qualified_duplicates(
+            {0: _verdict(), 1: _verdict()}, conflict=True,
+        ).output_rows[0]
+        self.assertEqual("review", row["review_flag"])
+        self.assertIn("Within-source conflict", row["Reviewer Notes"])
+
+    def test_retained_duplicate_preserves_strongest_review(self) -> None:
+        row = self._qualified_duplicates(
+            {0: _verdict(), 1: _verdict(evidence_strength="adequate")},
+            conflict=True, call_language="none", taxonomy_match="semantic",
+        ).output_rows[0]
+        self.assertEqual("strong_review", row["review_flag"])
+        self.assertEqual("High", row["band"])
+        self.assertIn("Low confidence", row["Reviewer Notes"])
+
+    def test_grouped_pdf_duplicate_keeps_source_and_qualification(self) -> None:
+        duplicate = _candidate(
+            source_id="source-2", chunk_id="pdf:p4-4", locator="p.4",
+            evidence_quote="The aggregate equity sleeve is overweight.",
+        )
+        result = assemble_candidates(
+            [_candidate(), duplicate],
+            sources={**self.sources, "source-2": replace(
+                self.sources["source-1"], source_id="source-2", source="Companion grid",
+            )}, taxonomy=self.taxonomy,
+            snapshots={**self.snapshots, ("source-2", "pdf:p4-4"): _long_snapshot(duplicate.evidence_quote)},
+            verdicts={0: _verdict(), 1: _verdict(asset_match="unclear", note="Aggregate sleeve")},
+            group_map={"source-1": "group", "source-2": "group"},
+        )
+        row = result.output_rows[0]
+        self.assertEqual("both", row["evidence_origin"])
+        self.assertEqual("review", row["review_flag"])
+        self.assertIn('Retained evidence from "Companion grid"', row["Reviewer Notes"])
+        self.assertIn("pdf:p4-4", row["Reviewer Notes"])
+        self.assertIn("Aggregate sleeve", row["Reviewer Notes"])
+        self.assertIn("p.4 (read from PDF)", row["Locator"])
+
+    def test_stated_resolution_keeps_duplicate_qualification(self) -> None:
+        candidates = [
+            _candidate(),
+            _candidate(evidence_quote="Another stated overweight passage."),
+            _candidate(view="U", basis="inferred"),
+        ]
+        row = assemble_candidates(
+            candidates, sources=self.sources, taxonomy=self.taxonomy,
+            snapshots={("source-1", "p1-5"): _long_snapshot(" ".join(c.evidence_quote for c in candidates))},
+            verdicts={0: _verdict(), 1: _verdict(asset_match="unclear", note="Broad sleeve"), 2: _verdict()},
+        ).output_rows[0]
+        self.assertEqual("O", row["View"])
+        self.assertIn("Implied-call challenge", row["Reviewer Notes"])
+        self.assertIn("Broad sleeve", row["Reviewer Notes"])
+        self.assertIn("Another stated overweight passage", row["Reviewer Notes"])
+
+    def test_rejected_duplicate_does_not_qualify_retained_evidence(self) -> None:
+        result = self._qualified_duplicates({
+            0: _verdict(), 1: _verdict(asset_match="fail", note="Wrong asset"),
+        })
+        row = result.output_rows[0]
+        self.assertEqual("none", row["review_flag"])
+        self.assertNotIn("A second passage", row["Verbatim Evidence"])
+        self.assertNotIn("Wrong asset", row["Reviewer Notes"])
+        self.assertEqual(["checker_asset_mismatch"], [f.reason_code for f in result.failures])
+
+    def test_qualification_survives_reconcile_and_client_export(self) -> None:
+        from marketsrecon import export, reconcile
+
+        row = self._qualified_duplicates({
+            0: _verdict(), 1: _verdict(asset_match="unclear", note="Broader sleeve"),
+        }).output_rows[0]
+        other = assemble_candidates(
+            [_candidate()], sources={"source-1": replace(self.sources["source-1"], source="Other outlook")},
+            taxonomy=self.taxonomy, snapshots=self.snapshots, verdicts={0: _verdict()},
+        ).output_rows[0]
+        merged, _, _ = reconcile.merge_same_view([
+            reconcile.row_from_raw(other, "other", 0),
+            reconcile.row_from_raw(row, "qualified", 1),
+        ])
+        client, failures, _ = export.client_rows([merged])
+        self.assertEqual([], failures)
+        self.assertEqual("review", merged["review_flag"])
+        self.assertEqual("review", client[0]["review_flag"])
+        self.assertIn("Broader sleeve", client[0]["Reviewer Notes"])
+        self.assertIn("A second passage", client[0]["Reviewer Notes"])
+
     def test_visual_unverified_route_adds_output_note(self) -> None:
         candidate = _candidate(
             evidence_kind="visual",

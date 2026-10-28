@@ -210,6 +210,8 @@ class ConfidenceResult:
     # downgrade), persisted so an analyst can audit the effective grade from the
     # frozen output - not the raw candidate value.
     call_language: str = ""
+    # Diagnostic provenance for retained evidence; never used to rescore it.
+    checker_unclear_fields: tuple[str, ...] = ()
 
 
 # Dash-like characters (typographic hyphens, en/em/figure dash, horizontal bar,
@@ -595,6 +597,10 @@ def score_candidate(
         cap_reason=cap_reason,
         call_language_note=call_language_note,
         call_language=effective_call,
+        checker_unclear_fields=tuple(
+            field for field in CHECKER_FAIL_REASONS
+            if checker_enabled and verdict is not None and getattr(verdict, field) == "unclear"
+        ),
     )
 
 

@@ -155,4 +155,29 @@ merging. Tikehau does not produce the required reviewed Duration merge and its
 long-bond inference lacks a final locator. The historical AI merge differs for
 source-supported scope reasons and is reported separately. Replay equality does
 not resolve these findings. See task 04 for exact commands and private evidence;
-Task 05 is the proposed follow-up, with no automatic model rerun.
+Task 05's source-stage remediation is verified below; no automatic model rerun.
+
+## Task 05 remediation boundary (2026-10-28)
+
+`scripts/check_control_findings.py` verifies the original private inputs,
+recordings and findings, then reuses 40 source-stage responses with exact
+requests/configuration, regenerated input-file hashes and matching parser
+outputs. The existing shared-evidence adapter maps the same five IDs. In
+external temporary storage, all 113 ordered source calls preserve their
+evidence, locators and confidence; Global IG Credit retains its unclear
+checker field, passage-specific reason and review flag. Two Tikehau duplicate
+rows gain informational checker notes without new flags. Client projection
+preserves the correction; synthetic reconciliation and legacy-parsing tests
+verify later deterministic note/flag propagation. No model is launched.
+
+Replay stops conservatively before invocation 41 (`reconcile_scope`): its
+request is identical but its recorded full `control/output.csv` dependency
+changes. No downstream verdict is reused. Later reconciliation/summary requests
+are not generated, approved or declared valid, and no corrected downstream
+baseline is claimed. The historical Task 04 27-file/49-attempt replay remains
+unchanged; it describes the original implementation. Temporary private outputs
+are removed, POC/control metadata and pinned references remain unchanged.
+
+Task 05 is complete with the explicitly allowed named Tikehau blocker. Task 04
+and M1 remain incomplete: Tikehau pairing/interpretation and the reviewed locator
+still require the decision gates in `tasks/06-tikehau-control-decision.md`.

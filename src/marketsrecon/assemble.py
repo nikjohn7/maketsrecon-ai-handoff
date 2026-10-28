@@ -462,6 +462,14 @@ class AssemblyResult:
 
 
 @dataclass(frozen=True, slots=True)
+class _RetainedEvidence:
+    """A duplicate's retained passage and its own validation qualifications."""
+
+    segment: Segment
+    scored: ConfidenceResult
+
+
+@dataclass(frozen=True, slots=True)
 class _Selected:
     """One (source/group, leaf) winner that survived scoring, same-view dedup,
     and conflict arbitration - carried to the cross-leaf dedup pass and then
@@ -472,9 +480,8 @@ class _Selected:
     display_source: SourceInfo
     member_count: int
     arbiter_note: str = ""
-    # Losing same-view candidates' passages, as structured segments to fold into
-    # the kept row (citation-preserving dedup).
-    merged_segments: tuple[Segment, ...] = ()
+    # Keep the validation result attached to every retained duplicate passage.
+    merged_evidence: tuple[_RetainedEvidence, ...] = ()
     # Set when a same-leaf implied call challenged the kept stated call
     # (deterministic stated-beats-implied resolution). Rendered on the kept row
     # and forces a review flag so a human sees the recommendation.
@@ -657,7 +664,7 @@ def assemble_candidates(
     for group in _group_scored(scored, group_map).values():
         views = {item.candidate.view for item in group}
         arbiter_note = ""
-        merged_segments: list[tuple[str, str, str]] = []
+        merged_evidence: list[_RetainedEvidence] = []
         challenge_note = ""
         if len(views) > 1:
             if len({item.candidate.chunk_id.startswith("pdf:") for item in group}) > 1:
@@ -672,7 +679,9 @@ def assemble_candidates(
                     if reason == "duplicate_same_view":
                         dup_source = sources.get(item.candidate.source_id)
                         title = dup_source.source if dup_source else item.candidate.source_id
-                        merged_segments.append(_candidate_segment(item.candidate, title))
+                        merged_evidence.append(_RetainedEvidence(
+                            _candidate_segment(item.candidate, title), item
+                        ))
                 failures.extend(
                     FailureRecord.from_candidate(reason, message, item.candidate)
                     for item, reason, message in resolution_losers
@@ -716,7 +725,9 @@ def assemble_candidates(
                 )
                 dup_source = sources.get(item.candidate.source_id)
                 title = dup_source.source if dup_source else item.candidate.source_id
-                merged_segments.append(_candidate_segment(item.candidate, title))
+                merged_evidence.append(_RetainedEvidence(
+                    _candidate_segment(item.candidate, title), item
+                ))
 
         source = sources.get(selected.candidate.source_id)
         if source is None:
@@ -738,7 +749,7 @@ def assemble_candidates(
                 display_source=display_source,
                 member_count=member_count,
                 arbiter_note=arbiter_note,
-                merged_segments=tuple(merged_segments),
+                merged_evidence=tuple(merged_evidence),
                 challenge_note=challenge_note,
             )
         )
@@ -761,7 +772,7 @@ def assemble_candidates(
             taxonomy,
             arbiter_note=entry.arbiter_note,
             locator_source=entry.source.source if entry.member_count > 1 else "",
-            merged_segments=entry.merged_segments,
+            merged_evidence=entry.merged_evidence,
             sibling_note=sibling_notes.get(id(entry), ""),
             challenge_note=entry.challenge_note,
             shared_note=shared_notes.get(id(entry), ""),
@@ -1260,6 +1271,42 @@ def _display_source(
     )
 
 
+def _checker_note(scored: ConfidenceResult) -> str:
+    if scored.checker_status == "unclear":
+        detail = f" ({scored.checker_note})" if scored.checker_note else ""
+        return f"Checker: unconfirmed{detail}."
+    if scored.checker_status == "missing":
+        return "Checker: not run."
+    if scored.checker_status == "confirmed" and scored.checker_note:
+        return f"Checker: {scored.checker_note}."
+    return ""
+
+
+def _retained_review_note(evidence: _RetainedEvidence) -> str:
+    """Bind a qualification to its passage, even for repeats on the same page."""
+    scored = evidence.scored
+    candidate = scored.candidate
+    notes = [_checker_note(scored)]
+    if scored.checker_unclear_fields:
+        notes.append("Unclear checker fields: " + ", ".join(
+            f"{field}=unclear" for field in scored.checker_unclear_fields
+        ) + ".")
+    if scored.review_flag == "strong_review":
+        notes.append(f"Low confidence ({scored.confidence}); review required.")
+    if candidate.conflict:
+        notes.append("Within-source conflict; review required.")
+    if candidate.view == "UNCERTAIN":
+        notes.append("Uncertain view; review required.")
+    detail = " ".join(note for note in notes if note)
+    if not detail:
+        return ""
+    return (
+        f'Retained evidence from "{evidence.segment.title}" '
+        f'(chunk {candidate.chunk_id}; locator {candidate.locator or "unspecified"}; '
+        f'quote "{candidate.evidence_quote}"): {detail}'
+    )
+
+
 def _output_row(
     scored: ConfidenceResult,
     source: SourceInfo,
@@ -1267,7 +1314,7 @@ def _output_row(
     *,
     arbiter_note: str = "",
     locator_source: str = "",
-    merged_segments: tuple[Segment, ...] = (),
+    merged_evidence: tuple[_RetainedEvidence, ...] = (),
     sibling_note: str = "",
     challenge_note: str = "",
     shared_note: str = "",
@@ -1283,9 +1330,9 @@ def _output_row(
     primary = _candidate_segment(
         candidate,
         locator_source or source.source,
-        locator_source="" if merged_segments else locator_source,
+        locator_source="" if merged_evidence else locator_source,
     )
-    segments = (primary, *merged_segments)
+    segments = (primary, *(item.segment for item in merged_evidence))
 
     # Reviewer notes: everything that is ABOUT the call rather than from the
     # document - evidence-check outcome, caps, checker, arbiter, tripwires.
@@ -1305,14 +1352,17 @@ def _output_row(
         notes.append(scored.cap_reason)
     if scored.call_language_note:
         notes.append(scored.call_language_note)
-    if scored.checker_status == "unclear":
-        note = f" ({scored.checker_note})" if scored.checker_note else ""
-        notes.append(f"Checker: unconfirmed{note}.")
-    elif scored.checker_status == "missing":
-        notes.append("Checker: not run.")
-    elif scored.checker_status == "confirmed" and scored.checker_note:
-        notes.append(f"Checker: {scored.checker_note}.")
+    checker_note = _checker_note(scored)
+    if checker_note:
+        notes.append(checker_note)
     review_flag = scored.review_flag
+    review_rank = {"none": 0, "review": 1, "strong_review": 2}
+    for evidence in merged_evidence:
+        note = _retained_review_note(evidence)
+        if note:
+            notes.append(note)
+        if review_rank[evidence.scored.review_flag] > review_rank[review_flag]:
+            review_flag = evidence.scored.review_flag
     for flagged_note, prefix in (
         (arbiter_note, "Arbiter: "),
         (sibling_note, ""),

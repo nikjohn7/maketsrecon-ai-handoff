@@ -1,7 +1,8 @@
 # Task 04 - Establish a recorded control baseline
 
 Status: INCOMPLETE - authorized continuation and full no-model replay completed;
-critical source/review findings remain unresolved. Required acceptance has not passed.
+Task 05 verified the source-stage qualification fix, but the required Tikehau
+case and corrected downstream baseline remain unresolved. Acceptance has not passed.
 Milestone: M1 (authorized recorded baseline).
 
 ## Objective
@@ -327,7 +328,28 @@ them. This approves committing the implementation and truthful incomplete-task
 evidence, not a completed baseline. The original worktree and task branch are
 used; no delegate writing worktree, push, publication or deployment occurred.
 
-Next recommended task: [05 - Resolve recorded control findings](05-recorded-control-findings.md).
-Fix deterministic review-qualification loss first and investigate the Tikehau
-evidence/locator gap using the saved responses. Task 04 remains INCOMPLETE;
-do not tune classification, waive cases or launch more models automatically.
+### Task 05 disposition - 2026-10-28
+
+[Task 05](05-recorded-control-findings.md) corrected deterministic qualification
+loss and passed its unit/qv3, source-reassembly and independent-review gates.
+The saved artifacts above remain unchanged: they still document the original
+failure. A fresh temporary reassembly reused 40 exact saved source responses
+and preserved all 113 source calls/evidence/confidence; Global IG Credit now
+carries its retained `asset_match=unclear` reason and review flag. The check
+stopped before invocation 41: the scope request itself matches, but its full
+assembled-input CSV hash changes. No downstream verdict was reused or corrected
+reconciled baseline/digest/firm page issued. See Task 05 for exact commands.
+
+Tikehau remains a named blocker. Fresh Duration and Long-Dated Bonds have no
+edge under the existing token-based near-leaf rules and no saved Tikehau
+near-leaf verdict. The long-rate quote is on original PDF physical p.5; column
+interleaving prevents the current whole-page locator match. Missing original
+page citations receive no not-found note, and the current inferred/Medium and
+page-check policies do not themselves require review. Source support does not
+decide whether the two claims are one allocation claim. The required reviewed
+merge/locator outcome remains unmet; no label, policy or critical case was
+changed to obtain a pass. Distinct Neuberger AI scopes remain reported.
+
+Next recommended task: [06 - Resolve the Tikehau control decision](06-tikehau-control-decision.md).
+It is blocked pending explicit interpretation/remediation and downstream
+authorization decisions. Task 04 and M1 remain INCOMPLETE; no automatic model rerun.
