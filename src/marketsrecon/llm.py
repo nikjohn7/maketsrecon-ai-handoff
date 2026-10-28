@@ -9,6 +9,7 @@ codex effort floor is ``low`` - ``minimal`` is never emitted (see ``CODEX_EFFORT
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import hashlib
 import time
@@ -260,9 +261,9 @@ def call_parsed(
             try:
                 text, usage, cost, _ = _provider_output(engine, record["raw_stdout"])
                 record["response_text"] = text
-                record["raw_provider_usage"] = usage
+                record["raw_provider_usage"] = _safe_provider_usage(usage)
                 record["usage"] = _reported_tokens(usage)
-                record["usage_reason"] = None if record["usage"] is not None else "provider did not report token usage"
+                record["usage_reason"] = None if record["usage"] is not None else "provider did not report valid token usage"
                 record["provider_reported_cost_usd"] = cost
             except (ValueError, TypeError, AttributeError):
                 pass  # Preserve partial streams even when their event is incomplete.
@@ -277,9 +278,9 @@ def call_parsed(
             # Malformed event output still becomes a parse failure and is repairable.
             raw_response, usage, provider_cost, provider_error = completed.stdout or "", None, None, None
         record["response_text"] = raw_response
-        record["raw_provider_usage"] = usage
+        record["raw_provider_usage"] = _safe_provider_usage(usage)
         record["usage"] = _reported_tokens(usage)
-        record["usage_reason"] = None if record["usage"] is not None else "provider did not report token usage"
+        record["usage_reason"] = None if record["usage"] is not None else "provider did not report valid token usage"
         record["provider_reported_cost_usd"] = provider_cost
         if completed.returncode != 0 or provider_error:
             persist("engine_error")
@@ -325,9 +326,24 @@ def _reported_tokens(usage: Any) -> dict[str, Any] | None:
         return None
     names = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_read_input_tokens",
              "cache_creation_input_tokens", "reasoning_output_tokens", "total_tokens")
-    tokens = {key: usage[key] for key in names if key in usage and isinstance(usage[key], (int, float))
-              and not isinstance(usage[key], bool) and usage[key] >= 0}
+    tokens = {key: usage[key] for key in names if key in usage and _valid_reported_number(usage[key])}
     return {"source": "provider_reported", **tokens} if tokens else None
+
+
+def _valid_reported_number(value: Any) -> bool:
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and (not isinstance(value, float) or math.isfinite(value)) and value >= 0)
+
+
+def _safe_provider_usage(value: Any) -> Any:
+    """Replace invalid JSON numbers with null; raw stdout retains the original envelope."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _safe_provider_usage(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_safe_provider_usage(item) for item in value]
+    return value
 
 
 def _provider_output(engine: str, stdout: str) -> tuple[str, Any, Any, str | None]:
@@ -347,7 +363,7 @@ def _provider_output(engine: str, stdout: str) -> tuple[str, Any, Any, str | Non
             result = json.dumps(result, ensure_ascii=False)
         error = str(value.get("errors") or result or "provider reported an error") if value.get("is_error") else None
         cost = value.get("total_cost_usd")
-        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0:
+        if not _valid_reported_number(cost):
             cost = None
         return result, value.get("usage"), cost, error
     if engine == "codex":

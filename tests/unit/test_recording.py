@@ -131,10 +131,11 @@ def test_nonzero_exit_records_usage_and_streams(setup_call):
     assert saved[0]["raw_stdout"] == stdout
 
 
-def test_claude_usage_and_reported_cost_are_separate(setup_call):
+@pytest.mark.parametrize("cost", [0, 0.012])
+def test_claude_usage_and_reported_cost_are_separate(setup_call, cost):
     raw = json.dumps({"type": "result", "result": '{"ok": true}', "is_error": False,
                       "usage": {"input_tokens": 20, "output_tokens": 0, "cache_read_input_tokens": 2,
-                                "server_tool_use": {"web_search_requests": 1}}, "total_cost_usd": 0.012})
+                                "server_tool_use": {"web_search_requests": 1}}, "total_cost_usd": cost})
     result = invoke(setup_call, [raw])
     _, saved = records(setup_call[1])
     record = saved[0]
@@ -143,7 +144,7 @@ def test_claude_usage_and_reported_cost_are_separate(setup_call):
     assert record["raw_provider_usage"]["server_tool_use"] == {"web_search_requests": 1}
     assert record["usage"]["source"] == "provider_reported"
     assert record["usage"]["output_tokens"] == 0
-    assert record["provider_reported_cost_usd"] == 0.012
+    assert record["provider_reported_cost_usd"] == cost
     assert record["estimated_api_equivalent_cost"] is None
     assert record["actual_expenditure"] is None
 
@@ -161,6 +162,61 @@ def test_codex_jsonl_uses_final_message_and_turn_usage(setup_call):
     _, saved = records(context)
     assert saved[0]["raw_stdout"] == raw
     assert saved[0]["usage"]["cached_input_tokens"] == 3
+    assert saved[0]["provider_reported_cost_usd"] is None
+
+
+@pytest.mark.parametrize("nonfinite", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize("outcome", ["success", "engine_error", "timeout"])
+def test_nonfinite_provider_usage_is_safely_recorded(setup_call, nonfinite, engine, outcome):
+    prompt, context = setup_call
+    usage = {"input_tokens": nonfinite, "output_tokens": 7,
+             "nested": {"values": [nonfinite, {"bad": nonfinite, "good": 3}]}}
+    if engine == "claude":
+        raw = json.dumps({"type": "result", "result": '{"ok": true}',
+                          "usage": usage, "total_cost_usd": nonfinite})
+    else:
+        raw = "\n".join(json.dumps(event) for event in [
+            {"type": "item.completed", "item": {"type": "agent_message", "text": '{"ok": true}'}},
+            {"type": "turn.completed", "usage": usage},
+        ])
+    calls = []
+
+    def runner(command, text):
+        calls.append(text)
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(command, 1, output=raw)
+        return subprocess.CompletedProcess(command, 1 if outcome == "engine_error" else 0, raw, "failed")
+
+    if outcome == "success":
+        result = llm.call_parsed(prompt, {}, engine=engine, context=context, parser=json.loads, runner=runner)
+        assert result.payload == {"ok": True}
+    else:
+        exception = subprocess.TimeoutExpired if outcome == "timeout" else RuntimeError
+        with pytest.raises(exception):
+            llm.call_parsed(prompt, {}, engine=engine, context=context, parser=json.loads, runner=runner)
+
+    index, saved = records(context)
+    assert index["record_count"] == len(calls) == len(saved) == 1
+    record = saved[0]
+    assert index["attempts"][0]["status"] == record["status"] == outcome
+    assert record["raw_stdout"] == raw
+    assert record["raw_provider_usage"] == {"input_tokens": None, "output_tokens": 7,
+                                             "nested": {"values": [None, {"bad": None, "good": 3}]}}
+    assert record["usage"] == {"source": "provider_reported", "output_tokens": 7}
+    assert record["provider_reported_cost_usd"] is None
+
+
+@pytest.mark.parametrize("nonfinite", [float("nan"), float("inf"), float("-inf")])
+def test_only_nonfinite_tokens_are_unknown(setup_call, nonfinite):
+    raw = json.dumps({"type": "result", "result": "{}", "usage": {"input_tokens": nonfinite},
+                      "total_cost_usd": nonfinite})
+    invoke(setup_call, [raw])
+    index, saved = records(setup_call[1])
+    assert index["record_count"] == len(saved) == 1
+    assert saved[0]["usage"] is None
+    assert saved[0]["usage_reason"]
+    assert saved[0]["raw_provider_usage"] == {"input_tokens": None}
     assert saved[0]["provider_reported_cost_usd"] is None
 
 
