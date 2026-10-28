@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from marketsrecon.commentary import Commentary, Segment, commentary_from_row, row_columns
 from marketsrecon.pagecheck import (
@@ -16,8 +17,13 @@ from marketsrecon.pagecheck import (
     check_row,
     check_segment,
     cited_pages,
+    column_gutter,
     found_pages,
+    load_pdf_column_pages,
+    load_pdf_pages,
+    page_check,
     render_summary,
+    segment_note,
     strip_page,
     with_page,
     verified_page_count,
@@ -173,6 +179,128 @@ class CheckRowTest(unittest.TestCase):
         self.assertEqual(["p.1", pdf_locator], [s.locator for s in segments])
         self.assertEqual([CORRECTED, PDF_READ], [a["outcome"] for a in audit])
         self.assertEqual("both", out["evidence_origin"])
+
+
+LEFT_COLUMN = (
+    "We therefore reiterate our view that long-term",
+    "interest rates remain too low despite the start",
+    "of a correction in line with our outlook.",
+)
+RIGHT_COLUMN = (
+    "As for credit spreads we remain positive but",
+    "selective in terms of both issuer quality",
+    "and sector allocation across the cycle.",
+)
+COLUMN_QUOTE = (
+    "We therefore reiterate our view that long-term interest rates remain too low "
+    "despite the start of a correction in line with our outlook."
+)
+
+
+def _word(x0: float, x1: float) -> dict[str, float]:
+    return {"x0": x0, "x1": x1}
+
+
+def _two_column_pdf(path: Path) -> None:
+    """A one-page PDF whose two text columns share baselines, so the whole-page
+    text layer interleaves them line by line."""
+    lines = []
+    for index, (left, right) in enumerate(zip(LEFT_COLUMN, RIGHT_COLUMN)):
+        y = 700 - 14 * index
+        for x, text in ((50, left), (330, right)):
+            lines.append(f"BT /F1 10 Tf {x} {y} Td ({text}) Tj ET")
+    stream = "\n".join(lines).encode("latin-1")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    body, offsets = b"%PDF-1.4\n", []
+    for number, content in enumerate(objects, 1):
+        offsets.append(len(body))
+        body += f"{number} 0 obj\n".encode() + content + b"\nendobj\n"
+    xref = len(body)
+    body += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    body += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    body += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(body)
+
+
+class ColumnFallbackTest(unittest.TestCase):
+    def test_gutter_needs_a_clear_central_gap(self) -> None:
+        two_columns = [_word(50 + 20 * i, 65 + 20 * i) for i in range(12)]
+        two_columns += [_word(330 + 20 * i, 345 + 20 * i) for i in range(12)]
+        gutter = column_gutter(two_columns, 0, 600)
+        self.assertIsNotNone(gutter)
+        self.assertTrue(285 < gutter < 330)
+        # Offset pages report the gutter in page coordinates.
+        shifted = [_word(w["x0"] + 100, w["x1"] + 100) for w in two_columns]
+        self.assertEqual(gutter + 100, column_gutter(shifted, 100, 600))
+        # Full-width prose crosses the centre on every line: no gutter.
+        full_width = [_word(40, 560) for _ in range(30)]
+        self.assertIsNone(column_gutter(full_width, 0, 600))
+        # Too few words to call a layout.
+        self.assertIsNone(column_gutter(two_columns[:5], 0, 600))
+
+    def test_columns_are_consulted_only_when_no_page_matches(self) -> None:
+        def unused() -> list[str | None]:
+            raise AssertionError("column text read although the whole page matched")
+
+        bunds = "We underweight German Bunds, JGBs and cash"
+        self.assertEqual(CONFIRMED, check_segment(_seg("p.1", bunds), PAGES, unused).outcome)
+        asia = "Taiwan, Malaysia and Singapore to outperform regional peers"
+        self.assertEqual(AMBIGUOUS, check_segment(_seg("p.2", asia), PAGES, unused).outcome)
+
+    def test_column_match_needs_exactly_one_page(self) -> None:
+        quote = "long-term interest rates remain too low despite the start"
+        one = lambda: [None, _key(quote), None]  # noqa: E731
+        check = check_segment(_seg("", quote), PAGES, one)
+        self.assertEqual((ADDED, "p.2", (2,), True), (check.outcome, check.locator, check.found, check.by_columns))
+        self.assertIn("p.2 added (quote found on that page of the PDF, reading its columns in order)",
+                      segment_note(check, "Doc A", False))
+        cited = check_segment(_seg("p.2", quote), PAGES, one)
+        self.assertEqual((CONFIRMED, True), (cited.outcome, cited.by_columns))
+        moved = check_segment(_seg("p.7", quote), PAGES, one)
+        self.assertEqual((CORRECTED, "p.2"), (moved.outcome, moved.locator))
+        self.assertIn("reading its columns in order", segment_note(moved, "Doc A", False))
+        two = lambda: [_key(quote), None, _key(quote)]  # noqa: E731
+        ambiguous = check_segment(_seg("p.4", quote), PAGES, two)
+        self.assertEqual((AMBIGUOUS, "", (1, 3)), (ambiguous.outcome, ambiguous.locator, ambiguous.found))
+        self.assertEqual("page removed: the quote appears on p.1, p.3 of the PDF",
+                         segment_note(ambiguous, "Doc A", False))
+        missing = check_segment(_seg("p.4", quote), PAGES, lambda: [None, None, None])
+        self.assertEqual((NOT_FOUND, False), (missing.outcome, missing.by_columns))
+        self.assertIn("not found word for word", segment_note(missing, "Doc A", False))
+
+    def test_check_row_without_column_cache_keeps_whole_page_rule(self) -> None:
+        quote = "long-term interest rates remain too low despite the start"
+        row = {"Firm": "F", "Source": "Doc A", "review_flag": "none",
+               **row_columns(Commentary((_seg("", quote),)))}
+        _, audit = check_row(row, {"doc a": Path("x.pdf")}, {Path("x.pdf"): PAGES})
+        self.assertEqual(NOT_FOUND, audit[0]["outcome"])
+        out, audit = check_row(row, {"doc a": Path("x.pdf")}, {Path("x.pdf"): PAGES},
+                               {Path("x.pdf"): [None, _key(quote), None]})
+        self.assertEqual((ADDED, "p.2"), (audit[0]["outcome"], audit[0]["locator_after"]))
+        self.assertEqual("none", out["review_flag"])  # page notes never flag
+
+    def test_two_column_pdf_end_to_end(self) -> None:
+        with TemporaryDirectory() as name:
+            pdf = Path(name) / "two-column.pdf"
+            _two_column_pdf(pdf)
+            self.assertEqual((), found_pages(COLUMN_QUOTE, load_pdf_pages(pdf)))
+            self.assertEqual((1,), found_pages(COLUMN_QUOTE, load_pdf_column_pages(pdf)))
+            right = " ".join(RIGHT_COLUMN)
+            self.assertEqual((1,), found_pages(right, load_pdf_column_pages(pdf)))
+            row = {"Firm": "F", "Source": "Doc A", "review_flag": "none",
+                   **row_columns(Commentary((_seg("", COLUMN_QUOTE),)))}
+            _, audit = page_check([row], {"doc a": pdf}, column_fallback=False)
+            self.assertEqual(NOT_FOUND, audit[0]["outcome"])
+            out, audit = page_check([row], {"doc a": pdf})
+            self.assertEqual((ADDED, "p.1"), (audit[0]["outcome"], audit[0]["locator_after"]))
+            self.assertIn("reading its columns in order", out[0]["Reviewer Notes"])
 
 
 if __name__ == "__main__":

@@ -133,38 +133,73 @@ def test_d6_ingest(qv3, scratch, split):
     assert not differences, "D6 differences: " + "; ".join(differences)
 
 
+# Task 06's reviewed column-ordered fallback (tasks/06-tikehau-control-decision.md)
+# changes exactly these saved not_found audits: (cited page confirmed, page
+# added). Every confirmation equals the model's own cited page; no page is
+# corrected to a different one and none is ambiguous. Rows re-checked after
+# saving change only through those segments.
+D7_COLUMN_DELTA = {1: (7, 25), 2: (3, 0), 3: (10, 17)}
+D7_COLUMN_CHANGED_ROWS = {1: 30, 2: 3, 3: 21}
+
+
 @pytest.mark.parametrize("split", (1, 2, 3))
 def test_d7_pagecheck(qv3, split):
     from marketsrecon.commentary import Segment
-    from marketsrecon.pagecheck import check_segment, load_pdf_pages, page_check
+    from marketsrecon.pagecheck import (ADDED, CONFIRMED, NOT_FOUND, check_segment,
+                                        load_pdf_column_pages, load_pdf_pages, page_check, with_page)
     from marketsrecon.csvio import clean_row
     base = qv3 / RUNS / SPLITS[split-1]
     mapping = {s.source.lower(): s.pdf_path for s in sources(qv3, split)}
     pages = {key: load_pdf_pages(path) for key, path in mapping.items()}
+    columns = {key: load_pdf_column_pages(path) for key, path in mapping.items()}
     rows = csv_table(base / "output.csv")[1]
-    checked, audit = page_check(rows, mapping)
+    whole_page, audit = page_check(rows, mapping, column_fallback=False)
     # Already checked rows may retain not_found/ambiguous unpaged quotes. They
     # must stay unchanged, rather than being falsely classified as confirmed.
     differences = []
     try:
         # pagecheck.main writes with csvio.clean_row; compare that observable
         # serialization, not in-memory separator spacing against saved CSV.
-        assert_rows([clean_row(row) for row in checked], rows,
+        assert_rows([clean_row(row) for row in whole_page], rows,
                     context="D7 post-check idempotence", ordered=True)
     except AssertionError as exc:
         differences.append(str(exc))
     assert len(audit) >= len(rows)
+    checked, column_audit = page_check(rows, mapping)
+    assert len(column_audit) == len(audit)
+    changed = [(before, clean_row(after)) for before, after in zip(rows, checked) if clean_row(after) != before]
+    if len(changed) != D7_COLUMN_CHANGED_ROWS[split]:
+        differences.append(f"column fallback changed {len(changed)} saved rows")
+    for before, after in changed:
+        fields = {key for key in before if before[key] != after[key]}
+        if not fields <= {"Full Commentary", "Locator", "Reviewer Notes"} or (
+                "reading its columns in order" not in after["Reviewer Notes"]):
+            differences.append(f"column fallback changed fields {sorted(fields)}")
     saved = csv_table(base / "pagecheck-audit.csv")[1]
     audit_differences = []
+    delta = Counter()
     for index, row in enumerate(saved):
         segment = Segment(row["Source"], row["locator_before"], "", row["evidence"])
-        replay = check_segment(segment, pages[row["Source"].lower()])
-        actual = (replay.outcome, text(replay.locator), ", ".join(f"p.{p}" for p in replay.cited), ", ".join(f"p.{p}" for p in replay.found))
         expected = (row["outcome"], text(row["locator_after"]), row["cited_pages"], row["found_pages"])
-        if actual != expected:
-            audit_differences.append(index + 1)
+        for source_columns in (None, lambda key=row["Source"].lower(): columns[key]):
+            replay = check_segment(segment, pages[row["Source"].lower()], source_columns)
+            actual = (replay.outcome, text(replay.locator), ", ".join(f"p.{p}" for p in replay.cited), ", ".join(f"p.{p}" for p in replay.found))
+            if actual == expected:
+                continue
+            reviewed = (source_columns is not None and replay.by_columns and len(replay.found) == 1
+                        and row["outcome"] == NOT_FOUND and row["found_pages"] == ""
+                        and ((replay.outcome == CONFIRMED and replay.cited == replay.found
+                              and replay.locator == row["locator_before"])
+                             or (replay.outcome == ADDED and not replay.cited
+                                 and replay.locator == with_page(row["locator_before"], replay.found[0]))))
+            if reviewed:
+                delta[replay.outcome] += 1
+            else:
+                audit_differences.append(index + 1)
     if audit_differences:
         differences.append(f"saved before-locator audit mismatches: {audit_differences}")
+    if (delta[CONFIRMED], delta[ADDED]) != D7_COLUMN_DELTA[split]:
+        differences.append(f"column fallback delta {dict(delta)} differs from the reviewed delta")
     assert not differences, "D7: " + "; ".join(differences)
 
 
