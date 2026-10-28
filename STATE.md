@@ -39,7 +39,7 @@ critical case. No deployment or client application exists.
 
 ## Next / Open
 
-- Recommended next: `tasks/07-results-contract.md`, the first of four M2 briefs (07-10). It starts after the Task 04-06 pull request is merged. Decided 2026-10-29: one results file per batch, legacy re-selection deleted, at most 10 summary-validation launches, review by firm. The analyst action set is undecided, so Task 10's action step is blocked.
+- Recommended next: `tasks/07-results-contract.md`, the first of four M2 briefs (07-10). It starts after the Task 04-06 pull request is merged. Decided 2026-10-29: one results file per batch, legacy re-selection deleted, at most 10 summary-validation launches. Review by firm is provisional until the client confirms it. The analyst action set is undecided, so Task 10's action step is blocked.
 - Column-read page confirmations are not yet distinguished in the page-check audit. Task 08 records each passage's match basis.
 - The Neuberger AI scope difference is a recorded, verified difference, not a merge. The visual-verifier stage has no recorded response coverage.
 - Client decisions in `PRODUCT_PLAN.md` section 14 remain open, including providers, application run location, access and retention. Private fixture access remains settled in `FIXTURE_INVENTORY.md` section 5.

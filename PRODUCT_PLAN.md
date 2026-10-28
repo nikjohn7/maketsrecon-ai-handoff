@@ -300,7 +300,7 @@ Use reviewable commits and record checks and material limitations. Keep structur
 - Standalone dashboard or integration into an existing application? Packaged image runs on their machine or hosted for them?
 - Repository and application ownership and hosting?
 - Number of analysts and required access controls?
-- Review primarily by firm, document or call? (Decided 2026-10-29: by firm. Document and call views stay derivable.)
+- Review primarily by firm, document or call? (Provisional 2026-10-29: by firm, pending the user's confirmation with the client. Document and call views stay derivable either way.)
 - Publication-date and companion/group metadata supplied in packages?
 - URLs or PDF-only documents required at launch?
 - Acceptable providers, credentials and execution methods? Needed for M3 API completion.

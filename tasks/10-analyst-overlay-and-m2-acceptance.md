@@ -17,7 +17,9 @@ Then run the M2 acceptance checks.
 - **Blocked item:** which actions analysts can take at launch (for example
   approve/reject, correct the view, add a note). Asked on 2026-10-29: not
   decided yet. Do not assume an action set.
-- **Decided item:** review is organized by firm.
+- **Provisional item:** review organized by firm, pending client
+  confirmation. Confirm it before building the review ordering helpers
+  (scope item 6).
 
 ## Scope - not blocked
 

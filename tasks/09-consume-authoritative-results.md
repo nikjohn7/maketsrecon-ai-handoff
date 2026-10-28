@@ -37,8 +37,9 @@ Remove the legacy second decision paths.
     and a no-model replay afterwards.
   - Location: a fresh private sibling root under `private-controls/task04/`.
     Earlier controls stay unchanged.
-- **Review is organized by firm.** Firm pages and any review ordering group
-  results by firm.
+- **Review organization (provisional).** By firm, pending client
+  confirmation. Firm pages group results by firm either way. Any other
+  review ordering waits for the confirmed answer.
 
 ## Scope
 

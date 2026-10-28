@@ -29,9 +29,9 @@ contract before Task 08 builds on it.
 - **Storage.** One schema-versioned results file per batch, saved next to
   today's CSVs. CSV/XLSX become projections of it. A database is deferred to
   M3/M4.
-- **Review organization.** Analysts review by firm. The contract must support
-  grouping and ordering results by firm; document and call views stay
-  derivable.
+- **Review organization (provisional).** By firm, pending the user's
+  confirmation with the client. The contract supports grouping and ordering
+  by firm, document and call alike, so it does not depend on the answer.
 - **Analyst actions.** Not decided by the client (`PRODUCT_PLAN.md`
   section 14). The contract reserves a reference to an overlay decision but
   defines no action set.
