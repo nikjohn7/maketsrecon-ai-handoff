@@ -879,7 +879,9 @@ def generate_candidates(rows: list[Row], taxonomy: Taxonomy) -> list[NearLeafCan
     firm_display: dict[str, str] = {}
     for row in rows:
         leaves_by_firm.setdefault(row.firm_key, set()).add(row.leaf)
-        claims.setdefault((row.firm_key, row.leaf), set()).add((row.source_title, row.view))
+        row_claims = claims.setdefault((row.firm_key, row.leaf), set())
+        row_claims.update((title, row.view) for source in row.source_title.split("|")
+                          if (title := source.strip()))
         firm_display.setdefault(row.firm_key, row.firm)
 
     candidates: list[NearLeafCandidate] = []

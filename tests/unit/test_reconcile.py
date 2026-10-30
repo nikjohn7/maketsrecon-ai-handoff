@@ -489,6 +489,22 @@ class NearLeafCandidateTests(unittest.TestCase):
         self.assertNotIn(category, reconcile.SIBLING_CATEGORIES)
         self.assertEqual([], generate_candidates(rows, _TAX))
 
+    def test_sibling_lane_uses_nonempty_titles_from_merged_sources(self) -> None:
+        cases = [
+            (" A | B ", " C | A ", "U", True),
+            (" A | B ", " C | A ", "N", False),
+            (" A | B ", " C | D ", "U", False),
+            (" |  ", " | ", "U", False),
+            (" A | ", " | B ", "U", False),
+        ]
+        for first, second, view, expected in cases:
+            with self.subTest(first=first, second=second, view=view):
+                rows = [_nl_row("Firm", "Duration", "U", first),
+                        _nl_row("Firm", "Long-Dated Bonds", view, second)]
+                candidates = generate_candidates(rows, _TAX)
+                self.assertEqual(["sibling_category"] if expected else [],
+                                 [candidate.lane for candidate in candidates])
+
     def test_token_lanes_keep_precedence_over_sibling_lane(self) -> None:
         rows = [_nl_row("Tikehau", "Duration", "U", "Outlook"),
                 _nl_row("Tikehau", "Duration - Long", "U", "Outlook")]
