@@ -90,12 +90,13 @@ class CorrectionRunner:
     """Strict source prefix, exact downstream reuse, then bounded live launches."""
 
     def __init__(self, root: Path, prior_live: Path, journal, records, links, boundary,
-                 *, launch=subprocess.Popen, limit=LIMIT, plan_only=False):
+                 *, launch=subprocess.Popen, limit=LIMIT, plan_only=False, approved_plan=None):
         self.root, self.prior_live = root, prior_live
         self.source = PrefixReplay(journal[:boundary], prior_live, root, links[:boundary])
         self.downstream = [(entry, record, link, False) for entry, record, link
                            in zip(journal[boundary:], records[boundary:], links[boundary:])]
         self.plan_only = plan_only
+        self.approved_plan = approved_plan
         self.live = None if plan_only else BoundedRunner(
             root, launch=launch, limit=limit, journal_name="new-runner-journal.json")
         self.journal = root / "runner-journal.json"
@@ -138,6 +139,24 @@ class CorrectionRunner:
         return None
 
     def __call__(self, command, prompt):
+        return self.run_recorded(command, prompt, {})
+
+    def run_recorded(self, command, prompt, input_file_hashes):
+        count = len(self.logical)
+        try:
+            return self._run_recorded(command, prompt, input_file_hashes)
+        except Exception as exc:
+            # llm.call_parsed records every Exception as an attempt. Match it
+            # even when a guard blocks before a live runner entry is reserved.
+            # LiveBoundary is a BaseException and intentionally has no attempt.
+            if len(self.logical) == count:
+                self._log({"execution_kind": "blocked", "command": list(command), "status": "blocked",
+                           "stdout": llm._text(getattr(exc, "stdout", None) or getattr(exc, "output", None)),
+                           "stderr": llm._text(getattr(exc, "stderr", None)),
+                           "returncode": getattr(exc, "returncode", None), "error": type(exc).__name__})
+            raise
+
+    def _run_recorded(self, command, prompt, input_file_hashes):
         if self.source.position < len(self.source.entries):
             link = self.source.links[self.source.position]
             result = self.source(command, prompt)
@@ -148,6 +167,8 @@ class CorrectionRunner:
             return result
         match = self._reuse(command, prompt)
         if match is not None:
+            if self.approved_plan is not None and self.first_live is None and len(self.logical) >= self.approved_plan["reused_before_first_live"]:
+                raise RecordingError("correction plan reuse boundary changed")
             entry, link, named, unnamed = match
             self._log({"execution_kind": "replayed", "reuse_basis": DOWNSTREAM_BASIS, "replayed_from": link,
                        "prompt_named_inputs": named, "changed_unnamed_inputs": unnamed,
@@ -155,10 +176,30 @@ class CorrectionRunner:
                        "stderr": entry["stderr"], "returncode": entry["returncode"],
                        "usage_accounting": HISTORICAL_USAGE})
             return subprocess.CompletedProcess(command, entry["returncode"], entry["stdout"], entry["stderr"])
+        named_inputs = {}
+        for name, captured_hash in input_file_hashes.items():
+            if name in prompt:
+                try:
+                    current_hash = digest(name)
+                except OSError as exc:
+                    raise RecordingError("prompt-named input unavailable at dispatch") from exc
+                if current_hash != captured_hash:
+                    raise RecordingError("prompt-named input changed after recording capture")
+                path = Path(name)
+                normalized = str(Path("<CONTROL>") / path.relative_to(self.root)) if path.is_relative_to(self.root) else name
+                named_inputs[normalized] = current_hash
+        first_live = {"invocation": len(self.logical) + 1,
+                      "request_sha256": content_hash(prompt.replace(str(self.root), "<CONTROL>")),
+                      "command": [part.replace(str(self.root), "<CONTROL>") for part in command[:-1]],
+                      "named_input_hashes": named_inputs}
         if self.plan_only:
-            self.first_live = {"invocation": len(self.logical) + 1,
-                               "request_sha256": content_hash(prompt.replace(str(self.root), "<CONTROL>"))}
+            self.first_live = first_live
             raise LiveBoundary()
+        if self.approved_plan is not None and self.first_live is None:
+            if (len(self.logical) != self.approved_plan["reused_before_first_live"] or
+                    first_live != self.approved_plan["first_live"]):
+                raise RecordingError("correction plan first live request or reuse boundary changed")
+            self.first_live = first_live
         count = len(self.live.entries)
         try:
             return self.live(command, prompt)
@@ -289,11 +330,20 @@ def run(root: Path, prior: Path, *, plan_only: bool):
             raise RecordingError("subscription billing preflight required")
         if plan["prior_links"] != links or plan["source_responses"] != boundary:
             raise RecordingError("plan-only validation must precede the live correction")
+        first = plan.get("first_live")
+        reused = plan.get("reused_before_first_live")
+        if (type(reused) is not int or reused < boundary or not isinstance(first, dict) or
+                first.get("invocation") != reused + 1 or
+                not isinstance(first.get("request_sha256"), str) or
+                not isinstance(first.get("command"), list) or
+                not isinstance(first.get("named_input_hashes"), dict)):
+            raise RecordingError("correction plan lacks a valid first live dispatch boundary")
         target = root / "live"
         target.mkdir(exist_ok=False)
         atomic_json(root / "correction.json", {"prior_root": str(prior), "source_responses": boundary,
                                                "launch_limit": LIMIT, "prior_links": links})
-    runner = CorrectionRunner(target, prior / "live", journal, records, links, boundary, plan_only=plan_only)
+    runner = CorrectionRunner(target, prior / "live", journal, records, links, boundary, plan_only=plan_only,
+                              approved_plan=None if plan_only else plan)
     adapter = SharedEvidenceReplay(runner, target / "shared-evidence-id-map.json")
     try:
         with patch.object(llm, "_default_runner", forbidden_runner), \
@@ -309,6 +359,8 @@ def run(root: Path, prior: Path, *, plan_only: bool):
     runner.source.finish()
     if plan_only:
         raise RecordingError("plan reached no live request; nothing to authorize")
+    if runner.first_live is None:
+        raise RecordingError("correction plan first live request was never reached")
     verify_records(target)
     report = {"accounting": verify_correction(root),
               "requests": request_validity(target, prior / "live"),

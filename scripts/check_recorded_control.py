@@ -9,7 +9,6 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import re
 import sys
 from zipfile import ZipFile
 
@@ -202,9 +201,8 @@ def grid_passes(row, title, expected, additional_pages=()):
     for segment in source_segments(row,title):
         if PDF_READ_MARKER not in segment.locator:
             continue
-        for start,end in re.findall(r'p\.\s*(\d+)(?:\s*[-–]\s*(\d+))?',segment.locator):
-            if any(int(start) <= page <= int(end or start) for page in (expected['page'],*additional_pages)):
-                return True
+        if any(page in cited_pages(segment.locator) for page in (expected['page'],*additional_pages)):
+            return True
     return False
 
 

@@ -49,10 +49,10 @@ forcing historical labels or reusing judgments for changed substantive inputs.
 
 ## Recorded decisions and authorization - 2026-10-28
 
-The user instructed the lead to finish this task on the existing Task 04
-branch ("do whatever you need"), then chose the three recommended options
-below in an explicit decision prompt. Measurements were taken before the
-choice with read-only probes against qv3 and the private control.
+On 2026-10-28, the user authorized completing this task on the existing Task 04
+branch, then approved the three recommended options below in an explicit
+decision prompt. Measurements were taken before the choice with read-only
+probes against qv3 and the private control.
 
 1. **One allocation claim.** Tikehau's long-rate passage (original Markdown
    line 79) is the stated premise of "In this context, we prefer credit risk
@@ -211,11 +211,57 @@ covered both policy commits and the harness. It reported:
   instead of going live (it now goes live); no stage guard on live launches
   (live records must now be downstream stages); the AI reviewed difference
   missing the qualification check (now required).
-- **Accepted and documented:** a loose plan-gate binding, and the untraced
-  column confirmations above.
+- **Documented at completion:** a loose plan-gate binding, corrected in the
+  2026-10-31 review follow-up below, and the untraced column confirmations above.
 
 It found nothing material in the lane or the fallback's matching. The lead
 reran the strengthened checks on the real control before recording them.
 
 Next recommended work: the M2 results contract (`PRODUCT_PLAN.md`), including
 a page-check match-basis field. No publishing, push or deployment occurred.
+
+### PR review follow-up - 2026-10-31
+
+All six reported findings were valid. The same-source sibling lane stored a
+merged `Source` cell as one identity and allowed blank identities to match;
+it now compares each stripped, nonempty pipe-separated title with its view.
+The grid gate used a raw page regex that counted page-like text in quoted
+table titles; it now uses the shared quote-aware `cited_pages()` parser.
+Task 04's two verbatim approval quotations and this brief's approval quotation
+were replaced with dated scope-preserving paraphrases.
+
+The correction gate checked only prior links and the source count, ignoring
+the planned first-live request and reuse boundary. It now checks that actual
+boundary before dispatch, including normalized prompt hash, provider/model/
+effort arguments and the contents of declared files the prompt names. An
+optional recording-aware runner method supplies declared input hashes without
+changing ordinary runners. Existing plans without the new fields fail closed;
+any future authorized correction needs a fresh plan-only pass. Existing private
+controls and plans were not rewritten or rerun.
+
+The bounded runner inherited ambient provider credentials after billing
+preflight. It now rejects authentication and billing overrides in the same
+environment snapshot passed to each child, without recording credential values.
+Runner failures before process creation lacked stream and return-code fields;
+they now retain defaults and matching attempt/journal fields. Nested cleanup
+errors and pre-dispatch rejections also retain auditable failure records.
+
+| Exact command from the primary product worktree | Result |
+| --- | --- |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS, exit 0: 23 qv3 regressions; unset and synthetic-tampered references fail visibly; 718 unit tests and 478 subtests without POC; 0 changed product/POC entries; 199 artifacts and 32 originals unchanged. Log: `/private/tmp/marketsrecon-review-acceptance.log`. |
+| `git diff --check` | PASS. |
+
+Two bounded workers used separate temporary worktrees. The lead integrated
+their changes and verified matching file contents before removing both
+worktrees. The workers independently reviewed each other's changes; the lead
+checked their findings and final integrated diff. Review found and closed
+nested-cleanup and blocked-attempt accounting gaps and strengthened the plan's
+named-file binding. The final independent review reported no material blockers.
+No product model/provider calls, private-control reruns, prompt/taxonomy/model
+changes, POC writes, push, publishing or deployment occurred. The unrelated
+Task 11 update in the shared checkout was preserved and excluded from these
+review commits. All six findings were fixed, so none required a declined-fix
+thread reply; GitHub thread access was unavailable in this environment.
+
+Task 04/06 status remains COMPLETE. Next work remains Task 07 after the
+Task 04-06 pull request is merged; this follow-up grants no model-run authority.

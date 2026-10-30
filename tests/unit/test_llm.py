@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import unittest
+import hashlib
 from pathlib import Path
 
 from marketsrecon.llm import (
@@ -22,6 +23,27 @@ from marketsrecon.recording import RecordingContext
 
 
 class LLMTest(unittest.TestCase):
+    def test_recording_aware_runner_receives_declared_hashes_on_each_attempt(self) -> None:
+        seen = []
+        class RecordingAwareRunner:
+            def __call__(self, command, prompt):
+                raise AssertionError("recording-aware dispatch was not used")
+
+            def run_recorded(self, command, prompt, input_file_hashes):
+                seen.append(dict(input_file_hashes))
+                input_file_hashes.clear()  # cannot mutate the next attempt's metadata
+                return subprocess.CompletedProcess(command, 0, "bad" if len(seen) == 1 else _valid_response(), "")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            prompt_path, source = root / "prompt.md", root / "source.md"
+            prompt_path.write_text("Analyze.")
+            source.write_text("synthetic input")
+            call(prompt_path, {}, engine="claude", runner=RecordingAwareRunner(),
+                 context=RecordingContext("test", root / "records", "test", input_files=(source,)))
+            expected = {str(source.resolve()): hashlib.sha256(source.read_bytes()).hexdigest()}
+        self.assertEqual([expected, expected], seen)
+
     def test_engines_are_configured_for_swapping(self) -> None:
         self.assertEqual(("claude", "-p"), ENGINE_CONFIGS["claude"].command_prefix)
         self.assertEqual(("codex", "exec"), ENGINE_CONFIGS["codex"].command_prefix)

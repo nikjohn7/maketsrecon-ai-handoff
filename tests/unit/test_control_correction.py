@@ -8,7 +8,7 @@ from marketsrecon.commentary import Commentary, Segment, row_columns
 from marketsrecon.recording import RecordingError, atomic_json
 from scripts import recorded_control as control
 from scripts.check_recorded_control import ai_scopes_preserved, global_ig_qualified
-from scripts.correct_recorded_control import (DOWNSTREAM_BASIS, LIMIT, SOURCE_BASIS, CorrectionRunner,
+from scripts.correct_recorded_control import (DOWNSTREAM_BASIS, LIMIT, SOURCE_BASIS, CorrectionRunner, LiveBoundary,
                                               named_input_check, request_validity, verify_correction)
 from tests.unit.test_recorded_control import QUOTE, launch
 
@@ -56,6 +56,141 @@ def change_digest_requests(monkeypatch):
         return original(prompt, inputs, **kwargs)
 
     monkeypatch.setattr(llm, "call_parsed", changed)
+
+
+@pytest.mark.parametrize("drift", ["none", "prompt", "model", "provider", "effort", "early", "late"])
+def test_planned_first_live_dispatch_and_reuse_boundary_are_enforced(tmp_path, drift):
+    prior = tmp_path / "prior"
+    planned = tmp_path / "planned"
+    actual = tmp_path / "actual"
+    for path in (prior, planned, actual):
+        path.mkdir()
+    command = ["claude", "--model", "approved", "--effort", "medium", "request"]
+    planner = CorrectionRunner(planned, prior, [], [], [], 0, plan_only=True)
+    with pytest.raises(LiveBoundary):
+        planner(command[:], "request")
+    plan = {"reused_before_first_live": 0, "first_live": planner.first_live}
+    if drift == "early":
+        plan = {"reused_before_first_live": 1, "first_live": dict(plan["first_live"], invocation=2)}
+    journal, records, links = [], [], []
+    if drift == "late":
+        original = prior / "attempt.json"
+        original.write_text("{}")
+        journal = [{"command": command[:], "status": "finished", "returncode": 0, "stdout": "{}", "stderr": ""}]
+        records = [{"full_prompt": "request", "input_file_hashes": {}}]
+        links = [{"path": str(original), "sha256": control.digest(original)}]
+    calls = []
+    def fake(command, **kwargs):
+        calls.append(command[:])
+        from types import SimpleNamespace
+        return SimpleNamespace(pid=1, returncode=0, communicate=lambda: ("{}", ""))
+    runner = CorrectionRunner(actual, prior, journal, records, links, 0, launch=fake, approved_plan=plan)
+    actual_command = command[:]
+    if drift == "prompt": actual_command[-1] = "changed request"
+    if drift == "model": actual_command[2] = "changed-model"
+    if drift == "provider": actual_command[0] = "codex"
+    if drift == "effort": actual_command[4] = "high"
+    if drift == "none":
+        runner(actual_command, actual_command[-1])
+        assert len(calls) == 1
+    else:
+        with pytest.raises(RecordingError, match="correction plan"):
+            runner(actual_command, actual_command[-1])
+        assert calls == []
+
+
+def test_pipeline_dispatch_matches_fresh_synthetic_plan(tmp_path, monkeypatch):
+    sources, prior, journal, records, links, boundary = make_prior(tmp_path, monkeypatch)
+    change_digest_requests(monkeypatch)
+    planned = tmp_path / "planned/live"
+    planned.mkdir(parents=True)
+    planner = CorrectionRunner(planned, prior, journal, records, links, boundary, plan_only=True)
+    with pytest.raises(LiveBoundary):
+        control.pipeline(planned, sources, planner)
+    plan = {"reused_before_first_live": len(planner.logical), "first_live": planner.first_live}
+    actual = tmp_path / "actual/live"
+    actual.mkdir(parents=True)
+    calls = []
+    def counted(command, **kwargs):
+        calls.append(command[:])
+        return launch(command, **kwargs)
+    runner = CorrectionRunner(actual, prior, journal, records, links, boundary,
+                              launch=counted, approved_plan=plan)
+    control.pipeline(actual, sources, runner)
+    assert runner.first_live == plan["first_live"]
+    assert len(calls) == 2
+    control.verify_records(actual)
+
+
+@pytest.mark.parametrize("blocked", ["plan", "named_file"])
+def test_blocked_pipeline_attempt_is_auditable_without_launch(tmp_path, monkeypatch, blocked):
+    sources, prior, journal, records, links, boundary = make_prior(tmp_path, monkeypatch)
+    change_digest_requests(monkeypatch)
+    planned = tmp_path / "planned/live"
+    planned.mkdir(parents=True)
+    planner = CorrectionRunner(planned, prior, journal, records, links, boundary, plan_only=True)
+    with pytest.raises(LiveBoundary):
+        control.pipeline(planned, sources, planner)
+    plan = {"reused_before_first_live": len(planner.logical), "first_live": planner.first_live}
+    if blocked == "plan":
+        plan["first_live"] = dict(plan["first_live"], request_sha256="changed")
+    actual = tmp_path / "actual/live"
+    actual.mkdir(parents=True)
+    calls = []
+    class DriftRunner(CorrectionRunner):
+        def run_recorded(self, command, prompt, input_file_hashes):
+            if blocked == "named_file" and len(self.logical) == plan["reused_before_first_live"]:
+                from pathlib import Path
+                named = next(name for name in input_file_hashes if name in prompt)
+                Path(named).write_text("changed after recording capture")
+            return super().run_recorded(command, prompt, input_file_hashes)
+    def counted(command, **kwargs):
+        calls.append(command[:])
+        return launch(command, **kwargs)
+    runner = DriftRunner(actual, prior, journal, records, links, boundary, launch=counted, approved_plan=plan)
+    with pytest.raises(RecordingError, match="(correction plan|changed after recording capture)"):
+        control.pipeline(actual, sources, runner)
+    report = control.verify_records(actual, allow_incomplete=True)
+    assert calls == [] and report["actual_runner_invocations"] == 0
+    assert report["terminal_failures"][-1]["status"] == "runner_error"
+    assert runner.logical[-1]["execution_kind"] == "blocked"
+
+
+@pytest.mark.parametrize("drift", ["none", "between_runs", "after_capture"])
+def test_first_live_binds_prompt_named_file_contents_across_roots(tmp_path, drift):
+    prior, planned, actual = (tmp_path / name for name in ("prior", "planned", "actual"))
+    for path in (prior, planned, actual):
+        path.mkdir()
+    old_file, new_file = planned / "source.md", actual / "source.md"
+    old_unnamed, new_unnamed = planned / "unnamed.md", actual / "unnamed.md"
+    old_file.write_text("approved content")
+    new_file.write_text("changed content" if drift == "between_runs" else "approved content")
+    old_unnamed.write_text("old unused input")
+    new_unnamed.write_text("different unused input")
+    planner = CorrectionRunner(planned, prior, [], [], [], 0, plan_only=True)
+    old_prompt = f"Open {old_file}"
+    with pytest.raises(LiveBoundary):
+        planner.run_recorded(["claude", "-p", old_prompt], old_prompt,
+                             {str(old_file): control.digest(old_file), str(old_unnamed): control.digest(old_unnamed)})
+    plan = {"reused_before_first_live": 0, "first_live": planner.first_live}
+    assert plan["first_live"]["named_input_hashes"] == {"<CONTROL>/source.md": control.digest(old_file)}
+    calls = []
+    def fake(command, **kwargs):
+        calls.append(command[:])
+        from types import SimpleNamespace
+        return SimpleNamespace(pid=1, returncode=0, communicate=lambda: ("{}", ""))
+    runner = CorrectionRunner(actual, prior, [], [], [], 0, launch=fake, approved_plan=plan)
+    prompt = f"Open {new_file}"
+    captured = {str(new_file): control.digest(new_file), str(new_unnamed): control.digest(new_unnamed)}
+    if drift == "after_capture":
+        new_file.write_text("changed after capture")
+    if drift == "none":
+        runner.run_recorded(["claude", "-p", prompt], prompt, captured)
+        assert len(calls) == 1
+    else:
+        with pytest.raises(RecordingError, match="(correction plan|changed after recording capture)"):
+            runner.run_recorded(["claude", "-p", prompt], prompt, captured)
+        assert calls == []
 
 
 def test_unchanged_control_reuses_every_response_without_launch(tmp_path, monkeypatch):
@@ -144,6 +279,8 @@ def test_launch_cap_blocks_the_next_changed_request(tmp_path, monkeypatch):
         control.pipeline(new, prior_state[0], runner)
     assert len(calls) == 1
     assert runner.logical[-1]["execution_kind"] == "blocked"
+    report = control.verify_records(new, allow_incomplete=True)
+    assert report["actual_runner_invocations"] == 1 and report["terminal_failures"]
 
 
 def test_changed_source_request_never_falls_through_to_live(tmp_path, monkeypatch):
@@ -153,6 +290,8 @@ def test_changed_source_request_never_falls_through_to_live(tmp_path, monkeypatc
     with pytest.raises(RecordingError):
         control.pipeline(new, sources, runner)
     assert calls == [] and runner.live.entries == []
+    report = control.verify_records(new, allow_incomplete=True)
+    assert report["actual_runner_invocations"] == 0 and report["terminal_failures"]
 
 
 def test_prompt_named_inputs_must_be_unchanged(tmp_path):

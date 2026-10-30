@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-10-28_
+_Last updated: 2026-10-31_
 
 ## Current State
 
@@ -9,7 +9,7 @@ seeded from the verified POC commit in `SEED_PROVENANCE.md`, with shared helpers
 independent of deferred evaluation/crosscheck modules. The locked 396-leaf
 taxonomy, runtime prompt hashes and separate Markdown/PDF provenance are
 verified; operational paths use the invocation directory and assets use the
-installed package. The unit suite passes 686 tests and 473 subtests without
+installed package. The unit suite passes 718 tests and 478 subtests without
 skips; task 01 also verified an external wheel install and seven CLI checks.
 Default discovery is unit-only, while 23 mandatory qv3 regressions verify 199
 artifacts and 32 documents in the unchanged POC, reproduce 225 final rows/13
@@ -29,13 +29,13 @@ critical case. No deployment or client application exists.
 
 ## Recent Changes
 
+- 2026-10-31: Fixed review findings in source identity matching, grid page citations and control dispatch: plans bind the first live request and named inputs, ambient API credentials block dispatch, and failed or blocked attempts retain auditable journals. Approval records use dated paraphrases; synthetic tests and required qv3 gates passed.
 - 2026-10-28: Completed Task 06 and Task 04/M1: column-ordered page-check fallback and Duration sibling near-leaf lane (separate policy commits), corrected-control harness with exact-reuse rules, 7 authorized live launches, full no-model replay and a clean critical screen; Tikehau resolves to one reviewed Duration U call with both passages on p.5.
 - 2026-10-28: Preserved duplicate-evidence qualifications and review flags and verified source reassembly from saved responses.
 - 2026-10-28: Completed authorized control continuation and historical full recorded replay; verified separate historical/new usage accounting and unchanged POC.
 - 2026-10-28: Added bounded control/replay tooling and corrected CLI prompt handling; preserved the incomplete first control and its partial recordings.
 - 2026-10-28: Completed recording review fixes for isolation, error handling, usage, attribution, input provenance and invocation-directory behavior.
 - 2026-10-27: Established independently reviewed recording for all retained stages, source candidate/verdict JSON and downstream provenance.
-- 2026-10-27: Completed bounded deterministic regression and CSV/XLSX integrity gates; pinned the authorized Canada taxonomy correction.
 
 ## Next / Open
 

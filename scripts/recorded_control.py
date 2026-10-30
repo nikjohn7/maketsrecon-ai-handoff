@@ -29,6 +29,8 @@ TITLES = (
     "Sector Market Perspectives: Q4 2026",
 )
 LIMIT = 120
+AUTH_OVERRIDE_MARKERS = ("API_KEY", "AUTH_TOKEN", "BEDROCK", "VERTEX", "FOUNDRY",
+                         "ANTHROPIC_BASE", "OPENAI_BASE")
 
 
 def read_json(path):
@@ -70,15 +72,24 @@ class BoundedRunner:
                   "--no-session-persistence", "--add-dir", str(self.root), "--"])
         command[-1:-1] = extra
         entry = {"sequence": len(self.entries) + 1, "command": list(command), "execution_kind":"live",
-                 "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "status": "reserved"}
+                 "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(), "status": "reserved",
+                 "stdout": "", "stderr": "", "returncode": None}
         self.entries.append(entry)
         atomic_json(self.journal, self.entries)
         print(f"dispatch {entry['sequence']}/{self.limit}: {command[0]}", flush=True)
         process = None
+        auth_override = False
         try:
+            # Repeat the billing preflight's environment check at each launch.
+            # Pass this same snapshot to the child so a later environment change
+            # cannot slip between validation and dispatch.
+            env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+            if any(marker in key for key in env for marker in AUTH_OVERRIDE_MARKERS):
+                auth_override = True
+                raise RecordingError("provider authentication override present at dispatch")
             process = self.launch(command, text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                  cwd=self.root, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                                  cwd=self.root, env=env)
             entry.update(pid=process.pid, status="started")
             atomic_json(self.journal, self.entries)
             stdout, stderr = process.communicate()
@@ -86,22 +97,66 @@ class BoundedRunner:
                          stdout=stdout, stderr=stderr)
             atomic_json(self.journal, self.entries)
         except BaseException as exc:
+            def capture(stdout=None, stderr=None, returncode=None):
+                # Preserve partial output from both the initial failure and
+                # cleanup without duplicating a later complete stream.
+                for name, value in (("stdout", stdout), ("stderr", stderr)):
+                    value = llm._text(value)
+                    previous = entry[name]
+                    if value and value not in previous:
+                        entry[name] = value if previous in value else previous + value
+                if returncode is not None:
+                    entry["returncode"] = returncode
+
+            def capture_exception(error):
+                capture(getattr(error, "stdout", None) or getattr(error, "output", None),
+                        getattr(error, "stderr", None), getattr(error, "returncode", None))
+
+            capture_exception(exc)
             if process is not None:
                 # A recording/communication failure must not leave the provider
                 # running after this control reports that it has stopped.
+                cleanup_errors = []
                 try:
                     process.terminate()
                 except ProcessLookupError:
                     pass
+                except BaseException as cleanup_error:
+                    cleanup_errors.append(f"terminate:{type(cleanup_error).__name__}")
+                    capture_exception(cleanup_error)
+                    try:
+                        process.kill()
+                    except BaseException as kill_error:
+                        cleanup_errors.append(f"kill:{type(kill_error).__name__}")
+                        capture_exception(kill_error)
                 try:
                     stdout, stderr = process.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    stdout, stderr = process.communicate()
-                entry.update(stdout=stdout, stderr=stderr, returncode=process.returncode)
+                    capture(stdout, stderr, process.returncode)
+                except BaseException as cleanup_error:
+                    cleanup_errors.append(f"communicate:{type(cleanup_error).__name__}")
+                    capture_exception(cleanup_error)
+                    try:
+                        process.kill()
+                    except BaseException as kill_error:
+                        cleanup_errors.append(f"kill:{type(kill_error).__name__}")
+                        capture_exception(kill_error)
+                    try:
+                        stdout, stderr = process.communicate(timeout=5)
+                        capture(stdout, stderr, process.returncode)
+                    except BaseException as final_error:
+                        cleanup_errors.append(f"communicate_after_kill:{type(final_error).__name__}")
+                        capture_exception(final_error)
+                capture(returncode=process.returncode)
+                if cleanup_errors:
+                    entry["cleanup_errors"] = cleanup_errors
             entry.update(status="runner_error", error=type(exc).__name__)
+            if auth_override:
+                entry["error_reason"] = "provider authentication override present at dispatch"
             atomic_json(self.journal, self.entries)
-            raise RecordingError(f"control runner stopped: {type(exc).__name__}") from exc
+            reason = entry.get("error_reason", type(exc).__name__)
+            failure = RecordingError(f"control runner stopped: {reason}")
+            failure.stdout, failure.stderr, failure.returncode = entry["stdout"], entry["stderr"], entry["returncode"]
+            raise failure from exc
         try:
             _, _, _, error = llm._provider_output(command[0], stdout)
         except (ValueError, TypeError):

@@ -37,8 +37,8 @@ document downstream no-model replay from the resulting requests and verdicts.
 
 ## Approved control - 2026-10-28
 
-The user approved all eight items of the concrete proposal with "ok, yes to
-all, proceed". This authorizes one control run, not automatic whole-run
+On 2026-10-28, the user approved all eight proposed items, authorizing one
+control run within the scope and limits below, not automatic whole-run
 reruns, paid API calls, additional paid usage, purchases or subscription changes.
 
 - Original paired Markdown/PDF inputs, selected by exact title from the
@@ -84,10 +84,10 @@ reruns, paid API calls, additional paid usage, purchases or subscription changes
 
 ## Continuation authorization - 2026-10-28
 
-After the failure and the explanation that the 12 saved extraction responses
-could be replayed rather than repeated, the user instructed: "ok so do what is
-needed, continue what is unfinsihed]". This authorizes validating that prefix,
-replaying it without provider calls, retrying the failed checker with the fixed
+On 2026-10-28, after the failed checker invocation, the user approved completing
+the unfinished control by reusing the 12 saved extraction responses. This
+authorizes validating that prefix, replaying it without provider calls,
+retrying the failed checker with the fixed
 argument vector, and completing the remaining approved documents and stages.
 Preserve `20261028-control01` unchanged; use a fresh sibling destination
 `20261028-continuation01`. All original models, prompts, critical cases, private

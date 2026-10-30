@@ -149,6 +149,21 @@ def test_grid_evidence_is_bound_to_source_page_and_stance(change):
     assert grid_passes(row,title,{'page':5,'view':'N'}) is (change=='none')
 
 
+@pytest.mark.parametrize(('locator', 'additional_pages', 'expected'), [
+    ("p.4 - '2026 p.5 outlook' (read from PDF)", (), False),
+    ("p.4 - '2026 p.5 outlook' (read from PDF)", (4,), True),
+    ("p.5 - '2026 p.4 outlook' (read from PDF)", (), True),
+    ("p.4-6 - '2026 p.7 outlook' (read from PDF)", (), True),
+    ("p.4; p.5 (read from PDF)", (), True),
+    ("p.5 - '2026 outlook'", (), False),
+])
+def test_grid_page_citations_ignore_quoted_titles(locator, additional_pages, expected):
+    title = 'Synthetic allocation'
+    row = {'Source': title, 'View': 'N',
+           **row_columns(Commentary((Segment('', locator, 'Synthetic', 'Synthetic evidence'),)))}
+    assert grid_passes(row, title, {'page': 5, 'view': 'N'}, additional_pages) is expected
+
+
 def test_merged_title_list_is_not_evidence_lineage():
     row={'Source':'First | Second',**row_columns(Commentary((Segment('', 'p.5 (read from PDF)','Synthetic','Synthetic evidence'),)))}
     assert source_segments(row,'Second') == []
