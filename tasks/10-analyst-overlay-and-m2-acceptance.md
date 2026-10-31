@@ -24,8 +24,10 @@ Then run the M2 acceptance checks.
 ## Scope - not blocked
 
 1. **Decision store.** A separate, append-only decisions file per batch. Each
-   record holds the actor, time, action, reason, and the target result ID,
-   version and lineage. Machine results are never edited.
+   record holds the actor, time, action, reason, lineage, and the target batch ID,
+   result ID and result version (`results.DecisionTarget`, approved 2026-10-31),
+   stored whole. Analysts see readable labels, never IDs. Machine results are never
+   edited, and a machine-written file leaves `decision_ref` null.
 2. **Lineage.** Carry decisions through merges using lineage.
 3. **Reconfirmation.** When a rerun changes a result's view, supporting
    evidence or contributing calls, keep the old decision in history, mark it

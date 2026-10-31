@@ -1,9 +1,8 @@
 # Task 07 - Define the authoritative results contract
 
-Status: AWAITING USER APPROVAL - delivered and committed on
-`task/07-results-contract`. Every acceptance check passes except the user's
-approval, which is this task's exit gate. Task 08 must not start until the
-approval is recorded below.
+Status: COMPLETE - 2026-10-31. The user approved the contract at the gate; the
+decisions are recorded below. The work is committed on
+`task/07-results-contract` and is not pushed.
 Milestone: M2 (authoritative results), step 1 of 4.
 
 ## Objective
@@ -193,12 +192,35 @@ column read.
 saved (the D9 boundary) and row-level lineage has no call ids. For the corrected
 control: 0 unrecoverable, 5 only in wording, 3 partial.
 
-### Gate: user approval
+### Gate: user approval - 2026-10-31
 
-Not yet given. The user decides, per `docs/RESULTS_CONTRACT.md` section 13:
+The user approved the contract with these decisions:
 
-1. Identifier scheme. Proposed: content-derived hashes (Scheme A).
-2. Results file name and location. Proposed: `<batch>/reconciled/results.json`.
-3. Review reason registry. Proposed: as in section 8.
+1. **Identifier scheme: content-derived hashes (Scheme A).** Full IDs are stored
+   internally and people see readable display labels. Analyst decisions must
+   reference the batch, result ID and result version. Task 08 addresses the
+   input-row-number source-ID limitation.
+2. **Results file: `<batch>/reconciled/results.json`,** as recommended.
+3. **Review reason registry: as in `docs/RESULTS_CONTRACT.md` section 8,** as
+   recommended. This includes the stricter gate: after Task 08, table or visual
+   evidence whose locator names no real page fails `visual_locator_missing`.
 
-Approval: pending. Record it here, with its date, before Task 08 starts.
+A full ID is the contract's whole identifier: its prefix and all 32 hex characters.
+
+### After approval
+
+The decisions were applied with no change to the record shapes, the schema or the
+hashes. `results.py` gains `DecisionTarget`, `decision_target`, `result_labels` and
+`document_label`, with tests. The specification, `PRODUCT_PLAN.md` section 6 and the
+Task 08 and Task 10 briefs record the decisions. This small addition had tests and
+the gates below, but no further independent review.
+
+Labels are unique on real rows without numbering: 101 of 101 on the control and 225
+of 225 on qv3 (a one-off measurement, not part of the report).
+
+| Exact command from the product root | Result |
+| --- | --- |
+| `MR_POC_ROOT=.../poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS, exit 0: 23 qv3 regressions; unset and tampered references fail visibly; 935 unit tests and 533 subtests without the POC; 0 changed product and POC entries; 199 artifacts and 32 originals unchanged. |
+| `.venv/bin/python -B scripts/results_feasibility.py ... --out docs/RESULTS_FEASIBILITY.md` | PASS. The report is unchanged. |
+| `git diff --check` | PASS. |
+| `find ../private-controls ../poc -newermt "2026-10-31 12:45:00"`, excluding `.git` | No file changed. |

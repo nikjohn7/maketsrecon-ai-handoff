@@ -1,6 +1,7 @@
 # Task 08 - Produce authoritative results
 
-Status: BLOCKED - waiting for Task 07's approved contract.
+Status: READY, not started - Task 07's contract was approved on 2026-10-31. Start
+only on the user's instruction. Task 07's branch is committed but not pushed.
 Milestone: M2 (authoritative results), step 2 of 4.
 
 ## Objective
@@ -34,8 +35,9 @@ output stays the same.
 4. **Lineage.** Reconciliation records merge, supersede and keep-distinct
    lineage. Each result points to its contributing calls, passages and
    decisions, and carries the processing-version references.
-5. **Results file.** Write the file per batch in the approved location, and
-   validate it with `results.py` before the CSVs are written.
+5. **Results file.** Write the file per batch to
+   `<batch>/reconciled/results.json`, and validate it with `results.py` before the
+   final CSVs are written.
 6. **Projection.** Derive today's output, failure and audit CSVs/XLSX from the
    results. Keep the existing writers until the projection is proven equal.
    Remove a writer only in a separate refactor commit.
@@ -51,14 +53,26 @@ output stays the same.
   locator wording.
 - Structural refactors and any policy change go in separate commits.
 
-## Set by Task 07, effective once its contract is approved
+## Set by Task 07, approved 2026-10-31
 
 - **The one allowed behaviour change.** The user assigned the `_cited_page` fix to
-  this task on 2026-10-31. Replace every wording read in
-  `docs/RESULTS_CONTRACT.md` section 6 with the listed field, in its own reviewed
+  this task on 2026-10-31 and accepted its stricter gate. Replace every wording read
+  in `docs/RESULTS_CONTRACT.md` section 6 with the listed field, in its own reviewed
   commit. The section lists the expected differences in both directions. Measured
   on qv3 and the corrected control, none affects a saved output. Any other delta
   stops the task for review.
+- **Source IDs must not depend on row order.** When `Id` is blank,
+  `ingest.load_target_sources` builds the source ID from the row number, so
+  reordering its input moves `document_version_id` and every ID built on it. Remove
+  the row number, using `slugify(f"{firm} {title}")` with the duplicate check
+  `load_sources` already has, in its own commit. A real `Id` stays as it is. Test
+  that reordering rows keeps the IDs and that a duplicate is rejected. Preflight is
+  the only caller, and the corrected control and qv3 use `load_sources`. If this
+  changes a preflight model request, stop and report, as the boundaries above
+  require.
+- **IDs and labels.** Store whole IDs in every record and reference. Show people
+  `result_labels` and `document_label`, and never store or key on a label. Today's
+  CSV and XLSX output has no ID column, and this task adds none.
 - **Order of work.** The validation rule that table and visual evidence has
   `region_specific` goes live in the same commit as the gate swap, or today's gate
   could pass a call that validation then rejects.

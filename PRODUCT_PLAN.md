@@ -129,7 +129,7 @@ Notes and locator markers are display representations. Business logic must not i
 
 ### Analyst decisions are an overlay in version one
 
-Store analyst decisions separately from machine results, including actor, time, action, reason and the target result version and lineage. Preserve the original machine result.
+Store analyst decisions separately from machine results, including actor, time, action, reason, lineage and the target batch, result ID and result version. Preserve the original machine result.
 
 Decisions do not feed back into reconciliation automatically in version one. Do not expose the legacy human-key mechanism as a second hidden dashboard decision path; any retained operator-only mechanism requires explicit documentation and provenance.
 
@@ -320,3 +320,5 @@ M0 and M1 are complete (see `STATE.md`). M2 runs as four tasks, decided 2026-10-
 4. `tasks/10-analyst-overlay-and-m2-acceptance.md` - the analyst decision overlay, reconfirmation and M2 acceptance. Its action set waits on the client (section 14).
 
 Storage decision (2026-10-29): version one keeps authoritative results in one versioned file per batch. A database is deferred to M3/M4, together with job state.
+
+Contract decisions (2026-10-31, Task 07 gate): content-derived identifiers, stored whole, with readable labels for people; the results file is `<batch>/reconciled/results.json`; the review reason registry is as in `docs/RESULTS_CONTRACT.md` section 8.
