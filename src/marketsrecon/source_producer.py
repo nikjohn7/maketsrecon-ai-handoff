@@ -252,6 +252,9 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
             passage, call = passages_by_object[key], calls_by_object[key]
             for code in rc.required_call_reasons(candidate=record_by_object[key], call=call, passage=passage):
                 add(code, passage.passage_id if position else None)
+            verdict = verdicts.get(index_by_object[key])
+            if item.checker_status == "confirmed" and verdict is not None and not verdict.evidence_strength:
+                add("checker_strength_missing", passage.passage_id if position else None)
         for decision in linked:
             codes = {"assembly_arbiter": "arbiter_resolved", "assembly_stated_over_implied": "implied_challenge",
                      "assembly_sibling_tripwire": "sibling_opposite_views",

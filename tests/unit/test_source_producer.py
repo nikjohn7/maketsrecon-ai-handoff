@@ -75,6 +75,7 @@ def test_assembly_records_decisions_failures_and_review_reasons():
     snapshot = quote * 40
     snapshots = {("s", "char:0-100"): snapshot}
     verdicts = {i: CheckVerdict(i, "pass", "pass", "pass", "decisive") for i in range(4)}
+    verdicts[0] = replace(verdicts[0], evidence_strength="")
     result = assemble_candidates(candidates, sources={"s": SourceInfo("s", "Firm", "", "Title", "", "")},
         taxonomy=load_taxonomy(), snapshots=snapshots, verdicts=verdicts,
         arbiter=lambda group: (0, "synthetic judgment"))
@@ -91,7 +92,19 @@ def test_assembly_records_decisions_failures_and_review_reasons():
     assert len(records.validated_calls) == 3
     assert {f.reason_code for f in records.failures} == {"taxonomy_no_match", "arbitrated_out"}
     assert len(records.rows[0].displaced_call_ids) == 2
-    assert [r.code for r in records.rows[0].review_reasons] == ["arbiter_resolved"]
+    assert [r.code for r in records.rows[0].review_reasons] == ["checker_strength_missing", "arbiter_resolved"]
+
+    # A retained corroborating passage keeps its own missing-strength fact.
+    duplicates = candidates[:2]
+    duplicate_verdicts = {0: replace(verdicts[0], evidence_strength="decisive"),
+                          1: replace(verdicts[1], evidence_strength="")}
+    merged = assemble_candidates(duplicates, sources={"s": SourceInfo("s", "Firm", "", "Title", "", "")},
+        taxonomy=load_taxonomy(), snapshots=snapshots, verdicts=duplicate_verdicts)
+    retained = source_records_from_assembly(processing=processing, documents={"s": doc}, candidates=duplicates,
+        scored_calls=merged.scored_calls, verdicts=duplicate_verdicts, snapshots=snapshots, page_counts={},
+        decisions=merged.decisions, survivors=merged.survivors, failures=merged.failures, checks={})
+    [reason] = [r for r in retained.rows[0].review_reasons if r.code == "checker_strength_missing"]
+    assert (reason.scope, reason.passage_id) == ("passage", retained.validated_calls[1].passage_id)
 
 
 def test_unchecked_grouped_segment_keeps_its_rendered_locator():
