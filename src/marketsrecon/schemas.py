@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
+import re
 from typing import Any
 
 
@@ -78,6 +79,28 @@ class CandidateCall:
     # forecast_delta candidates, absent (None) otherwise.
     delta_value: float | None = None
     delta_unit: str | None = None
+    cited_pages: tuple[int, ...] = field(init=False, repr=False, compare=False, metadata={"record": False})
+    region_label: str = field(init=False, repr=False, compare=False, metadata={"record": False})
+    region_specific: bool = field(init=False, repr=False, compare=False, metadata={"record": False})
+
+    def __post_init__(self) -> None:
+        # The model-visible locator is parsed exactly once at intake. These
+        # fields are intentionally excluded from to_dict's model request.
+        from marketsrecon.commentary import display_locator
+        from marketsrecon.pagecheck import cited_pages, strip_page
+
+        pages = tuple(page for page in cited_pages(self.locator) if page >= 1)
+        lowered = self.locator.lower()
+        has_location = bool(pages) or bool(re.search(r"\bchar:\d+-\d+\b", lowered))
+        bare = bool(re.fullmatch(r"\s*p\.?\s*\d+\s*", lowered) or
+                    re.fullmatch(r"\s*char:\d+-\d+\s*", lowered))
+        keywords = ("table", "figure", "fig.", "grid", "chart", "dashboard",
+                    "matrix", "caption", "heading", "panel", "view")
+        named = (any(word in lowered for word in keywords) or " - " in lowered or
+                 "\u2014" in self.locator or "\u2013" in self.locator)
+        object.__setattr__(self, "cited_pages", pages)
+        object.__setattr__(self, "region_label", strip_page(display_locator(self.locator)))
+        object.__setattr__(self, "region_specific", has_location and not bare and named)
 
     @property
     def evidence_quote(self) -> str:

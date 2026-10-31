@@ -107,6 +107,20 @@ class LocatorHelpersTest(unittest.TestCase):
 
 
 class CheckSegmentTest(unittest.TestCase):
+    def test_structured_segment_uses_origin_and_intake_pages(self) -> None:
+        from marketsrecon.commentary import Segment, evidence_origin, Commentary
+        from marketsrecon.pagecheck import check_segment
+
+        segment = Segment("Synthetic", "S&P 500 table (read from PDF)", "reason",
+                          "a sufficiently long piece of synthetic evidence",
+                          (), "markdown")
+        check = check_segment(segment, None)
+        self.assertEqual("no_pdf", check.outcome)
+        self.assertEqual((), check.cited)
+        self.assertEqual("markdown", evidence_origin(Commentary((segment,))))
+        pdf = Segment("Synthetic", "p.4", "reason", "evidence", (4,), "pdf")
+        self.assertEqual("pdf_read", check_segment(pdf, []).outcome)
+        self.assertEqual("pdf", evidence_origin(Commentary((pdf,))))
     def test_outcomes(self) -> None:
         bunds = "We underweight German Bunds, JGBs and cash"
         asia = "Taiwan, Malaysia and Singapore to outperform regional peers"
@@ -141,6 +155,23 @@ class SummaryTest(unittest.TestCase):
 
 
 class CheckRowTest(unittest.TestCase):
+    def test_structured_source_binding_handles_duplicate_titles(self) -> None:
+        from marketsrecon.commentary import Segment
+
+        quote = "We underweight German Bunds, JGBs and cash"
+        segment = Segment("Same title", "p.2", "reason", quote, (2,), "markdown",
+                          source_id="source-a")
+        commentary = Commentary((segment,))
+        row = {"Firm": "F", "Source": "Same title", **row_columns(commentary)}
+        a, b = Path("a.pdf"), Path("b.pdf")
+        checks = []
+        out, audit = check_row(row, {"same title": b}, {a: PAGES, b: ["unrelated text"]},
+                               structured_commentary=commentary,
+                               pdf_for_source={"source-a": a}, segment_checks=checks)
+        self.assertEqual("p.1", out["Locator"])
+        self.assertEqual("corrected", audit[0]["outcome"])
+        self.assertEqual((1,), checks[0].found)
+
     def test_row_locators_are_rewritten_with_one_note(self) -> None:
         commentary = Commentary(
             (

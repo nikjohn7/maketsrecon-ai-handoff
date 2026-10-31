@@ -70,6 +70,9 @@ def _candidate_segment(candidate: CandidateCall, title: str, *, locator_source: 
         locator=locator,
         reasoning=candidate.reasoning,
         evidence=candidate.evidence_quote,
+        cited_pages=candidate.cited_pages,
+        evidence_origin="pdf" if candidate.chunk_id.startswith("pdf:") else "markdown",
+        source_id=candidate.source_id,
     )
 
 
@@ -459,6 +462,7 @@ class AssemblyResult:
     # Same source/leaf view conflicts whose candidates came from both a `pdf:`
     # and a Markdown chunk (counted on the conflict groups themselves).
     mixed_origin_conflicts: int = 0
+    commentaries: tuple[Commentary, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -568,7 +572,7 @@ def assemble_candidates(
         source_visual_pages = frozenset((visual_pages or {}).get(key, ()))
         verdict = (verdicts or {}).get(index)
         chunk_pages = pdf_chunk_pages(candidate.chunk_id)
-        cited = cited_pages(candidate.locator) if chunk_pages else ()
+        cited = candidate.cited_pages if chunk_pages else ()
         if chunk_pages and (not cited or not set(cited) <= set(chunk_pages)):
             # Every cited page (a range `p.3-9` included) must be one the chunk
             # was given. Checked before scoring, so the visual verifier never
@@ -765,6 +769,7 @@ def assemble_candidates(
         failures.extend(shared_failures)
     sibling_notes = _sibling_conflict_notes(survivors, taxonomy)
 
+    commentaries: list[Commentary] = []
     output_rows = [
         _output_row(
             entry.scored,
@@ -777,6 +782,7 @@ def assemble_candidates(
             challenge_note=entry.challenge_note,
             shared_note=shared_notes.get(id(entry), ""),
             shared_review=id(entry) in shared_review,
+            commentary_sink=commentaries,
         )
         for entry in survivors
     ]
@@ -786,6 +792,7 @@ def assemble_candidates(
         failures=failures,
         candidate_count=len(candidates),
         mixed_origin_conflicts=mixed_origin_conflicts,
+        commentaries=tuple(commentaries),
     )
 
 
@@ -1056,7 +1063,7 @@ def _sibling_conflict_notes(entries: list[_Selected], taxonomy: Taxonomy) -> dic
         )
         key = (
             candidate.source_id,
-            _cited_page(candidate.locator),
+            next(iter(candidate.cited_pages), None),
             span_key,
             lookup.asset_class,
         )
@@ -1182,8 +1189,25 @@ def write_run_outputs(
     pdf_for_title = pagecheck.pdf_map_from_infos(sources or {})
     page_audit: list[dict[str, str]] | None = None
     if pdf_for_title:
-        indexes = pagecheck.rows_with_pdf(output_rows, pdf_for_title)
-        checked, page_audit = pagecheck.page_check([output_rows[i] for i in indexes], pdf_for_title)
+        if result.commentaries:
+            pdf_for_source = {source_id: Path(info.pdf_path) for source_id, info in (sources or {}).items()
+                              if info.pdf_path}
+            indexes = [index for index, commentary in enumerate(result.commentaries)
+                       if any(segment.source_id in pdf_for_source for segment in commentary.segments)]
+            page_cache: dict[Path, list[str]] = {}
+            column_cache: dict[Path, list[str | None]] = {}
+            checked = []
+            page_audit = []
+            for index in indexes:
+                row, audit = pagecheck.check_row(
+                    output_rows[index], pdf_for_title, page_cache, column_cache,
+                    structured_commentary=result.commentaries[index], pdf_for_source=pdf_for_source,
+                )
+                checked.append(row)
+                page_audit.extend(audit)
+        else:
+            indexes = pagecheck.rows_with_pdf(output_rows, pdf_for_title)
+            checked, page_audit = pagecheck.page_check([output_rows[i] for i in indexes], pdf_for_title)
         for index, row in zip(indexes, checked):
             output_rows[index] = row
         write_csv(run_dir / "pagecheck-audit.csv", pagecheck.AUDIT_COLUMNS, page_audit)
@@ -1319,6 +1343,7 @@ def _output_row(
     challenge_note: str = "",
     shared_note: str = "",
     shared_review: bool = False,
+    commentary_sink: list[Commentary] | None = None,
 ) -> dict[str, str]:
     candidate = scored.candidate
     lookup = taxonomy.output_fields_for(candidate.sub_asset_class)
@@ -1379,6 +1404,8 @@ def _output_row(
         if shared_review and review_flag == "none":
             review_flag = "review"
     commentary = Commentary(segments, " ".join(notes))
+    if commentary_sink is not None:
+        commentary_sink.append(commentary)
     return {
         "Firm": source.firm,
         "Date": source.date,

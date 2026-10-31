@@ -280,7 +280,7 @@ def evidence_passes(
     if not snapshot_text or not snapshot_text.strip():
         return EvidenceCheck(False, HARD_FAILURE_EVIDENCE, "snapshot text is empty")
     if candidate.evidence_kind == "prose":
-        cited_page = _cited_page(candidate.locator)
+        cited_page = next(iter(candidate.cited_pages), None)
         check = _prose_evidence_passes(candidate, snapshot_text)
         if check.passed:
             if cited_page is not None and cited_page in scrambled_pages:
@@ -353,7 +353,7 @@ def evidence_context(
     if not snapshot_text or not snapshot_text.strip():
         return EvidenceContext("none")
 
-    cited_page = _cited_page(candidate.locator)
+    cited_page = next(iter(candidate.cited_pages), None)
     page_degraded = cited_page is not None and (
         cited_page in scrambled_pages or cited_page in ocr_pages
     )
@@ -826,7 +826,7 @@ def _table_or_visual_evidence_passes(
     *,
     visual_pages: frozenset[int] = frozenset(),
 ) -> EvidenceCheck:
-    if not _has_specific_visual_locator(candidate.locator):
+    if not candidate.region_specific:
         return EvidenceCheck(
             False,
             HARD_FAILURE_VISUAL_LOCATOR,
@@ -836,7 +836,7 @@ def _table_or_visual_evidence_passes(
     if not _meaningful_tokens(candidate.evidence_quote):
         return EvidenceCheck(False, HARD_FAILURE_EVIDENCE, "table/visual evidence is empty")
     if not _key_tokens_overlap(candidate.evidence_quote, snapshot_text):
-        cited_page = _cited_page(candidate.locator)
+        cited_page = next(iter(candidate.cited_pages), None)
         if cited_page is not None and cited_page in visual_pages:
             return EvidenceCheck(
                 True,

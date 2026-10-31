@@ -34,6 +34,35 @@ class ConfidenceTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.taxonomy = Taxonomy.from_csv()
 
+    def test_locator_intake_drives_visual_gate_without_changing_request(self) -> None:
+        from marketsrecon.recording import jsonable
+
+        for locator in ("S&P 500 table", "Top 10 holdings table", "Group 5 chart",
+                        "p 4 - Rankings table", "p.0 - Rankings table",
+                        "'p.4' - Rankings table"):
+            with self.subTest(locator=locator):
+                candidate = _candidate(evidence_kind="table", locator=locator)
+                self.assertEqual(candidate.cited_pages, ())
+                self.assertFalse(candidate.region_specific)
+                self.assertEqual(evidence_passes(candidate, "real source text").reason_code,
+                                 "visual_locator_missing")
+                self.assertNotIn("cited_pages", candidate.to_dict())
+                self.assertEqual(set(jsonable(candidate)), {
+                    "source_id", "chunk_id", "sub_asset_raw", "sub_asset_class",
+                    "taxonomy_match", "view", "call_language", "evidence_kind",
+                    "evidence_spans", "locator", "reasoning", "conflict", "basis",
+                    "delta_value", "delta_unit",
+                })
+        candidate = _candidate(evidence_kind="table", locator="page 12 - Rankings table")
+        self.assertEqual(candidate.cited_pages, (12,))
+        self.assertTrue(candidate.region_specific)
+
+    def test_prose_page_routing_uses_intake_not_digits_in_title(self) -> None:
+        candidate = _candidate(locator="S&P 500 table", evidence_quote="real source text")
+        check = evidence_passes(candidate, "real source text", scrambled_pages=frozenset({500}))
+        self.assertTrue(check.passed)
+        self.assertFalse(check.degraded)
+
     def test_quote_normalization_handles_hyphenation_and_quotes(self) -> None:
         source = "The manager said \u201cEmerging mar-\n kets equities look attractive.\u201d"
         quote = '"Emerging markets equities look attractive."'

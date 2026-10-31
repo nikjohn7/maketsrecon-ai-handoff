@@ -248,8 +248,11 @@ def check_segment(
 ) -> SegmentCheck:
     """Check one quote. `columns` lazily supplies the column-ordered page text,
     consulted only when the whole-page text holds the quote on no page."""
-    cited = cited_pages(segment.locator)
-    if PDF_READ_MARKER in segment.locator:
+    cited = (segment.cited_pages if segment.cited_pages is not None else
+             tuple(page for page in cited_pages(segment.locator) if page >= 1))
+    is_pdf_read = (segment.evidence_origin == "pdf" if segment.evidence_origin is not None
+                   else PDF_READ_MARKER in segment.locator)
+    if is_pdf_read:
         # Read from the PDF page itself: a chart quote missing from the text
         # layer must not cost it its page.
         return SegmentCheck(PDF_READ, cited, (), segment.locator)
@@ -299,11 +302,15 @@ def check_row(
     pdf_for_title: dict[str, Path],
     page_cache: dict[Path, list[str]],
     column_cache: dict[Path, list[str | None]] | None = None,
+    *,
+    structured_commentary: Commentary | None = None,
+    pdf_for_source: dict[str, Path] | None = None,
+    segment_checks: list[SegmentCheck] | None = None,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
     """The row with its locators page-checked (+ a note when any changed) and
     one audit record per segment. Without `column_cache` there is no
     column-ordered fallback."""
-    commentary = commentary_from_row(row)
+    commentary = structured_commentary if structured_commentary is not None else commentary_from_row(row)
     multi = len(commentary.segments) > 1
     fallback = (row.get("Source") or "").split("|")[0].strip()
     segments: list[Segment] = []
@@ -311,7 +318,8 @@ def check_row(
     audit: list[dict[str, str]] = []
     for segment in commentary.segments:
         title = segment.title or fallback
-        path = pdf_for_title.get(title.strip().lower())
+        path = (pdf_for_source.get(segment.source_id) if pdf_for_source is not None and segment.source_id
+                else pdf_for_title.get(title.strip().lower()))
         pages = columns = None
         if path is not None:
             if path not in page_cache:
@@ -320,6 +328,8 @@ def check_row(
             if column_cache is not None:
                 columns = _column_loader(path, column_cache)
         check = check_segment(segment, pages, columns)
+        if segment_checks is not None:
+            segment_checks.append(check)
         segments.append(replace(segment, locator=check.locator))
         fragment = segment_note(check, title, multi)
         if fragment:

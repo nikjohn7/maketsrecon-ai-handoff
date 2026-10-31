@@ -66,6 +66,12 @@ class Segment:
     locator: str
     reasoning: str
     evidence: str
+    # Structured fields are supplied by source processing. None is reserved
+    # for the legacy standalone CSV adapter, whose inputs contain only text.
+    cited_pages: tuple[int, ...] | None = None
+    evidence_origin: str | None = None
+    document_version_id: str | None = None
+    source_id: str | None = None
 
     def body(self) -> str:
         """`{reasoning} Evidence: {quote}.` - the legacy body format, kept so the
@@ -137,7 +143,11 @@ def evidence_origin(commentary: Commentary) -> str:
     locator carries PDF_READ_MARKER, `both` when only some do, `markdown`
     otherwise (also any source with no paired PDF). Derived, never stored on
     its own, so it follows every merge."""
-    marked = [PDF_READ_MARKER in segment.locator for segment in commentary.segments]
+    marked = [
+        segment.evidence_origin == "pdf" if segment.evidence_origin is not None
+        else PDF_READ_MARKER in segment.locator
+        for segment in commentary.segments
+    ]
     if marked and all(marked):
         return "pdf"
     return "both" if any(marked) else "markdown"
