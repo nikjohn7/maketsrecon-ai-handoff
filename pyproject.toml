@@ -30,7 +30,7 @@ include = ["marketsrecon"]
 namespaces = false
 
 [tool.setuptools.package-data]
-marketsrecon = ["prompts/*.md", "taxonomy/*.csv"]
+marketsrecon = ["prompts/*.md", "taxonomy/*.csv", "results_schema.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]

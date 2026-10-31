@@ -1,7 +1,7 @@
 # Markets Recon - Product Master Plan
 
-Status: amended planning baseline, M0 decisions recorded, before code migration.
-Updated: 2026-10-27 (Australia/Melbourne).
+Status: M0 and M1 complete; M2 results contract approved, producer work next.
+Updated: 2026-10-31 (Australia/Melbourne).
 Product directory: `/Users/nikhil/Documents/nik-coding/marketsRecon/product`.
 Intended repository name: `maketsrecon-ai-handoff`.
 
@@ -84,7 +84,10 @@ Meaningful regression fixtures may contain client-derived content. Decide their 
 | Background worker | Long-running execution independent of browser sessions |
 | Engine package | Ingestion, extraction, validation, reconciliation and outputs |
 
-Persistent storage holds job state, results and analyst decisions. File storage holds source documents, model artifacts, evidence and deliverables.
+Version one stores authoritative results in one versioned file per batch
+(`<batch>/reconciled/results.json`), with analyst decisions in a separate
+append-only file. A database and persisted job state are deferred to M3/M4.
+File storage also holds source documents, model artifacts, evidence and deliverables.
 
 The backend and CLI invoke the same engine functions. Business decisions do not live in frontend code. Job state, checkpointing and usage records sit above the provider adapter so they can support either CLI or API execution.
 
@@ -129,7 +132,7 @@ Notes and locator markers are display representations. Business logic must not i
 
 ### Analyst decisions are an overlay in version one
 
-Store analyst decisions separately from machine results, including actor, time, action, reason and the target result version and lineage. Preserve the original machine result.
+Store analyst decisions separately from machine results, including actor, time, action, reason, lineage and the target batch, result ID and result version. Preserve the original machine result.
 
 Decisions do not feed back into reconciliation automatically in version one. Do not expose the legacy human-key mechanism as a second hidden dashboard decision path; any retained operator-only mechanism requires explicit documentation and provenance.
 
@@ -300,23 +303,25 @@ Use reviewable commits and record checks and material limitations. Keep structur
 - Standalone dashboard or integration into an existing application? Packaged image runs on their machine or hosted for them?
 - Repository and application ownership and hosting?
 - Number of analysts and required access controls?
-- Review primarily by firm, document or call?
+- Review primarily by firm, document or call? (Provisional 2026-10-29: by firm, pending the user's confirmation with the client. Document and call views stay derivable either way.)
 - Publication-date and companion/group metadata supplied in packages?
 - URLs or PDF-only documents required at launch?
 - Acceptable providers, credentials and execution methods? Needed for M3 API completion.
 - Expected volumes and turnaround times?
 - Document retention? (Fixture access was decided on 2026-10-26: POC artifacts read in place, nothing copied.)
-- Analyst decision actions and summary outputs required at launch?
+- Analyst decision actions and summary outputs required at launch? (Asked 2026-10-29: actions not decided yet; Task 10's action step is blocked on this.)
 
 Record answers in the plan and affected task briefs. Do not let unresolved client choices silently become implementation assumptions.
 
 ## 15. Immediate next steps
 
-The product directory and intended repository name are selected. This master plan is the first planning artifact; no source code has been migrated.
+M0 and M1 are complete (see `STATE.md`). M2 runs as four tasks, decided 2026-10-29:
 
-1. Review this amended planning baseline.
-2. Inspect the POC read-only to produce the exact file/dependency inventory.
-3. Verify qv3 provenance and inventory the available regression artifacts and replay boundaries.
-4. Agree private fixture access and the remaining migration scope.
-5. Prepare initial task briefs for Git setup, seeding, deterministic checks and artifact recording.
-6. Initialize the new repository and begin implementation only within the approved scope. Hosted repository creation and deployment remain separate actions.
+1. `tasks/07-results-contract.md` - define the authoritative results contract; the user approves it before any producer work.
+2. `tasks/08-produce-authoritative-results.md` - the pipeline writes one schema-versioned results file per batch; CSV/XLSX become projections of it.
+3. `tasks/09-consume-authoritative-results.md` - exports and summaries read only the results file; the legacy re-selection paths are deleted; at most 10 subscription launches validate the regenerated summaries.
+4. `tasks/10-analyst-overlay-and-m2-acceptance.md` - the analyst decision overlay, reconfirmation and M2 acceptance. Its action set waits on the client (section 14).
+
+Storage decision (2026-10-29): version one keeps authoritative results in one versioned file per batch. A database is deferred to M3/M4, together with job state.
+
+Contract decisions (2026-10-31, Task 07 gate): content-derived identifiers, stored whole, with readable labels for people; the results file is `<batch>/reconciled/results.json`; the review reason registry is as in `docs/RESULTS_CONTRACT.md` section 8.
