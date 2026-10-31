@@ -1,7 +1,9 @@
 # Task 07 - Define the authoritative results contract
 
-Status: READY - start once the Task 04-06 pull request is merged into `main`.
-Contract approval by the user is this task's exit gate.
+Status: AWAITING USER APPROVAL - delivered and committed on
+`task/07-results-contract`. Every acceptance check passes except the user's
+approval, which is this task's exit gate. Task 08 must not start until the
+approval is recorded below.
 Milestone: M2 (authoritative results), step 1 of 4.
 
 ## Objective
@@ -103,3 +105,100 @@ contract before Task 08 builds on it.
 
 Producer or consumer changes, database work, analyst actions, dashboard work,
 model runs, prompt/taxonomy/threshold changes, and API migration.
+
+## Completion evidence
+
+Commits, on top of the separate docs commit `fd247ad`:
+
+- `88d6edf`: `docs/RESULTS_CONTRACT.md`, `src/marketsrecon/results.py`,
+  `src/marketsrecon/results_schema.json`, `tests/results_support.py`,
+  `tests/unit/test_results.py`, and a `pyproject.toml` package-data line for the
+  schema.
+- `13dff12`: `scripts/results_feasibility.py`,
+  `tests/unit/test_results_feasibility.py`, `docs/RESULTS_FEASIBILITY.md`.
+
+No pipeline module imports `results.py`. No model run or API call occurred, and
+nothing was sent to TypeSafe.
+
+### Commands and results
+
+| Exact command from the product root | Result |
+| --- | --- |
+| `MR_POC_ROOT=.../poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS, exit 0: 23 qv3 regressions; unset and tampered references fail visibly; 920 unit tests and 527 subtests without the POC; 0 changed product and POC entries; 199 artifacts and 32 originals unchanged. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_results.py tests/unit/test_results_feasibility.py` | PASS: 202 tests and 49 subtests. Included in the suite above. |
+| `.venv/bin/python -B scripts/results_feasibility.py --poc-root .../poc --control-root .../20261028-corrected01 --prior-control-root .../20261028-continuation01 --out docs/RESULTS_FEASIBILITY.md` | PASS. Covers qv3 (225 results) and the corrected control (101 results). Counts and field names only. |
+| `git diff --check` | PASS. |
+| `find ../private-controls ../poc -newermt "2026-10-31 12:45:00"`, excluding `.git` | No file changed. |
+
+`...` abbreviates the private paths under `marketsRecon/`.
+
+The corrected control builds to a complete file: 4 documents, 200 candidates, 192
+validated calls, 192 passages, 85 decisions, 101 results, 99 failures. Strict
+validation reports 0 problems and every review flag follows the registry. Nine
+files rebuilt from those records match the saved files position by position. The
+report says which values are rebuilt and which are stored.
+
+A `git status` in the POC moved the modification time of its `.git` directory: it
+created and removed a lock. Its index and tracked files did not change, and later
+POC git commands used `GIT_OPTIONAL_LOCKS=0`.
+
+### Independent review
+
+One reviewer read the contract and model from the code, then re-checked the fixes.
+A second traced every review flag, note and wording read in the pipeline without
+seeing the registry, which confirmed the registry's paths and added to the wording
+reads. The lead checked each finding before acting on it. Each finding below has a
+regression test unless marked as documented.
+
+| Finding | Resolution |
+| --- | --- |
+| Review status not tied to calls or decisions, so dropping a reason unflagged a row | Fixed: each call's facts and each lineage decision must leave their reason |
+| A PDF-read call losing before page check could not be represented (12 in qv3) | Fixed: `not_checked` allowed on PDF origin; pages stay in the chunk and flagged pages |
+| Lineage wording rejected a superseded row holding a retained duplicate | Fixed: a displaced row's earlier decisions stay out of the winner's lineage |
+| Grouped sources with different firm spellings rejected; first fix too broad | Fixed: allowed only when the document's group holds the row's firm |
+| A file could pass the writer's check and fail on load (`p.0`) | Fixed: writer and reader run the same checks; intake drops pages below 1 |
+| 12 kinds of inconsistent record accepted | Fixed with binding rules, except that the canonical leaf is checked as locked, not as a cluster member. Documented: the pipeline allows a third leaf, and cluster leaves are not recorded |
+| Taxonomy check was optional | Fixed: the locked taxonomy is the default; canonical and validated-call labels are checked too |
+| `result_version` and `content_sha256` moved on any code commit | Fixed: processing references and batch data are not hashed |
+| `decision_ref` changed the file hash; a non-null value could change undetected | Fixed: not hashed, and a written file must leave it null |
+| Projections sorted both sides and hid row order | Fixed: list order is in the contract and comparisons are positional. Limit documented: order comes from saved files until a producer exists |
+| "Covered by synthetic tests" was false for most shapes | Fixed: the synthetic file holds every decision kind, reason, failure code and chunk kind, enforced by a test |
+| The visual-locator replacement was not equivalent | Fixed: `region_specific` is today's test with only the page read changed, tested on 13 locators and measured on real data |
+| New rule rejects table calls today's gate passes (`Top 10 holdings table`) | Resolved: the rule goes live in the same commit as Task 08's gate swap. Differences listed both ways. Flagged at the gate |
+| A cited `p.0` reads `corrected` today but `added` from intake pages | Documented as a known difference for Task 08 |
+| A literal union of reasons rejected a merged row's reason | Documented: a merged row's call reasons move to scope `passage`; tested |
+| Exact precedence or near-leaf supersede with one view, a non-highest same-view winner, a reversed stated-over-implied, an open exact view merely displaced | Fixed |
+| A confirmed checker with no strength, which also removed the thin cap | Fixed |
+| Information reasons unbound, so a record could contradict its facts | Fixed: fact reasons are present exactly when the fact holds |
+| Identity normalization made `3-5%` and `35%` one identity, and `evidence_key` did not survive a changed source id | Fixed: identity has its own normalization, and `evidence_key` hashes the files |
+| Lone surrogate crashed the validator | Fixed: clean rejection |
+| Near-leaf audit firm spelling; `result_version` omissions; visual verifier unrecorded; coverage labels; vacuous test; replay measurement overstated; spec table gaps | Fixed |
+| `source_metadata_missing`: `run.py` appears unable to reach it | Documented; code stays registered |
+| Two resolved results can share one firm and leaf with different views, by merging onto a third cluster leaf | Documented. Matches today's behaviour. Flagged at the gate |
+| Retained evidence vanishes when its kept row is later dropped, though its message says merged | Documented: `evidence_retained` keeps it visible; 0 rows in the control. Policy is outside M2 |
+
+The last round of fixes (the rows from "New rule rejects" to "Information reasons
+unbound") was checked by the lead through tests and all the gates above, not by a
+further review round.
+
+Not verifiable yet: 8 decision kinds and the rarer reasons have no real-data
+evidence; list order from a real producer; grouped sources on real data;
+column-read `match_basis` for qv3, which follows from its audit predating the
+column read.
+
+### Fields the feasibility report could not recover
+
+`docs/RESULTS_FEASIBILITY.md` is the full list. For qv3: 38 fields unrecoverable,
+16 only in wording, 31 partial, because candidates and checker verdicts were not
+saved (the D9 boundary) and row-level lineage has no call ids. For the corrected
+control: 0 unrecoverable, 5 only in wording, 3 partial.
+
+### Gate: user approval
+
+Not yet given. The user decides, per `docs/RESULTS_CONTRACT.md` section 13:
+
+1. Identifier scheme. Proposed: content-derived hashes (Scheme A).
+2. Results file name and location. Proposed: `<batch>/reconciled/results.json`.
+3. Review reason registry. Proposed: as in section 8.
+
+Approval: pending. Record it here, with its date, before Task 08 starts.

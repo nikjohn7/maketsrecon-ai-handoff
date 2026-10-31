@@ -51,6 +51,26 @@ output stays the same.
   locator wording.
 - Structural refactors and any policy change go in separate commits.
 
+## Set by Task 07, effective once its contract is approved
+
+- **The one allowed behaviour change.** The user assigned the `_cited_page` fix to
+  this task on 2026-10-31. Replace every wording read in
+  `docs/RESULTS_CONTRACT.md` section 6 with the listed field, in its own reviewed
+  commit. The section lists the expected differences in both directions. Measured
+  on qv3 and the corrected control, none affects a saved output. Any other delta
+  stops the task for review.
+- **Order of work.** The validation rule that table and visual evidence has
+  `region_specific` goes live in the same commit as the gate swap, or today's gate
+  could pass a call that validation then rejects.
+- **Parse once.** Locator wording is read only at candidate intake. Use the shared
+  `required_call_reasons`, `derive_score_caps` and `derive_review_status`, so the
+  producer and the validator share one rule.
+- **Order counts.** Write each list in the order the contract specifies. This
+  task's replay is the first real test that a producer creates that order.
+- **Source-stage record.** Reconcile reads only `output.csv` today, so this task
+  needs an internal record to carry candidates, calls and passages into reconcile.
+  It is not authoritative.
+
 ## Acceptance checks
 
 - Required unit tests pass, plus synthetic tests for each producer and its
