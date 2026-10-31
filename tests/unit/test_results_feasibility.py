@@ -40,6 +40,18 @@ class CoverageTableTest(unittest.TestCase):
 
 
 class MeasurementTest(unittest.TestCase):
+    def test_saved_projection_builds_only_available_contract_fields(self):
+        from marketsrecon.result_projection import output_rows
+        from tests.results_support import synthetic_results
+
+        raw = output_rows(synthetic_results())[0]
+        saved = feasibility.saved_qv3_result(raw, 0)
+        self.assertEqual(saved.view, raw["View"])
+        self.assertEqual(saved.confidence, int(raw["confidence"]))
+        self.assertEqual(saved.display.verbatim_evidence, raw["Verbatim Evidence"])
+        for missing in ("result_id", "result_version", "lineage", "review_reasons"):
+            self.assertFalse(hasattr(saved, missing))
+
     def test_notes_classify_to_registered_kinds(self):
         self.assertIn("arbiter_resolved", feasibility.measure_note_reasons("Arbiter: the second call is clearer."))
         self.assertIn("near_leaf_merged_or_superseded", feasibility.measure_note_reasons("Merged from related assets: 'A' (read as one call)."))

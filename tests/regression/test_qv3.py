@@ -22,6 +22,23 @@ def test_d1_integrity(qv3):
     assert qv3.is_dir()
 
 
+def test_available_qv3_contract_records(qv3):
+    # The Task 07 measurement builds only records whose inputs were saved.
+    # Missing candidates/checker verdicts still prohibit a full results file.
+    from scripts.results_feasibility import build_qv3
+
+    data = build_qv3(qv3)
+    assert (data.results, data.passages, data.audit_rows) == (225, 403, 403)
+    assert len(data.saved_result_records) == 225
+    assert [row.output_ordinal for row in data.saved_result_records] == list(range(225))
+    assert sum(row.review_status != "none" for row in data.saved_result_records) == 45
+    assert data.measured_ids_unique == 225
+    assert data.band_mismatches == data.origin_mismatches == 0
+    assert data.page_rule_mismatches == data.flagged_page_violations == 0
+    assert not data.locator_problems
+    assert data.gate_disagreements == 0
+
+
 def test_model_guard_blocks_preimported_alias(scratch, monkeypatch):
     import subprocess
     from marketsrecon.recording import RecordingContext
