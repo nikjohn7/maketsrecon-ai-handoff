@@ -109,7 +109,7 @@ def test_unchecked_grouped_segment_keeps_its_rendered_locator():
         "prose", (quote,), "p.1", "reason", chunk_kind="text_chars", chunk_char_start=0,
         chunk_char_end=100, document_version_id=doc_id)
     snapshots = {("s", candidate.chunk_id): quote * 40}
-    verdicts = {0: CheckVerdict(0, "pass", "pass", "pass", "decisive")}
+    verdicts = {}
     sources = {"s": SourceInfo("s", "Firm", "", "Title", "", ""),
                "other": SourceInfo("other", "Firm", "", "Companion", "", "")}
     result = assemble_candidates([candidate], sources=sources, taxonomy=load_taxonomy(),
@@ -118,9 +118,11 @@ def test_unchecked_grouped_segment_keeps_its_rendered_locator():
     records = source_records_from_assembly(processing=processing, documents={"s": doc}, candidates=[candidate],
         scored_calls=result.scored_calls, verdicts=verdicts, snapshots=snapshots, page_counts={},
         decisions=result.decisions, survivors=result.survivors, failures=result.failures, checks={},
-        segment_locators={id(candidate): segment.locator})
+        segment_locators={id(candidate): segment.locator}, checker_attempts={"s": ("d" * 32, 3)})
     assert records.passages[0].page_outcome == "not_checked"
     assert records.passages[0].locator.display == "p.1 (Title)"
+    assert records.passages[0].checker.status == "missing"
+    assert records.passages[0].checker.model_record == rc.ModelRecordRef("d" * 32, 3)
 
 
 def test_arbiter_record_reference_survives_assembly(tmp_path):

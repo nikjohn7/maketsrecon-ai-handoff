@@ -172,7 +172,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         failures: list, checks: dict[int, tuple[SegmentCheck, str]],
         stage_processing: dict[str, rc.ProcessingRef] | None = None,
         source_infos: dict | None = None, segment_locators: dict[int, str] | None = None,
-        visual_attempts: dict[int, tuple[str, int] | None] | None = None) -> SourceRecords:
+        visual_attempts: dict[int, tuple[str, int] | None] | None = None,
+        checker_attempts: dict[str, tuple[str, int] | None] | None = None) -> SourceRecords:
     """Materialize stage facts captured before the legacy rows are rendered."""
     from .assemble import _Selected, validation_key
 
@@ -194,7 +195,9 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         key = id(candidate)
         record = record_by_object[key]
         verdict = verdicts.get(index_by_object[key])
-        checker_ref = rc.ModelRecordRef(*verdict.model_attempt) if verdict and verdict.model_attempt else None
+        attempt = (verdict.model_attempt if verdict and verdict.model_attempt else
+                   (checker_attempts or {}).get(candidate.source_id))
+        checker_ref = rc.ModelRecordRef(*attempt) if attempt else None
         call, passage = validated_record(record, documents[candidate.source_id], scored,
             verdict, snapshots.get((candidate.source_id, candidate.chunk_id), ""),
             page_counts.get(validation_key(candidate)), checker_ref, stage_processing["validation"].processing_id)

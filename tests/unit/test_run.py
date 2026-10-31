@@ -588,6 +588,7 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
         def runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="codex blew up")
 
+        attempts = {}
         verdict_map, failure = _check_candidates(
             _pdf_source(),
             [_call_candidate()],
@@ -596,11 +597,23 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
             effort="high",
             runner=runner,
             context=self.recording_context,
+            attempt_ref_sink=attempts,
         )
 
         self.assertEqual({}, verdict_map)
         self.assertEqual("checker_error", failure.reason_code)
         self.assertEqual("checker", failure.chunk_id)
+        self.assertEqual(1, attempts[_pdf_source().source_id][1])
+
+    def test_checker_omitted_verdict_retains_batch_attempt(self) -> None:
+        attempts = {}
+        verdicts, failure = _check_candidates(
+            _pdf_source(), [_call_candidate(), _call_candidate()], engine="codex", model=None,
+            effort="high", runner=self._verdict_runner([]), context=self.recording_context,
+            attempt_ref_sink=attempts)
+        self.assertIsNone(failure)
+        self.assertEqual({0}, set(verdicts))
+        self.assertEqual(verdicts[0].model_attempt, attempts[_pdf_source().source_id])
 
     def test_arbiter_closure_returns_decision_and_swallows_engine_errors(self) -> None:
         group = [

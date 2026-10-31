@@ -205,6 +205,7 @@ def run_pipeline(
     from marketsrecon.source_producer import document_for_ingested
     source_documents = {}
     verdicts: dict[int, CheckVerdict] = {}
+    checker_attempts = {}
     chunk_failures: list[FailureRecord] = []
     snapshots: dict[tuple[str, str], str] = {}
     page_counts: dict[str, int] = {}
@@ -379,6 +380,7 @@ def run_pipeline(
                 scrambled_pages=frozenset(scrambled_pages.get(source.source_id, set())),
                 ocr_pages=frozenset(ocr_pages.get(source.source_id, set())),
                 pdf_context=pdf_context,
+                attempt_ref_sink=checker_attempts,
             )
             verdicts.update(
                 {offset + local_index: verdict for local_index, verdict in source_verdicts.items()}
@@ -485,7 +487,7 @@ def run_pipeline(
                               "candidates": all_candidates, "verdicts": verdicts,
                               "snapshots": snapshots, "page_counts": page_counts,
                               "stage_processing": stage_processing, "source_infos": source_infos,
-                              "visual_attempts": visual_attempts},
+                              "visual_attempts": visual_attempts, "checker_attempts": checker_attempts},
     )
     with (run_dir / "manifest.md").open("a", encoding="utf-8") as handle:
         handle.write("\n" + "\n".join(recording_lines(context)) + "\n")
@@ -615,6 +617,7 @@ def _check_candidates(
     scrambled_pages: frozenset[int] = frozenset(),
     ocr_pages: frozenset[int] = frozenset(),
     pdf_context: tuple[dict[str, str], frozenset[int], frozenset[int]] | None = None,
+    attempt_ref_sink: dict[str, tuple[str, int] | None] | None = None,
 ) -> tuple[dict[int, CheckVerdict], FailureRecord | None]:
     """One second-reader call for all of a source's candidates.
 
@@ -689,10 +692,14 @@ def _check_candidates(
     except RecordingError:
         raise
     except CHUNK_CALL_ERRORS as exc:
+        if attempt_ref_sink is not None:
+            attempt_ref_sink[source.source_id] = model_attempt(getattr(exc, "record_paths", ()))
         failure = FailureRecord.from_chunk(
             "checker_error", str(exc)[:300], source.source_id, "checker"
         )
         return {}, failure
+    if attempt_ref_sink is not None:
+        attempt_ref_sink[source.source_id] = model_attempt(result.record_paths)
     atomic_json(
         (source_work_dir or context.record_dir.parent / source.source_id) / "checker-verdicts.json",
         {
