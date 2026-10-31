@@ -121,7 +121,8 @@ class Tracker:
         # Result-level facts on a retained member become passage-scoped facts.
         pid = self.calls[other.primary].passage_id
         winner.reasons.extend(replace(reason, scope="passage", passage_id=pid)
-                              if reason.code in rc.FACT_REASON_CODES and reason.scope == "result" else reason
+                              if (reason.code in rc.FACT_REASON_CODES or reason.code == "checker_strength_missing")
+                              and reason.scope == "result" else reason
                               for reason in other.reasons)
         winner.contributing.extend(other.contributing)
         winner.displaced.extend(other.displaced)

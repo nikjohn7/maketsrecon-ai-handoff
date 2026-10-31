@@ -11,7 +11,8 @@ from marketsrecon.source_records import SourceRecords, SourceRow, parse_source_r
 from results_support import SyntheticBuilder
 
 
-def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False, grouped=False):
+def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False, grouped=False,
+                   secondary_missing_strength=False):
     build = SyntheticBuilder()
     leaves = leaves or ("US Large Cap",) * len(views)
     for i, view in enumerate(views):
@@ -25,6 +26,11 @@ def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False, gr
             build.documents[f"source-{i}"] = doc
         call = build.call(doc, leaves[i], view, f"A distinct synthetic quotation number {i}.", confidence=90 - i)
         result = build.result("Example Investments", leaves[i], view, [call])
+        if secondary_missing_strength and i == 1:
+            definition = results.REVIEW_REASONS["checker_strength_missing"]
+            reason = results.ReviewReason("checker_strength_missing", definition.severity, definition.stage,
+                                          "result", None, None, "")
+            result = replace(result, review_reasons=(*result.review_reasons, reason))
         build.results[-1] = replace(result, display=replace(result.display, source=doc.title))
     data = build.finish()
     links = tuple(SourceRow(r.lineage.primary_call_id, r.lineage.contributing_call_ids,
@@ -70,6 +76,23 @@ def test_near_leaf_capture_uses_partition_and_retains_both_passages(tmp_path, vi
     assert len(data.results) == 1
     assert len(data.results[0].passage_ids) == 2
     assert any(d.kind == kind for d in data.decisions)
+
+
+@pytest.mark.parametrize("near_leaf", [False, True])
+def test_retained_missing_checker_strength_remains_bound_to_its_passage(tmp_path, near_leaf):
+    leaves = ("US Treasuries", "Intermediate US Treasuries") if near_leaf else None
+    path = source_fixture(tmp_path, leaves=leaves, secondary_missing_strength=True)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    group = reconcile.NearLeafGroup((0, 1), "same_claim", "Intermediate US Treasuries", 0, "same")
+    with patch.object(reconcile, "scope_verdicts", return_value={0: reconcile.Verdict("same_claim", "same")}), \
+         patch.object(reconcile, "nearleaf_verdicts", return_value={0: reconcile.NearLeafVerdict((group,))}):
+        result = reconcile.run_reconcile([path], context=ctx, near_leaf=near_leaf)
+    reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    row = data.results[0]
+    reason = next(r for r in row.review_reasons if r.code == "checker_strength_missing")
+    assert reason.scope == "passage"
+    assert reason.passage_id == row.passage_ids[1]
 
 
 def test_reordered_source_links_are_rejected_before_model_or_outputs(tmp_path):
@@ -162,7 +185,7 @@ def test_live_merge_uses_passages_without_parsing_commentary_cells(tmp_path):
     assert len(data.results[0].passage_ids) == 2
 
 
-def grouped_fixture(tmp_path, *, sibling, exact_merge=False):
+def grouped_fixture(tmp_path, *, sibling, exact_merge=False, missing_companion=False, group_date_iso=None):
     """Group has two documents; each output row retains only its own passage."""
     build = SyntheticBuilder()
     first = replace(build.document("first", "Example Investments"), group_id="group",
@@ -170,11 +193,15 @@ def grouped_fixture(tmp_path, *, sibling, exact_merge=False):
     second = replace(build.document("second", "Example Investments"), group_id="group",
                      date_text="01/01/2030", date_iso="2030-01-01")
     build.documents.update(first=first, second=second)
+    if missing_companion:
+        del build.documents["second"]
     left_leaf = "Duration" if sibling else "US Large Cap"
     first_call = build.call(first, left_leaf, "O", "A first synthetic forecast.", confidence=60)
     first_result = build.result(first.firm, left_leaf, "O", [first_call])
     group_display = dict(date="01/01/2020 | 01/01/2030", source=f"{first.title} | {second.title}",
                          url=f"{first.url} | {second.url}")
+    if missing_companion and group_date_iso is None:
+        group_display["date"] = "01/01/2020 | 31/02/2030"
     build.results[-1] = replace(first_result, display=replace(first_result.display, **group_display))
     if sibling:
         second_call = build.call(second, "Long-Dated Bonds", "O", "A second synthetic forecast.", confidence=90)
@@ -194,6 +221,8 @@ def grouped_fixture(tmp_path, *, sibling, exact_merge=False):
     data = build.finish()
     links = tuple(SourceRow(r.lineage.primary_call_id, r.lineage.contributing_call_ids,
                             r.lineage.displaced_call_ids, r.lineage.decision_ids, r.review_reasons) for r in data.results)
+    if missing_companion:
+        links = (replace(links[0], group_date_iso=group_date_iso), *links[1:])
     records = SourceRecords(data.processing, data.documents, data.candidates, data.validated_calls,
                             data.passages, data.decisions, data.failures, links)
     (tmp_path / "source_records.json").write_text(source_records_json(records))
@@ -210,6 +239,18 @@ def test_grouped_noncontributing_document_date_drives_precedence(tmp_path):
     reconcile.write_outputs(result, tmp_path / "reconciled", [path])
     data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
     assert data.results[0].lineage.primary_call_id == first_call
+
+
+@pytest.mark.parametrize("date_iso,expect_first", [("2030-01-01", True), (None, False)])
+def test_failed_companion_group_date_or_null_drives_precedence(tmp_path, date_iso, expect_first):
+    path, first_call = grouped_fixture(tmp_path, sibling=False, missing_companion=True, group_date_iso=date_iso)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    with patch.object(reconcile, "scope_verdicts", return_value={0: reconcile.Verdict("same_claim", "same")}):
+        result = reconcile.run_reconcile([path], context=ctx)
+    assert result.decisions[0].precedence_rule == "recency"
+    reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    assert (data.results[0].lineage.primary_call_id == first_call) is expect_first
 
 
 def test_group_members_drive_sibling_candidates_after_exact_pass(tmp_path):

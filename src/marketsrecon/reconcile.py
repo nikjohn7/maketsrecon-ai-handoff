@@ -771,6 +771,8 @@ def run_reconcile(
                 document = tracker.documents[candidate.document_version_id]
                 document_ids = tracker.document_ids(link.contributing_call_ids)
                 dates = [tracker.documents[did].date_iso for did in document_ids]
+                if link.group_date_iso is not None:
+                    dates.append(link.group_date_iso)
                 date = max((tuple(int(part) for part in value.split("-")) for value in dates if value), default=None)
             except (KeyError, ValueError) as exc:
                 raise ReconcileError("invalid source record references or dates") from exc
