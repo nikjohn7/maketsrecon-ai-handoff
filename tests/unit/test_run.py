@@ -785,6 +785,8 @@ class RunPipelineOutRootTest(unittest.TestCase):
         return runner
 
     def test_out_root_reroots_run_and_work_dirs(self) -> None:
+        import hashlib
+
         with tempfile.TemporaryDirectory() as temp_dir:
             out_root = Path(temp_dir) / "batches" / "batch"
             result, _failures, run_dir = run_pipeline(
@@ -795,6 +797,8 @@ class RunPipelineOutRootTest(unittest.TestCase):
                 effort="high",
                 runner=self._runner(),
                 out_root=out_root,
+                brain_text="synthetic brain override",
+                conventions_text="synthetic conventions override",
             )
 
             self.assertEqual(out_root / "pf-01", run_dir)
@@ -803,6 +807,12 @@ class RunPipelineOutRootTest(unittest.TestCase):
             sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
             self.assertEqual(len(result.output_rows), len(sidecar.rows))
             self.assertTrue(sidecar.candidates[0].model_record)
+            processing = {item.stage: item for item in sidecar.processing}
+            brain_hash = hashlib.sha256(b"synthetic brain override").hexdigest()
+            conventions_hash = hashlib.sha256(b"synthetic conventions override").hexdigest()
+            self.assertEqual(brain_hash, processing["extraction"].prompt_sha256["brain.md"])
+            for stage in ("extraction", "validation", "assembly"):
+                self.assertEqual(conventions_hash, processing[stage].prompt_sha256["conventions.md"])
             self.assertTrue((out_root / "work" / "pf-01" / "fixture-doc").is_dir())
             # Nothing leaked into the default trees.
             self.assertFalse((Path(temp_dir) / "runs").exists())

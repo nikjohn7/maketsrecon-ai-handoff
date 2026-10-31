@@ -126,12 +126,16 @@ def run_pipeline(
         evidence_model = DEFAULT_CODEX_MODEL
     from marketsrecon import results as rc
     import hashlib
+    brain = brain_text if brain_text is not None else _brain_text()
+    conventions = conventions_text if conventions_text is not None else _conventions_text()
     prompt_paths = [Path(analyze_prompt), CHECK_PROMPT, ARBITER_PROMPT, QUOTE_VISUAL_PROMPT]
     if group_notes_text:
         prompt_paths.append(GROUPS_PROMPT)
     if evidence_gate:
         prompt_paths.append(sharedevidence.SELECT_EVIDENCE_PROMPT)
     prompt_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in prompt_paths}
+    prompt_hashes[BRAIN_PROMPT.name] = hashlib.sha256(brain.encode("utf-8")).hexdigest()
+    prompt_hashes[CONVENTIONS_FILE.name] = hashlib.sha256(conventions.encode("utf-8")).hexdigest()
     model_settings = [
         rc.ModelSetting("analyze", engine, model, effort),
         rc.ModelSetting("checker", checker_engine, checker_model, checker_effort),
@@ -147,9 +151,9 @@ def run_pipeline(
     tax_hash = run_provenance["files"][provenance.TAXONOMY_FILE]
     stage_models = {"extraction": {"analyze", "grouper"}, "validation": {"checker", "quote_visual"},
                     "assembly": {"arbiter"}, "shared_evidence": {"shared_evidence"}, "page_check": set()}
-    stage_prompts = {"extraction": {Path(analyze_prompt).name, GROUPS_PROMPT.name},
-                     "validation": {CHECK_PROMPT.name, QUOTE_VISUAL_PROMPT.name},
-                     "assembly": {ARBITER_PROMPT.name},
+    stage_prompts = {"extraction": {Path(analyze_prompt).name, GROUPS_PROMPT.name, BRAIN_PROMPT.name, CONVENTIONS_FILE.name},
+                     "validation": {CHECK_PROMPT.name, QUOTE_VISUAL_PROMPT.name, CONVENTIONS_FILE.name},
+                     "assembly": {ARBITER_PROMPT.name, CONVENTIONS_FILE.name},
                      "shared_evidence": {sharedevidence.SELECT_EVIDENCE_PROMPT.name}, "page_check": set()}
     stage_processing = {}
     for stage, names in stage_models.items():
@@ -162,8 +166,6 @@ def run_pipeline(
     processing = stage_processing["extraction"]
     taxonomy = load_taxonomy()
     taxonomy_block = taxonomy.grouped_block()
-    brain = brain_text if brain_text is not None else _brain_text()
-    conventions = conventions_text if conventions_text is not None else _conventions_text()
     # Default paths (out_root absent) are exactly today's: work/<id> and runs/<id>.
     # An out_root reroots both under it: <out_root>/work/<id> and <out_root>/<id> -
     # so a production batch keeps all its artifacts out of the test/pilot trees.
