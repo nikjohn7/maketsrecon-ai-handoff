@@ -14,6 +14,7 @@ fields and identifiers, never field values, so a failure cannot echo client text
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -748,6 +749,18 @@ class DecisionRef:
 
     decisions_file: str
     decision_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionTarget:
+    """What an analyst decision points at (Task 10), stored whole. All three parts are
+    required. A content-derived result id can recur in another batch, so the batch says
+    which run was reviewed, and the version says which content the analyst saw. This
+    defines no action, because the client has not decided the action set."""
+
+    batch_id: BatchId
+    result_id: ResultId
+    result_version: ResultVersion
 
 
 @dataclass(frozen=True, slots=True)
@@ -2087,6 +2100,37 @@ def _accounting_problems(results: ResultsFile, context: _Context) -> list[str]:
 # --------------------------------------------------------------------------- #
 # Ordering and grouping. Any review organization derives from the same records.
 # --------------------------------------------------------------------------- #
+
+
+def decision_target(results: ResultsFile, result: AuthoritativeResult) -> DecisionTarget:
+    """The reference an analyst decision stores for one result in this file."""
+    return DecisionTarget(results.batch.batch_id, result.result_id, result.result_version)
+
+
+# Display labels. People see these; records and references hold full identifiers. A label
+# is never stored, compared or used as a key, because it can change between runs.
+VIEW_WORDS = {"O": "Overweight", "N": "Neutral", "U": "Underweight", "UNCERTAIN": "Uncertain"}
+
+
+def document_label(document: DocumentVersion) -> str:
+    return f"{document.firm} / {document.title}"
+
+
+def result_labels(results: ResultsFile) -> dict[str, str]:
+    """Each result id's readable label, `Firm / Leaf / View`. Rows that would read alike,
+    such as open rows sharing one view, are numbered in row order."""
+    bases = {
+        result.result_id: f"{result.firm} / {result.sub_asset_class} / {VIEW_WORDS[result.view]}"
+        for result in results.results
+    }
+    totals = Counter(bases.values())
+    seen: Counter = Counter()
+    labels: dict[str, str] = {}
+    for result in results_by_call(results):
+        base = bases[result.result_id]
+        seen[base] += 1
+        labels[result.result_id] = base if totals[base] == 1 else f"{base} ({seen[base]} of {totals[base]})"
+    return labels
 
 
 def results_by_firm(results: ResultsFile) -> list[AuthoritativeResult]:

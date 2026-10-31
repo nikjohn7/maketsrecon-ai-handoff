@@ -1,13 +1,13 @@
 # Authoritative results contract
 
-Status: PROPOSED, awaiting user approval (Task 07 gate). Version `1.0`.
+Status: APPROVED by the user on 2026-10-31 (Task 07 gate). Version `1.0`.
 Model: `src/marketsrecon/results.py`. Schema: `src/marketsrecon/results_schema.json`.
 Evidence: `docs/RESULTS_FEASIBILITY.md`.
 
 This is the one official record of each final call. Exports, summaries and (later)
 analyst decisions read it. No pipeline stage writes it yet: Task 08 adds the
-producers, and Task 09 moves the consumers. Decisions the user must make at the gate
-are in [section 13](#13-decisions-needed-at-the-gate).
+producers, and Task 09 moves the consumers. The gate decisions are recorded in
+[section 13](#13-decisions-at-the-gate).
 
 ## 1. Rules
 
@@ -25,6 +25,9 @@ are in [section 13](#13-decisions-needed-at-the-gate).
 7. **No client text in errors.** Validation messages name fields and identifiers only.
 8. **List order counts.** Projections must reproduce today's row order, so the order of
    each list is part of the contract (section 3).
+9. **Full ids internally, labels for people.** Records and references store whole
+   identifiers. People see readable labels, which are never stored or used as keys
+   (section 9).
 
 Progression: `candidate -> validated call -> authoritative result -> analyst-reviewed
 result -> exported version`. The analyst step is Task 10's overlay and never edits a
@@ -426,6 +429,21 @@ leaves it null and never edits a result. No identifier, version or content hash 
 so a decision can never change machine identity. The legacy crosscheck `agent_verdict` input
 is not modelled.
 
+### `DecisionTarget`
+
+What an analyst decision stores to point at a result. It is not part of the results file: Task 10's
+separate decisions file holds it. Approved at the gate: every decision references all three parts,
+each stored whole.
+
+| Field | Type | Why it is required |
+| --- | --- | --- |
+| `batch_id` | id `bat_` | A content-derived result id can recur in another batch, so this says which run was reviewed |
+| `result_id` | id `res_` | The call. It changes when the view, leaf or contributing calls change |
+| `result_version` | id `ver_` | The exact content the analyst saw. It moves on a changed page, score or checker answer, and not on a code commit that changes no output |
+
+`decision_target(results, result)` builds it. It defines no action. How a changed id or version
+affects an earlier decision is Task 10's reconfirmation rule.
+
 ### `Failure`
 
 | Field | Type | Stage | Derivation | Authority | Projects to |
@@ -555,14 +573,26 @@ Not producers, and deleted or retired in Task 09: `export.recompute_review_flags
 
 ## 9. Identifiers
 
-**Decision needed.** Process-local values such as `id(entry)`, `id(row)` and the local
-`row_id`, `group_id` and `cluster_id` in today's requests do not appear in the contract.
+**Approved 2026-10-31: Scheme A.** Process-local values such as `id(entry)`, `id(row)` and the
+local `row_id`, `group_id` and `cluster_id` in today's requests do not appear in the contract.
 Identifiers are strings in a fixed format, so an integer is rejected.
 
-The model implements Scheme A so the tests can run. Choosing Scheme B changes the identifier
-functions and their rules, not the record shapes.
+### Stored ids and display labels
 
-### Scheme A: content-derived hashes (recommended)
+Records and references store the whole identifier: its prefix and all 32 hex characters. It is
+never shortened for storage or used in shortened form as a key.
+
+People see labels instead. A label is built when it is shown, is not stored in the file, and is
+never compared or used as a key, because it can change between runs:
+
+- A result reads `Firm / Leaf / View`, with the view as a word, from `result_labels`. Rows that
+  would read alike, such as open rows sharing one view, are numbered in row order: `(1 of 2)`.
+- A document reads `Firm / Title`, from `document_label`.
+- A batch reads its `label`.
+
+Other records are shown through their result or document.
+
+### Scheme A: content-derived hashes (approved)
 
 Each identifier is a prefix plus the first 32 hex characters of a SHA-256 over canonical JSON.
 
@@ -587,7 +617,7 @@ Identity normalization folds spacing and typography and keeps every word and num
 deliberately not the quote matcher's normalization, which drops hyphens inside words and would
 make `3-5%` and `35%` one identity.
 
-### Scheme B: run-assigned ids
+### Scheme B: run-assigned ids (not chosen)
 
 A sequence or UUID assigned when a record is created, with a stored mapping between runs.
 
@@ -603,20 +633,20 @@ A sequence or UUID assigned when a record is created, with a stored mapping betw
 | Code commit, no output change | Same ids and versions | Depends on what the registry keys on |
 | Stored state | None. IDs are checkable from the file, so tampering is caught | A registry, which needs the database deferred to M3/M4 |
 | Same document in two batches | Same document and candidate ids, which supports source-level reuse | Different ids unless mapped |
-| Readability | Opaque. Display needs a short form | Short ids are easy to read |
-| Weakness | A changed `source_id` or chunk size makes new ids, though `evidence_key` still links the evidence. `load_target_sources` builds a blank `Id` from a row index, so reordering that input moves ids; the default loader has no such index | Identity depends on run order or on stored state |
+| Readability | Opaque, so people see display labels instead | Short ids are easy to read |
+| Weakness | A changed `source_id` or chunk size makes new ids, though `evidence_key` still links the evidence. `load_target_sources` builds a blank `Id` from a row number, so reordering that input moves ids; Task 08 removes the row number | Identity depends on run order or on stored state |
 
 These figures use the contract's own identifiers on the control. qv3 has no call ids, so only a
 row-level stand-in applies there: 225 distinct ids across 225 results.
 
 ## 10. Results file name and location
 
-**Decision needed.** The storage decision of 2026-10-29 is one schema-versioned file per batch,
-next to today's CSVs.
+**Approved 2026-10-31: Option A.** The storage decision of 2026-10-29 is one schema-versioned file
+per batch, next to today's CSVs.
 
 | Option | Path | For | Against |
 | --- | --- | --- | --- |
-| A (recommended) | `<batch>/reconciled/results.json` | Beside the final `output.csv` and the audits it replaces. Internal diagnostics stay out of the client package | Client packaging must keep leaving it out |
+| A (approved) | `<batch>/reconciled/results.json` | Beside the final `output.csv` and the audits it replaces. Internal diagnostics stay out of the client package | Client packaging must keep leaving it out |
 | B | `<batch>/deliverables/results.json` | One folder for everything issued | Candidates, checker notes and failures would sit in the client folder |
 | C | `<batch>/control/results.json`, rewritten after reconcile | Beside the source run | A half-finished file looks final, which `PRODUCT_PLAN.md` section 8 rules out |
 
@@ -838,12 +868,18 @@ today; `assembly_shared_evidence` decisions now hold that record.
 | `reason` | `Decision.reason` |
 | `evidence` | The passage text, from `Passage.spans` |
 
-## 13. Decisions needed at the gate
+## 13. Decisions at the gate
 
-1. **Identifier scheme** (section 9). Recommended: Scheme A.
-2. **Results file name and location** (section 10). Recommended: `<batch>/reconciled/results.json`.
+The user approved these on 2026-10-31:
+
+1. **Identifier scheme** (section 9): Scheme A. Full ids are stored internally and people see readable
+   labels. Analyst decisions reference the batch, result id and result version (`DecisionTarget`).
+   Task 08 removes the row number from `load_target_sources`' fallback source id.
+2. **Results file name and location** (section 10): `<batch>/reconciled/results.json`.
 3. **Review reason registry** (section 8), including that page-check and confidence-cap reasons stay
-   `info` and that a retained passage reuses the same codes at scope `passage`.
+   `info` and that a retained passage reuses the same codes at scope `passage`. This accepts the stricter
+   gate in section 6: table or visual evidence whose locator names no real page fails
+   `visual_locator_missing` after Task 08.
 
 ## 14. Known limits
 

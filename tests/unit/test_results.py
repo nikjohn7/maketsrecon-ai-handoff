@@ -5,6 +5,7 @@ import ast
 from dataclasses import fields, is_dataclass, replace
 import json
 from pathlib import Path
+import re
 from typing import get_args
 import unittest
 
@@ -721,6 +722,100 @@ class OrderingTest(unittest.TestCase):
         holders = [doc for doc, items in grouped.items() if merged in items]
         self.assertEqual(len(holders), 2)
         self.assertEqual(set(grouped), {d.document_version_id for d in self.file.documents})
+
+
+class DecisionTargetTest(unittest.TestCase):
+    """Approved 2026-10-31: analyst decisions reference the batch, result id and version."""
+
+    def setUp(self):
+        self.file = synthetic_results()
+        self.target = rc.decision_target(self.file, self.file.results[0])
+        self.payload = rc.to_plain(self.target)
+
+    def test_target_holds_the_batch_the_id_and_the_version(self):
+        self.assertEqual(self.target.batch_id, self.file.batch.batch_id)
+        self.assertEqual(self.target.result_id, self.file.results[0].result_id)
+        self.assertEqual(self.target.result_version, self.file.results[0].result_version)
+        self.assertEqual({item.name for item in fields(rc.DecisionTarget)}, {"batch_id", "result_id", "result_version"})
+
+    def test_target_round_trips(self):
+        self.assertEqual(rc.decode(rc.DecisionTarget, self.payload), self.target)
+
+    def test_every_part_is_required(self):
+        for name in self.payload:
+            incomplete = {key: value for key, value in self.payload.items() if key != name}
+            with self.subTest(missing=name), self.assertRaises(rc.ResultsValidationError):
+                rc.decode(rc.DecisionTarget, incomplete)
+
+    def test_a_shortened_or_mismatched_id_is_rejected(self):
+        for name in self.payload:
+            with self.subTest(field=name), self.assertRaises(rc.ResultsValidationError):
+                rc.decode(rc.DecisionTarget, {**self.payload, name: self.payload[name][:12]})
+        with self.assertRaises(rc.ResultsValidationError):
+            rc.decode(rc.DecisionTarget, {**self.payload, "result_id": self.payload["result_version"]})
+
+    def test_a_label_cannot_stand_in_for_an_id(self):
+        label = rc.result_labels(self.file)[self.target.result_id]
+        with self.assertRaises(rc.ResultsValidationError):
+            rc.decode(rc.DecisionTarget, {**self.payload, "result_id": label})
+
+    def test_a_target_defines_no_action(self):
+        with self.assertRaises(rc.ResultsValidationError):
+            rc.decode(rc.DecisionTarget, {**self.payload, "action": "approve"})
+
+    def test_the_batch_tells_two_runs_of_one_result_apart(self):
+        # The same content in another batch keeps its result id and version.
+        documents = [d.document_version_id for d in self.file.documents]
+        other = replace(self.file, batch=rc.Batch(rc.batch_id("another-run", documents), "another-run", self.file.batch.generated_at))
+        first, second = rc.decision_target(self.file, self.file.results[0]), rc.decision_target(other, other.results[0])
+        self.assertEqual(first.result_id, second.result_id)
+        self.assertEqual(first.result_version, second.result_version)
+        self.assertNotEqual(first, second)
+
+    def test_a_changed_result_gives_a_different_target(self):
+        changed = refreshed(replace(self.file, results=_replace_where(self.file.results, lambda r: r is self.file.results[0], band="Low", confidence=40)))
+        self.assertEqual(rc.decision_target(changed, changed.results[0]).result_id, self.target.result_id)
+        self.assertNotEqual(rc.decision_target(changed, changed.results[0]), self.target)
+
+
+class DisplayLabelTest(unittest.TestCase):
+    def setUp(self):
+        self.file = synthetic_results()
+        self.labels = rc.result_labels(self.file)
+
+    def test_every_result_has_one_distinct_label(self):
+        self.assertEqual(set(self.labels), {r.result_id for r in self.file.results})
+        self.assertEqual(len(set(self.labels.values())), len(self.file.results))
+
+    def test_label_reads_firm_leaf_and_view(self):
+        first = self.file.results[0]
+        self.assertEqual(self.labels[first.result_id], "Beta Partners / US Large Cap / Overweight")
+
+    def test_rows_that_read_alike_are_numbered_in_row_order(self):
+        alike = [r for r in rc.results_by_call(self.file) if r.firm == "Alpha Asset Management" and r.sub_asset_class == "Long-Dated Bonds" and r.view == "O"]
+        self.assertGreater(len(alike), 1)
+        total = len(alike)
+        self.assertEqual([self.labels[r.result_id] for r in alike],
+                         [f"Alpha Asset Management / Long-Dated Bonds / Overweight ({n} of {total})" for n in range(1, total + 1)])
+
+    def test_every_view_has_a_word(self):
+        self.assertEqual(set(rc.VIEW_WORDS), set(get_args(rc.View)))
+
+    def test_document_label(self):
+        document = self.file.documents[0]
+        self.assertEqual(rc.document_label(document), f"{document.firm} / {document.title}")
+
+    def test_labels_are_not_stored_in_the_file(self):
+        text = rc.dumps(self.file)
+        self.assertNotIn(self.labels[self.file.results[0].result_id], text)
+        self.assertEqual(rc.results_problems(self.file), [])
+
+    def test_stored_ids_are_whole(self):
+        pattern = re.compile(r"^(?:res|ver|bat)_[0-9a-f]{32}$")
+        self.assertRegex(self.file.batch.batch_id, pattern)
+        for result in self.file.results:
+            self.assertRegex(result.result_id, pattern)
+            self.assertRegex(result.result_version, pattern)
 
 
 class RegistryTest(unittest.TestCase):
