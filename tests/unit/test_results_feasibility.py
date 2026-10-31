@@ -32,6 +32,12 @@ class CoverageTableTest(unittest.TestCase):
         for path in ("Candidate.conflict", "Passage.checker.supports_view", "Passage.checker.forward_looking", "Passage.checker.asset_match"):
             self.assertEqual(feasibility.FIELD_COVERAGE[path][0], feasibility.UNRECOVERABLE, path)
 
+    def test_file_write_time_is_unrecoverable_from_pre_contract_runs(self):
+        qv3, control, producer, note = feasibility.FIELD_COVERAGE["Batch.generated_at"]
+        self.assertEqual((qv3, control), (feasibility.UNRECOVERABLE,) * 2)
+        self.assertEqual(producer, "results file writer")
+        self.assertIn("placeholder", note)
+
 
 class MeasurementTest(unittest.TestCase):
     def test_notes_classify_to_registered_kinds(self):

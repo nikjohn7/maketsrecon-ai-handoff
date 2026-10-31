@@ -423,7 +423,7 @@ primary call's. A firm's spelling in an audit can differ from its document's.
 
 ### `DecisionRef`
 
-Reserved for Task 10: `decisions_file` and `decision_id`. It defines no action, because
+Reserved for Task 10: `decisions_file` and a full `dec_` `decision_id`. It defines no action, because
 the client has not chosen the action set (`PRODUCT_PLAN.md` section 14). The machine writer
 leaves it null and never edits a result. No identifier, version or content hash covers it,
 so a decision can never change machine identity. The legacy crosscheck `agent_verdict` input
@@ -610,8 +610,8 @@ Each identifier is a prefix plus the first 32 hex characters of a SHA-256 over c
 
 `result_id` changes exactly when the view, leaf or contributing calls change, the triggers
 that require reconfirmation in `PRODUCT_PLAN.md` section 6. `result_version` also moves on a
-changed page, score or checker answer, so Task 10 can tell the two apart. A code commit moves
-neither when it changes no output.
+changed raw passage text, page, score or checker answer, so Task 10 can tell the two
+apart. A code commit moves neither when it changes no output.
 
 Identity normalization folds spacing and typography and keeps every word and number. It is
 deliberately not the quote matcher's normalization, which drops hyphens inside words and would

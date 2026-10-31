@@ -91,8 +91,17 @@ ResultVersion = Annotated[str, _Pattern(f"ver_{_HEX32}")]
 FailureId = Annotated[str, _Pattern(f"fai_{_HEX32}")]
 ProcessingId = Annotated[str, _Pattern(f"prc_{_HEX32}")]
 Sha256 = Annotated[str, _Pattern("[0-9a-f]{64}")]
-IsoDate = Annotated[str, _CalendarPattern(r"\d{4}-\d{2}-\d{2}")]
-UtcTimestamp = Annotated[str, _CalendarPattern(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")]
+# Gregorian dates, including century exceptions. datetime rejects year zero.
+_DATE_YEAR = r"(?!0000)[0-9]{4}"
+_LEAP_YEAR = r"(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:0[48]|[2468][048]|[13579][26])00)"
+_CALENDAR_DATE = (
+    rf"(?:{_DATE_YEAR}-(?:(?:01|03|05|07|08|10|12)-(?:0[1-9]|[12][0-9]|3[01])"
+    rf"|(?:04|06|09|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))|{_LEAP_YEAR}-02-29)"
+)
+IsoDate = Annotated[str, _CalendarPattern(_CALENDAR_DATE + r"(?![\s\S])")]
+UtcTimestamp = Annotated[str, _CalendarPattern(
+    _CALENDAR_DATE + r"T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z(?![\s\S])"
+)]
 Page = Annotated[int, _Range(1)]
 Offset = Annotated[int, _Range(0)]
 Ordinal = Annotated[int, _Range(0)]
@@ -748,7 +757,7 @@ class DecisionRef:
     always leaves it null, and no identifier, version or content hash covers it."""
 
     decisions_file: str
-    decision_id: str
+    decision_id: DecisionId
 
 
 @dataclass(frozen=True, slots=True)
@@ -1217,6 +1226,7 @@ def _passage_fingerprint(passage: Passage) -> list[Any]:
         passage.source_title,
         passage.evidence_key,
         passage.evidence_kind,
+        list(passage.spans),
         list(locator.cited_pages),
         list(locator.pages),
         list(locator.found_pages),
@@ -2104,6 +2114,8 @@ def _accounting_problems(results: ResultsFile, context: _Context) -> list[str]:
 
 def decision_target(results: ResultsFile, result: AuthoritativeResult) -> DecisionTarget:
     """The reference an analyst decision stores for one result in this file."""
+    if result not in results.results:
+        raise ResultsValidationError(["decision target: result must belong to the results file"])
     return DecisionTarget(results.batch.batch_id, result.result_id, result.result_version)
 
 

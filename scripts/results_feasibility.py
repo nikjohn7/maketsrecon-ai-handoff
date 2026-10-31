@@ -1449,7 +1449,7 @@ FIELD_COVERAGE: dict[str, tuple[str, str, str, str]] = {
     "ResultsFile.content_sha256": _coverage(UNRECOVERABLE, DERIVED, "results file writer", "qv3 lacks the candidates and calls it covers"),
     "Batch.batch_id": _coverage(DERIVED, DERIVED, "batch start"),
     "Batch.label": _coverage(SUPPLIED, SUPPLIED, "batch start", "the run name"),
-    "Batch.generated_at": _coverage(UNRECOVERABLE, DERIVED, "results file writer", "qv3 records no finish time; control: last recorded attempt"),
+    "Batch.generated_at": _coverage(UNRECOVERABLE, UNRECOVERABLE, "results file writer", "neither run wrote a results file; control builder uses the last attempt start as a placeholder, not the file-write time"),
     "ProcessingRef.processing_id": _coverage(DERIVED, DERIVED, "each stage"),
     "ProcessingRef.stage": _coverage(SUPPLIED, SUPPLIED, "each stage"),
     "ProcessingRef.code_commit": _coverage(SUPPLIED, SUPPLIED, "each stage", "run manifest"),
@@ -1659,6 +1659,8 @@ def render_report(qv3: Qv3Build, control: ControlBuild, schemes: dict[str, Any])
         f"A complete results file was built in memory: {len(control.results.documents)} documents, {len(control.results.candidates)} candidates, "
         f"{len(control.results.validated_calls)} validated calls, {len(control.results.passages)} passages, {len(control.results.decisions)} decisions, "
         f"{len(control.results.results)} results and {len(control.results.failures)} failures. It was not written to disk.",
+        "",
+        "`Batch.generated_at` is unrecoverable: the in-memory builder uses the last recorded attempt's start time only as a placeholder. Task 08 must record the actual results-file write time.",
         "",
         f"- Strict validation problems: {len(control.problems)}.",
         f"- JSON schema errors: {len(control.schema_errors)}.",

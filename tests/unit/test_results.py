@@ -19,6 +19,23 @@ DOC_PATH = REPO / "docs/RESULTS_CONTRACT.md"
 SECRET = "CONFIDENTIAL-CLIENT-QUOTE"
 
 
+def _display_module_imports(source):
+    """Find direct, aliased and relative imports of display-only modules."""
+    blocked = {"commentary", "pagecheck"}
+    qualified = {f"marketsrecon.{name}" for name in blocked}
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names if alias.name in qualified)
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if module in qualified or (node.level and module in blocked):
+                found.add(module)
+            if module == "marketsrecon" or (node.level and not module):
+                found.update(alias.name for alias in node.names if alias.name in blocked or alias.name == "*")
+    return found
+
+
 def _replace_where(records, match, **changes):
     return tuple(replace(item, **changes) if match(item) else item for item in records)
 
@@ -481,15 +498,23 @@ class LocatorWordingTest(unittest.TestCase):
         self.assertEqual(rc.locator_problems(passage), [])
 
     def test_results_module_never_reads_display_wording(self):
-        tree = ast.parse((REPO / "src/marketsrecon/results.py").read_text(encoding="utf-8"))
-        imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-        self.assertFalse(imported & {"marketsrecon.commentary", "marketsrecon.pagecheck"})
+        source = (REPO / "src/marketsrecon/results.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        self.assertFalse(_display_module_imports(source))
         display_only = {
             "locator_text", "display", "display_before_check", "display_text", "reviewer_notes", "full_commentary",
             "verbatim_evidence", "message", "source_display", "date_display", "rule_detail", "note",
         }
         read = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
         self.assertFalse(read & display_only, "results.py must not read display-only fields")
+
+    def test_display_import_guard_catches_import_forms(self):
+        for source in ("import marketsrecon.pagecheck as pc", "from marketsrecon import pagecheck as pc",
+                       "from marketsrecon.commentary import render as render_text", "from . import commentary as c",
+                       "from .pagecheck import strip_page", "from marketsrecon import *"):
+            with self.subTest(source=source):
+                self.assertTrue(_display_module_imports(source))
+        self.assertFalse(_display_module_imports("from marketsrecon import results as rc"))
 
     def test_no_contract_field_carries_a_page_only_in_wording(self):
         names = {item.name for item in fields(rc.Locator)}
@@ -535,9 +560,16 @@ class IdentifierTest(unittest.TestCase):
         self.assertNotEqual(rc.evidence_key("a", "b", self.QUOTE), rc.evidence_key("c", "b", self.QUOTE))
 
     def test_evidence_key_survives_a_changed_source_id(self):
-        # The document id moves with the slug; the evidence link must not.
-        self.assertNotEqual(rc.document_version_id("old", "a" * 64, None), rc.document_version_id("new", "a" * 64, None))
-        self.assertEqual(rc.evidence_key("a" * 64, None, self.QUOTE), rc.evidence_key("a" * 64, None, self.QUOTE))
+        build = SyntheticBuilder()
+        old = build.document("same", "Example", pdf=False)
+        new_source = "new-source-id"
+        new = replace(old, source_id=new_source, document_version_id=rc.document_version_id(new_source, old.source_sha256, old.pdf_sha256))
+        first = build.call(old, "Duration", "O", self.QUOTE[0])
+        second = build.call(new, "Duration", "O", self.QUOTE[0])
+        old_passage, new_passage = build.passages[-2:]
+        self.assertNotEqual(old.document_version_id, new.document_version_id)
+        self.assertNotEqual(first.passage_id, second.passage_id)
+        self.assertEqual(old_passage.evidence_key, new_passage.evidence_key)
 
     def test_a_changed_number_makes_a_new_identity(self):
         first = rc.candidate_id("doc_x", "c", "Duration", "O", ("A 3-5% rise in yields",), 0)
@@ -601,6 +633,22 @@ class IdentifierTest(unittest.TestCase):
         retained = result.lineage.contributing_call_ids[1]
         changed = {**calls, retained: replace(calls[retained], confidence=1)}
         self.assertNotEqual(rc.result_version(result, passages, changed, candidates), result.result_version)
+
+    def test_version_changes_for_normalization_equivalent_evidence_text(self):
+        file = synthetic_results()
+        result = file.results[0]
+        passage = next(p for p in file.passages if p.passage_id == result.passage_ids[0])
+        call = next(c for c in file.validated_calls if c.call_id == passage.call_id)
+        candidate = next(c for c in file.candidates if c.candidate_id == call.candidate_id)
+        spans = (passage.spans[0] + " ", *passage.spans[1:])
+        self.assertEqual(rc.normalized_spans(spans), rc.normalized_spans(passage.spans))
+        changed = replace(file,
+            passages=_replace_where(file.passages, lambda p: p is passage, spans=spans),
+            candidates=_replace_where(file.candidates, lambda c: c is candidate, evidence_spans=spans))
+        changed = refreshed(changed)
+        self.assertEqual(rc.results_problems(changed), [])
+        self.assertEqual(changed.results[0].result_id, result.result_id)
+        self.assertNotEqual(changed.results[0].result_version, result.result_version)
 
     def test_version_ignores_display_ordering_and_the_overlay_reference(self):
         file = synthetic_results()
@@ -777,6 +825,17 @@ class DecisionTargetTest(unittest.TestCase):
         self.assertEqual(rc.decision_target(changed, changed.results[0]).result_id, self.target.result_id)
         self.assertNotEqual(rc.decision_target(changed, changed.results[0]), self.target)
 
+    def test_target_rejects_a_result_absent_from_the_file(self):
+        other = replace(self.file, results=self.file.results[1:])
+        with self.assertRaisesRegex(rc.ResultsValidationError, "must belong to the results file"):
+            rc.decision_target(other, self.file.results[0])
+
+    def test_target_rejects_a_stale_version_of_a_current_result(self):
+        changed = refreshed(replace(self.file, results=_replace_where(
+            self.file.results, lambda r: r is self.file.results[0], band="Low", confidence=40)))
+        with self.assertRaisesRegex(rc.ResultsValidationError, "must belong to the results file"):
+            rc.decision_target(changed, self.file.results[0])
+
 
 class DisplayLabelTest(unittest.TestCase):
     def setUp(self):
@@ -943,7 +1002,13 @@ class ReviewFindingsTest(unittest.TestCase):
                 changed = replace(self.file, results=_replace_where(
                     self.file.results, lambda r: r is holder, review_reasons=reasons, review_status=rc.derive_review_status(reasons),
                 ))
-                self._assert_problem(changed, "reason")
+                removed = next(x for x in holder.review_reasons if x.code == code)
+                if removed.decision_id:
+                    decision = next(d for d in self.file.decisions if d.decision_id == removed.decision_id)
+                    expected = f"decision {decision.kind} needs its review reason"
+                else:
+                    expected = f"a contributing call needs its {code} reason"
+                self._assert_problem(changed, expected)
 
     def test_a_low_score_cannot_be_silently_unflagged(self):
         holder = next(r for r in self.file.results if r.review_status == "strong_review")
@@ -1294,6 +1359,77 @@ class SchemaFileTest(unittest.TestCase):
         boolean = json.loads(json.dumps(self.payload)); boolean["results"][0]["confidence"] = True; cases.append(boolean)
         for case in cases:
             self.assertTrue(json_schema_errors(self.schema, case))
+
+    def test_calendar_dates_agree_with_decoder(self):
+        for date, valid in (("0001-01-01", True), ("9999-12-31", True),
+                            ("2000-02-29", True), ("2024-02-29", True),
+                            ("1900-02-29", False), ("2100-02-29", False),
+                            ("2023-02-29", False), ("2024-04-31", False),
+                            ("2024-02-30", False), ("0000-01-01", False),
+                            ("2024-00-01", False), ("2024-01-00", False),
+                            ("2024-01-01\n", False)):
+            with self.subTest(date=date):
+                payload = json.loads(json.dumps(self.payload))
+                payload["documents"][0]["date_iso"] = date
+                self.assertEqual(not json_schema_errors(self.schema, payload), valid)
+                if valid:
+                    rc.parse_results(json.dumps(payload))
+                else:
+                    with self.assertRaises(rc.ResultsValidationError):
+                        rc.parse_results(json.dumps(payload))
+
+    def test_decision_reference_requires_full_id(self):
+        for identifier, valid in (("dec_" + "a" * 32, True), ("overlay-1", False),
+                                  ("dec_" + "a" * 31, False), ("dec_" + "A" * 32, False)):
+            with self.subTest(identifier=identifier):
+                ref = {"decisions_file": "decisions.jsonl", "decision_id": identifier}
+                payload = json.loads(json.dumps(self.payload))
+                payload["results"][0]["decision_ref"] = ref
+                self.assertEqual(not json_schema_errors(self.schema, payload), valid)
+                if valid:
+                    rc.decode(rc.DecisionRef, ref)
+                else:
+                    with self.assertRaises(rc.ResultsValidationError):
+                        rc.decode(rc.DecisionRef, ref)
+
+    def test_calendar_timestamps_agree_with_decoder(self):
+        for timestamp, valid in (("0001-01-01T00:00:00Z", True),
+                                 ("9999-12-31T23:59:59Z", True),
+                                 ("2000-02-29T12:34:56Z", True),
+                                 ("1900-02-29T12:34:56Z", False),
+                                 ("2026-02-30T12:34:56Z", False),
+                                 ("2026-01-01T24:00:00Z", False),
+                                 ("2026-01-01T23:60:00Z", False),
+                                 ("2026-01-01T23:59:60Z", False),
+                                 ("2026-01-01T00:00:00Z\n", False)):
+            with self.subTest(timestamp=timestamp):
+                payload = json.loads(json.dumps(self.payload))
+                payload["batch"]["generated_at"] = timestamp
+                self.assertEqual(not json_schema_errors(self.schema, payload), valid)
+                if valid:
+                    rc.parse_results(json.dumps(payload))
+                else:
+                    with self.assertRaises(rc.ResultsValidationError):
+                        rc.parse_results(json.dumps(payload))
+
+    def test_schema_integer_and_strict_decoder_have_distinct_rules(self):
+        self.payload["results"][0]["confidence"] = 90.0
+        self.assertEqual(json_schema_errors(self.schema, self.payload), [])
+        with self.assertRaisesRegex(rc.ResultsValidationError, "must be an integer"):
+            rc.decode(rc.ResultsFile, self.payload)
+        for value in (90.5, float("inf"), float("nan"), True):
+            with self.subTest(value=value):
+                self.assertTrue(json_schema_errors({"type": "integer"}, value))
+
+    def test_schema_and_decoder_reject_final_newline_in_identifier(self):
+        self.payload["results"][0]["result_id"] += "\n"
+        self.assertTrue(json_schema_errors(self.schema, self.payload))
+        with self.assertRaisesRegex(rc.ResultsValidationError, "does not match the required format"):
+            rc.decode(rc.ResultsFile, self.payload)
+
+    def test_unanchored_schema_pattern_is_not_silently_misinterpreted(self):
+        with self.assertRaisesRegex(ValueError, "only anchored"):
+            json_schema_errors({"type": "string", "pattern": "foo"}, "foo")
 
     def test_schema_ships_with_the_package(self):
         self.assertIn('"results_schema.json"', (REPO / "pyproject.toml").read_text(encoding="utf-8"))

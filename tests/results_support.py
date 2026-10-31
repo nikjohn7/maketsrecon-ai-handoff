@@ -3,14 +3,16 @@
 Every value in the synthetic file is invented; nothing is client data.
 
 `jsonschema` is not a project dependency, and adding one needs a recorded decision.
-The evaluator covers exactly the keywords `results_schema.json` uses, and fails on any
-other, so the committed schema is exercised rather than only stored.
+The evaluator covers the keywords and anchored regex forms in `results_schema.json`,
+not arbitrary JSON Schema or ECMAScript regexes. Unsupported keywords and unanchored
+patterns fail visibly, so the committed schema is exercised rather than only stored.
 """
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
 import hashlib
+import math
 import re
 from typing import Any
 
@@ -29,7 +31,7 @@ _TYPES = {
     "string": lambda value: isinstance(value, str),
     "boolean": lambda value: isinstance(value, bool),
     "null": lambda value: value is None,
-    "integer": lambda value: isinstance(value, int) and not isinstance(value, bool),
+    "integer": lambda value: not isinstance(value, bool) and (isinstance(value, int) or (isinstance(value, float) and math.isfinite(value) and value.is_integer())),
     "number": lambda value: isinstance(value, (int, float)) and not isinstance(value, bool),
 }
 
@@ -55,8 +57,14 @@ def _errors(schema: dict[str, Any], value: Any, path: str, root: dict[str, Any])
     errors: list[str] = []
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path}: not an allowed value")
-    if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
-        errors.append(f"{path}: does not match its pattern")
+    if "pattern" in schema and isinstance(value, str):
+        pattern = schema["pattern"]
+        # This schema uses only anchored patterns. ECMAScript's $ does not
+        # match before a final newline as Python's re.search would.
+        if not pattern.startswith("^") or not pattern.endswith("$"):
+            raise ValueError("only anchored schema patterns are supported")
+        if not re.fullmatch(pattern, value, flags=re.ASCII):
+            errors.append(f"{path}: does not match its pattern")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if "minimum" in schema and value < schema["minimum"]:
             errors.append(f"{path}: below the minimum")
