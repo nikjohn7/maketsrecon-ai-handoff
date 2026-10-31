@@ -30,6 +30,7 @@ critical case. No deployment or client application exists.
 ## Recent Changes
 
 - 2026-10-31: Fixed review findings in source identity matching, grid page citations and control dispatch: plans bind the first live request and named inputs, ambient API credentials block dispatch, and failed or blocked attempts retain auditable journals. Approval records use dated paraphrases; synthetic tests and required qv3 gates passed.
+- 2026-10-31: Ran the authorized one-off TypeSafe Jev trial on synthetic and real recorded data (`tasks/11-jev-feasibility-trial.md`). No product change; Jev should not replace the checker, and a cited-page claim check is the strongest candidate.
 - 2026-10-28: Completed Task 06 and Task 04/M1: column-ordered page-check fallback and Duration sibling near-leaf lane (separate policy commits), corrected-control harness with exact-reuse rules, 7 authorized live launches, full no-model replay and a clean critical screen; Tikehau resolves to one reviewed Duration U call with both passages on p.5.
 - 2026-10-28: Preserved duplicate-evidence qualifications and review flags and verified source reassembly from saved responses.
 - 2026-10-28: Completed authorized control continuation and historical full recorded replay; verified separate historical/new usage accounting and unchanged POC.
