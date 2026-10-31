@@ -124,18 +124,20 @@ def test_unchecked_grouped_segment_keeps_its_rendered_locator():
     snapshots = {("s", candidate.chunk_id): quote * 40}
     verdicts = {}
     sources = {"s": SourceInfo("s", "Firm", "", "Title", "", ""),
-               "other": SourceInfo("other", "Firm", "", "Companion", "", "")}
+               "other": SourceInfo("other", "Firm", "31/12/2026", "Companion", "", "")}
     result = assemble_candidates([candidate], sources=sources, taxonomy=load_taxonomy(),
                                   snapshots=snapshots, verdicts=verdicts, group_map={"s": "g", "other": "g"})
     segment = result.commentaries[0].segments[0]
     records = source_records_from_assembly(processing=processing, documents={"s": doc}, candidates=[candidate],
         scored_calls=result.scored_calls, verdicts=verdicts, snapshots=snapshots, page_counts={},
         decisions=result.decisions, survivors=result.survivors, failures=result.failures, checks={},
-        segment_locators={id(candidate): segment.locator}, checker_attempts={"s": ("d" * 32, 3)})
+        segment_locators={id(candidate): segment.locator}, checker_attempts={"s": ("d" * 32, 3)},
+        source_infos=sources, group_map={"s": "g", "other": "g"})
     assert records.passages[0].page_outcome == "not_checked"
     assert records.passages[0].locator.display == "p.1 (Title)"
     assert records.passages[0].checker.status == "missing"
     assert records.passages[0].checker.model_record == rc.ModelRecordRef("d" * 32, 3)
+    assert records.rows[0].group_date_iso == "2026-12-31"
 
 
 def test_arbiter_record_reference_survives_assembly(tmp_path):
@@ -157,3 +159,14 @@ def test_arbiter_record_reference_survives_assembly(tmp_path):
         arbiter=arbiter)
     assert result.decisions[0].kind == "assembly_arbiter"
     assert result.decisions[0].model_attempt[1] == 1
+
+
+def test_failed_companion_metadata_keeps_valid_date_tokens():
+    from marketsrecon.source_producer import group_input_date
+
+    assert group_input_date("31/12/2026 09:00") == "2026-12-31"
+    assert group_input_date("published 01/02/2026; revised 03/04/2026") == "2026-04-03"
+    assert group_input_date("31/02/2026") is None
+    assert group_input_date("") is None
+    for text in ("x31/12/2026x", "131/12/2026", "31/12/20261"):
+        assert group_input_date(text) is None

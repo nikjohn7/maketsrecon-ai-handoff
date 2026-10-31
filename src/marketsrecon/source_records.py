@@ -14,6 +14,9 @@ class SourceRow:
     displaced_call_ids: tuple[rc.CallId, ...]
     decision_ids: tuple[rc.DecisionId, ...]
     review_reasons: tuple[rc.ReviewReason, ...]
+    # Source-stage recency for a companion group, including a failed member
+    # that has no document version. Internal only; never a second final call.
+    group_date_iso: rc.IsoDate | None = None
 
 
 @dataclass(frozen=True, slots=True)

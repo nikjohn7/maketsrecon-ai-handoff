@@ -17,6 +17,24 @@ from .normalize import normalize_firm
 from .source_records import SourceRecords, SourceRow
 
 
+def iso_date(text: str) -> str | None:
+    """Parse a source-stage day-first date once, rejecting impossible dates."""
+    match = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text.strip())
+    if match:
+        try:
+            return date(int(match[3]), int(match[2]), int(match[1])).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def group_input_date(text: str) -> str | None:
+    """Preserve legacy date tokens on failed source metadata, as valid dates."""
+    parsed = [value for match in re.finditer(r"\b\d{1,2}/\d{1,2}/\d{4}\b", text)
+              if (value := iso_date(match.group(0))) is not None]
+    return max(parsed, default=None)
+
+
 def document_for_ingested(ingested: IngestedSource, group_id: str | None = None) -> rc.DocumentVersion:
     """Bind an ingested source to hashes of the actual submitted files."""
     source = ingested.source
@@ -28,13 +46,7 @@ def document_for_ingested(ingested: IngestedSource, group_id: str | None = None)
         pdf = ingested.native_source_path
     pdf_hash = hashlib.sha256(pdf.read_bytes()).hexdigest() if pdf is not None else None
     identifier = rc.document_version_id(source.source_id, source_hash, pdf_hash)
-    match = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", source.date.strip())
-    parsed = None
-    if match:
-        try:
-            parsed = date(int(match[3]), int(match[2]), int(match[1])).isoformat()
-        except ValueError:
-            pass
+    parsed = iso_date(source.date)
     return rc.DocumentVersion(
         identifier, source.source_id, source.firm, normalize_firm(source.firm), source.source,
         source.url, source.source_type, source.date, parsed,
@@ -173,7 +185,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         stage_processing: dict[str, rc.ProcessingRef] | None = None,
         source_infos: dict | None = None, segment_locators: dict[int, str] | None = None,
         visual_attempts: dict[int, tuple[str, int] | None] | None = None,
-        checker_attempts: dict[str, tuple[str, int] | None] | None = None) -> SourceRecords:
+        checker_attempts: dict[str, tuple[str, int] | None] | None = None,
+        group_map: dict[str, str] | None = None) -> SourceRecords:
     """Materialize stage facts captured before the legacy rows are rendered."""
     from .assemble import _Selected, validation_key
 
@@ -267,8 +280,16 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
                     add("shared_evidence_kept_separate", decision_id=decision.decision_id)
                 if any(m.role == "dropped" for m in others):
                     add("shared_evidence_most_compelling", decision_id=decision.decision_id)
+        group = (group_map or {}).get(selected.scored.candidate.source_id)
+        group_dates = []
+        for sid, info in (source_infos or {}).items():
+            if group is not None and (group_map or {}).get(sid) == group:
+                parsed = documents[sid].date_iso if sid in documents else group_input_date(info.date)
+                if parsed is not None:
+                    group_dates.append(parsed)
         rows.append(SourceRow(held[0], tuple(held), tuple(dict.fromkeys(displaced)),
-                              tuple(d.decision_id for d in linked), tuple(reasons)))
+                              tuple(d.decision_id for d in linked), tuple(reasons),
+                              max(group_dates, default=None)))
 
     occurrences = Counter()
     failure_records = []

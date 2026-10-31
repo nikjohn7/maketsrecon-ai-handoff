@@ -489,6 +489,7 @@ def run_pipeline(
                               "candidates": all_candidates, "verdicts": verdicts,
                               "snapshots": snapshots, "page_counts": page_counts,
                               "stage_processing": stage_processing, "source_infos": source_infos,
+                              "group_map": group_map,
                               "visual_attempts": visual_attempts, "checker_attempts": checker_attempts},
     )
     with (run_dir / "manifest.md").open("a", encoding="utf-8") as handle:
