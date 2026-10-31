@@ -44,7 +44,7 @@ import csv
 import json
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -153,6 +153,9 @@ class Row:
     quote_match: str
     source_file: str
     index: int
+    structured_date: tuple[int, int, int] | None = None
+    has_structured_date: bool = False
+    structured_origin: str | None = None
 
 
 _REQUIRED_COLUMNS = frozenset({"Firm", "Sub-Asset Class", "View"})
@@ -242,6 +245,19 @@ def multi_row_keys(groups: dict[tuple[str, str], list[Row]]) -> list[tuple[str, 
 class Verdict:
     verdict: str
     reason: str
+    model_record: object | None = None
+
+
+def _model_record(result):
+    """Reference the successful recorded attempt without storing machine paths."""
+    from marketsrecon.results import ModelRecordRef
+    if not result.record_paths:
+        return None
+    try:
+        record = json.loads(result.record_paths[-1].read_text(encoding="utf-8"))
+        return ModelRecordRef(record["call_id"], record["attempt"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RecordingError("could not read the recorded reconciliation attempt") from exc
 
 
 _SCOPE_FAILED_REASON = "scope gate failed; degraded to needs_human"
@@ -333,10 +349,9 @@ def scope_verdicts(
         return {i: Verdict(VERDICT_NEEDS_HUMAN, _SCOPE_FAILED_REASON) for i in range(len(groups))}
 
     payload: dict[int, Verdict] = result.payload
-    return {
-        i: payload.get(i, Verdict(VERDICT_NEEDS_HUMAN, _SCOPE_FAILED_REASON))
-        for i in range(len(groups))
-    }
+    reference = _model_record(result)
+    return {i: replace(payload.get(i, Verdict(VERDICT_NEEDS_HUMAN, _SCOPE_FAILED_REASON)), model_record=reference)
+            for i in range(len(groups))}
 
 
 # --------------------------------------------------------------------------- #
@@ -375,7 +390,13 @@ def _merged_commentary_columns(ordered: list[Row]) -> dict[str, str]:
     merged row: every member's segments, primary first, each labeled by its
     source title; reviewer notes joined. Members' structured columns are used
     when present and parsed from Full Commentary for legacy rows."""
-    return row_columns(merge_commentaries([commentary_from_row(r.raw) for r in ordered]))
+    columns = row_columns(merge_commentaries([commentary_from_row(r.raw) for r in ordered]))
+    if all(row.structured_origin is not None for row in ordered):
+        from marketsrecon.results import derive_row_origin
+        origins = [origin for row in ordered for origin in (
+            ("markdown", "pdf") if row.structured_origin == "both" else (row.structured_origin,))]
+        columns["evidence_origin"] = derive_row_origin(origins)
+    return columns
 
 
 def merge_same_view(members: list[Row]) -> tuple[dict[str, str], Row, list[Row]]:
@@ -423,7 +444,7 @@ def resolve_conflict(members: list[Row]) -> tuple[Row | None, str, str]:
     None winner means rule 4 (needs_human): keep every row.
     """
     # Rule 1 - recency (only when EVERY row is dated and one date is strictly newest).
-    dated = [(row, _row_date(row.date)) for row in members]
+    dated = [(row, row.structured_date if row.has_structured_date else _row_date(row.date)) for row in members]
     if all(parts is not None for _, parts in dated):
         newest = max(parts for _, parts in dated)  # type: ignore[type-var]
         winners = [row for row, parts in dated if parts == newest]
@@ -520,6 +541,7 @@ class KeyDecision:
     per_row_action: dict[int, str]  # id(row) -> audit action
     surviving_pointer: str
     failures: tuple[ReconcileFailure, ...]
+    rule_detail: str = ""
 
 
 @dataclass
@@ -539,6 +561,9 @@ class ReconcileResult:
     near_leaf: "NearLeafResult | None" = None
     recording_context: RecordingContext | None = None
     stage_provenance: dict | None = None
+    results_tracker: object | None = None
+    tracked_rows: list | None = None
+    projection_taxonomy: Taxonomy | None = None
 
 
 def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> KeyDecision:
@@ -553,7 +578,7 @@ def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> Key
         clean call - the reader sees both rows and why both stand."""
         for row in members:
             out = dict(row.raw)
-            if (out.get("review_flag") or "none") == "none":
+            if (row.review_flag or "none") == "none":
                 out["review_flag"] = "review"
             others = "; ".join(
                 f"{m.view} in '{m.source_title}'" + (f" ({m.date})" if m.date else "")
@@ -629,7 +654,7 @@ def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> Key
         + f" on the same asset{distinct_tag}; this row kept by {rule} ({detail}), "
         "the other view is listed in the failures file.",
     )
-    if (out.get("review_flag") or "none") == "none":
+    if (winner.review_flag or "none") == "none":
         out["review_flag"] = "review"
     emit[id(winner)] = out
     per_row_action[id(winner)] = ACTION_WINNER
@@ -645,7 +670,7 @@ def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> Key
         )
     return KeyDecision(
         firm, leaf, tuple(members), scope, "superseded", rule,
-        emit, per_row_action, winner.source_title, tuple(failures),
+        emit, per_row_action, winner.source_title, tuple(failures), detail,
     )
 
 
@@ -718,6 +743,56 @@ def run_reconcile(
     )
     captured = provenance.capture_stage(paths)
     rows = load_rows(paths)
+    # The sidecar carries source decisions and call identities without changing
+    # the CSV or the model-visible input. Saved legacy outputs have no sidecar.
+    from marketsrecon.source_records import parse_source_records
+    sidecars = [path.parent / "source_records.json" for path in paths]
+    tracker = None
+    tracks = None
+    if any(path.exists() for path in sidecars):
+        if not all(path.is_file() for path in sidecars):
+            raise ReconcileError("source records are missing for one or more inputs")
+        from marketsrecon import results as rc
+        from marketsrecon.result_producer import Tracker, Tracked, processing_ref
+        sources = [parse_source_records(path.read_text(encoding="utf-8")) for path in sidecars]
+        links = [link for source in sources for link in source.rows]
+        if len(links) != len(rows):
+            raise ReconcileError("source record row count does not match input CSVs")
+        tracker = Tracker(sources, processing_ref(captured, engine, model, effort, near_leaf))
+        enriched = []
+        for row, link in zip(rows, links, strict=True):
+            try:
+                call = tracker.calls[link.primary_call_id]
+                candidate = tracker.candidates[call.candidate_id]
+                document = tracker.documents[candidate.document_version_id]
+                dates = [tracker.documents[tracker.candidates[tracker.calls[cid].candidate_id].document_version_id].date_iso
+                         for cid in link.contributing_call_ids]
+                date = max((tuple(int(part) for part in value.split("-")) for value in dates if value), default=None)
+            except (KeyError, ValueError) as exc:
+                raise ReconcileError("invalid source record references or dates") from exc
+            if (row.firm_key, row.leaf, row.view, row.confidence, row.band, row.basis) != (
+                document.firm_key, candidate.sub_asset_class, candidate.view, call.confidence, call.band, candidate.basis
+            ):
+                raise ReconcileError("source record does not match its input row")
+            status = rc.derive_review_status(link.review_reasons)
+            if row.review_flag != status:
+                raise ReconcileError("source record review status does not match its input row")
+            from marketsrecon.commentary import Commentary, Segment
+            from marketsrecon.csvio import clean_cell
+            passages = [tracker.passages[tracker.calls[cid].passage_id] for cid in link.contributing_call_ids]
+            rendered = row_columns(Commentary(tuple(Segment(p.source_title, p.locator.display, p.reasoning,
+                                                             " ... ".join(p.spans)) for p in passages),
+                                               row.raw.get("Reviewer Notes", "")))
+            if any(clean_cell(row.raw.get(name, "")) != clean_cell(rendered[name])
+                   for name in ("Reasoning", "Verbatim Evidence", "Locator", "Full Commentary")):
+                raise ReconcileError("source record passages do not match their input row")
+            origin = rc.derive_row_origin(p.evidence_origin for p in passages)
+            if row.raw.get("evidence_origin") != origin:
+                raise ReconcileError("source record evidence origin does not match its input row")
+            enriched.append(replace(row, review_flag=status, structured_date=date, has_structured_date=True,
+                                    structured_origin=origin))
+        rows = enriched
+        tracks = {id(row): Tracked.source(link) for row, link in zip(rows, links, strict=True)}
     groups = group_rows(rows)
     multi_keys = multi_row_keys(groups)
     multi_groups = [groups[key] for key in multi_keys]
@@ -734,21 +809,28 @@ def run_reconcile(
     for i, key in enumerate(multi_keys):
         members = groups[key]
         decision = _decide_key(members[0].firm, members[0].leaf, members, verdicts[i])
+        if tracker is not None:
+            tracker.exact(decision, tracks)
         decisions.append(decision)
         decision_by_key[key] = decision
 
     # Emit reconciled rows in original input order: single-row keys pass through;
     # multi-row keys emit only their surviving row(s) at each member's position.
     output_rows: list[dict[str, str]] = []
+    output_tracks = []
     for row in rows:
         key = (row.firm_key, row.leaf)
         decision = decision_by_key.get(key)
         if decision is None:
             output_rows.append(dict(row.raw))
+            if tracker is not None:
+                output_tracks.append(tracks[id(row)])
             continue
         emitted = decision.emit.get(id(row))
         if emitted is not None:
             output_rows.append(emitted)
+            if tracker is not None:
+                output_tracks.append(tracks[id(row)])
 
     failures = [failure for decision in decisions for failure in decision.failures]
 
@@ -758,14 +840,33 @@ def run_reconcile(
         near_leaf_result = run_near_leaf(
             output_rows, taxonomy=tax, engine=engine, model=model,
             effort=effort, runner=runner, use_llm=use_llm, context=context,
+            tracker=tracker, tracked_rows=output_tracks if tracker is not None else None,
         )
+        if tracker is not None:
+            near_tracks = {id(row): track for row, track in zip(near_leaf_result.input_rows, output_tracks, strict=True)}
+            for decision, verdict in zip(near_leaf_result.decisions, near_leaf_result.verdicts, strict=True):
+                tracker.near(decision, verdict, near_tracks)
+            emit = {key: value for decision in near_leaf_result.decisions for key, value in decision.emit.items()}
+            output_tracks = [near_tracks[id(row)] for row in near_leaf_result.input_rows
+                             if id(row) not in emit or emit[id(row)] is not None]
         # The near-leaf pass consumes the exact-reconciled rows and returns the new
         # master; its failures fold in alongside the exact-pass ones.
         output_rows = near_leaf_result.output_rows
         failures = failures + near_leaf_result.failures
 
+    if tracker is not None:
+        for raw, track in zip(output_rows, output_tracks, strict=True):
+            status = rc.derive_review_status(track.reasons)
+            origin = rc.derive_row_origin(tracker.passages[tracker.calls[cid].passage_id].evidence_origin
+                                          for cid in track.contributing)
+            if raw.get("review_flag") != status or raw.get("evidence_origin") != origin:
+                raise ReconcileError("structured review status or evidence origin differs from the legacy row")
+            raw["review_flag"], raw["evidence_origin"] = status, origin
+
     return ReconcileResult(
         recording_context=context, stage_provenance=captured,
+        results_tracker=tracker, tracked_rows=output_tracks if tracker is not None else None,
+        projection_taxonomy=(tax if near_leaf else None),
         output_rows=output_rows,
         audit_rows=_audit_rows(decisions),
         failures=failures,
@@ -1014,6 +1115,7 @@ class NearLeafVerdict:
     groups: tuple[NearLeafGroup, ...]
     failed: bool = False
     reason: str = ""
+    model_record: object | None = None
 
 
 _NL_FAILED_REASON = "near-leaf judge failed; cluster degraded to needs_human"
@@ -1182,14 +1284,16 @@ def nearleaf_verdicts(
                 parser=parse_nearleaf, context=context,
             )
             payload: dict[int, NearLeafVerdict] = result.payload
+            reference = _model_record(result)
         except RecordingError:
             raise
         except Exception:  # noqa: BLE001 - a failed batch degrades its clusters, never crashes
             payload = {}
+            reference = None
         for local_id, global_i in enumerate(batch):
-            out[global_i] = payload.get(
+            out[global_i] = replace(payload.get(
                 local_id, NearLeafVerdict((), failed=True, reason=_NL_FAILED_REASON)
-            )
+            ), model_record=reference)
     return out
 
 
@@ -1254,7 +1358,7 @@ def _keep_cluster(
     audits: list[NearLeafRowAudit] = []
     for row in cluster.rows:
         out = dict(row.raw)
-        if force_review and (out.get("review_flag") or "none") == "none":
+        if force_review and (row.review_flag or "none") == "none":
             out["review_flag"] = "review"
         emit[id(row)] = out
         audits.append(
@@ -1506,6 +1610,9 @@ class NearLeafResult:
     superseded_count: int
     kept_count: int
     needs_human_count: int
+    decisions: tuple[NearLeafClusterDecision, ...] = ()
+    verdicts: tuple[NearLeafVerdict, ...] = ()
+    input_rows: tuple[Row, ...] = ()
 
 
 NEARLEAF_AUDIT_COLUMNS = (
@@ -1553,12 +1660,20 @@ def run_near_leaf(
     runner: Runner | None = None,
     context: RecordingContext | None = None,
     use_llm: bool = True,
+    tracker=None,
+    tracked_rows=None,
 ) -> NearLeafResult:
     """Near-leaf pass over the EXACT-reconciled rows. Generates candidates, builds
     per-firm clusters, judges each with the LLM, applies the partition
     deterministically (fail-closed), and emits reconciled rows + failures + audit +
     the standalone coverage advisory. Rows outside any cluster pass through."""
     rows = [row_from_raw(raw, "reconciled", i) for i, raw in enumerate(exact_output_rows)]
+    if tracker is not None:
+        from marketsrecon import results as rc
+        rows = [replace(row, review_flag=rc.derive_review_status(track.reasons),
+                        structured_origin=rc.derive_row_origin(
+                            tracker.passages[tracker.calls[cid].passage_id].evidence_origin for cid in track.contributing))
+                for row, track in zip(rows, tracked_rows, strict=True)]
     candidates = generate_candidates(rows, taxonomy)
     clusters = build_clusters(rows, candidates, taxonomy)
     verdicts = nearleaf_verdicts(
@@ -1601,6 +1716,7 @@ def run_near_leaf(
         superseded_count=superseded,
         kept_count=kept,
         needs_human_count=needs_human,
+        decisions=tuple(decisions), verdicts=tuple(verdicts[i] for i in range(len(clusters))), input_rows=tuple(rows),
     )
 
 
@@ -1718,6 +1834,39 @@ def render_summary(result: ReconcileResult, paths: list[Path]) -> str:
 def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> dict[str, Path]:
     """Write output.csv, reconcile-audit.csv, reconcile-summary.md, and the
     reconcile failure rows (client-shaped, for inspection / combine)."""
+    if result.results_tracker is not None:
+        from marketsrecon import result_projection, results as rc
+        from marketsrecon.csvio import clean_cell
+        from marketsrecon.recording import atomic_json
+        records = result.results_tracker.finish(
+            [row_from_raw(raw, "reconciled", i) for i, raw in enumerate(result.output_rows)],
+            result.tracked_rows, result.recording_context.run_id,
+        )
+        output = result_projection.output_rows(records)
+        audit = result_projection.exact_audit_rows(records)
+        reconcile_failures = result_projection.failure_client_rows(records)[1]
+        comparisons = [("output", result.output_rows, output, OUTPUT_COLUMNS),
+                       ("exact audit", result.audit_rows, audit, AUDIT_COLUMNS),
+                       ("reconcile failures", [f.client_row() for f in result.failures], reconcile_failures, CLIENT_FAILURE_COLUMNS)]
+        if result.near_leaf is not None:
+            near_audit = result_projection.near_leaf_audit_rows(records)
+            coverage = result_projection.coverage_rows(records, result.projection_taxonomy or load_taxonomy())
+            comparisons.append(("near-leaf audit", result.near_leaf.audit_rows, near_audit, NEARLEAF_AUDIT_COLUMNS))
+            comparisons.append(("coverage advisory", result.near_leaf.coverage_rows, coverage, COVERAGE_COLUMNS))
+        for name, legacy, projected, columns in comparisons:
+            if len(legacy) != len(projected) or any(
+                clean_cell(a.get(col, "")) != clean_cell(b.get(col, ""))
+                for a, b in zip(legacy, projected) for col in columns
+            ):
+                raise ReconcileError(f"authoritative {name} projection differs from legacy output")
+        # Publish only validated, fully projected records. An interrupted write
+        # cannot expose a partial results file.
+        atomic_json(out_dir / "results.json", rc.to_plain(records))
+        result.output_rows = output
+        result.audit_rows = audit
+        if result.near_leaf is not None:
+            result.near_leaf.audit_rows = near_audit
+            result.near_leaf.coverage_rows = coverage
     out_dir.mkdir(parents=True, exist_ok=True)
 
     output_path = write_csv(out_dir / "output.csv", OUTPUT_COLUMNS, result.output_rows, spreadsheet_safe=False)

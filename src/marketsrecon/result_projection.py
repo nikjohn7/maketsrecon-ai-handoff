@@ -116,3 +116,20 @@ def near_leaf_audit_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
                          "mapping_action": "needs_human" if m.role == "kept_unresolved" else m.role,
                          "review_required": "false" if m.role == "kept" else "true", "mapping_reason": d.reason})
     return rows
+
+
+def coverage_rows(data: rc.ResultsFile, taxonomy) -> list[dict[str, str]]:
+    """Rebuild the pre-near-leaf population from decisions and untouched results."""
+    from marketsrecon import reconcile
+    near = [d for d in data.decisions if d.kind.startswith("reconcile_near_leaf")]
+    before = [reconcile.row_from_raw({"Firm": m.firm_display, "Sub-Asset Class": m.sub_asset_class,
+                                      "View": m.view}, "contract", i)
+              for d in near for i, m in enumerate(d.members)]
+    near_ids = {d.decision_id for d in near}
+    for result in data.results:
+        if not near_ids.intersection(result.lineage.decision_ids):
+            before.append(reconcile.row_from_raw({"Firm": result.firm, "Sub-Asset Class": result.sub_asset_class,
+                                                  "View": result.view}, "contract", len(before)))
+    merged = [frozenset(m.sub_asset_class for m in d.members) for d in near
+              if d.kind in ("reconcile_near_leaf_merge", "reconcile_near_leaf_supersede")]
+    return reconcile.coverage_advisory(before, taxonomy, merged)
