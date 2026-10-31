@@ -783,6 +783,10 @@ class RunPipelineOutRootTest(unittest.TestCase):
 
             self.assertEqual(out_root / "pf-01", run_dir)
             self.assertTrue((out_root / "pf-01" / "output.csv").exists())
+            from marketsrecon.source_records import parse_source_records
+            sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(result.output_rows), len(sidecar.rows))
+            self.assertTrue(sidecar.candidates[0].model_record)
             self.assertTrue((out_root / "work" / "pf-01" / "fixture-doc").is_dir())
             # Nothing leaked into the default trees.
             self.assertFalse((Path(temp_dir) / "runs").exists())
@@ -911,6 +915,9 @@ class RunPipelineIngestFaultToleranceTest(unittest.TestCase):
                 failure_rows = list(csv.DictReader(handle))
             client_text = (run_dir / "failures-client.csv").read_text(encoding="utf-8-sig")
             manifest = (run_dir / "manifest.md").read_text(encoding="utf-8")
+            from marketsrecon.source_records import parse_source_records
+            sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
+            self.assertTrue(sidecar.passages[0].checker.model_record)
 
         self.assertEqual(1, len(result.output_rows))
         self.assertEqual(1, len(output_rows))
@@ -1148,7 +1155,9 @@ class PairedPdfChunkTextTest(unittest.TestCase):
     def test_provenance_is_captured_before_any_model_call(self) -> None:
         source = _md_source("nb-aao", "Neuberger Berman", "Asset Allocation Outlook")
         events: list[str] = []
-        recorded = {"commit": "abc123", "dirty": [], "implementation": "f" * 64, "files": {}}
+        from marketsrecon import provenance
+        recorded = {"commit": "abc123", "dirty": [], "implementation": "f" * 64,
+                    "files": provenance.file_hashes()}
 
         def collect():
             events.append("provenance")

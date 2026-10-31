@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -63,7 +63,8 @@ def _candidate_segment(candidate: CandidateCall, title: str, *, locator_source: 
     locator = display_locator(candidate.locator)
     if locator and locator_source:
         locator = f"{locator} ({locator_source})"
-    if candidate.chunk_id.startswith("pdf:"):
+    paired = candidate.chunk_kind == "paired_pdf_pages" if candidate.chunk_kind is not None else bool(pdf_chunk_pages(candidate.chunk_id))
+    if paired:
         locator = f"{locator} {PDF_READ_MARKER}".strip()
     return Segment(
         title=title,
@@ -71,7 +72,8 @@ def _candidate_segment(candidate: CandidateCall, title: str, *, locator_source: 
         reasoning=candidate.reasoning,
         evidence=candidate.evidence_quote,
         cited_pages=candidate.cited_pages,
-        evidence_origin="pdf" if candidate.chunk_id.startswith("pdf:") else "markdown",
+        evidence_origin="pdf" if paired else "markdown",
+        document_version_id=candidate.document_version_id,
         source_id=candidate.source_id,
     )
 
@@ -400,6 +402,7 @@ class FailureRecord:
     # The effective call-language bucket (after the explicit_dial-on-prose
     # downgrade), so a failed row carries the same grade a kept row would.
     call_language: str = ""
+    candidate_ref: CandidateCall | None = field(default=None, repr=False, compare=False, metadata={"record": False})
 
     @classmethod
     def from_candidate(
@@ -425,6 +428,7 @@ class FailureRecord:
             basis=candidate.basis,
             checker_strength=checker_strength,
             call_language=effective_call_language(candidate)[0],
+            candidate_ref=candidate,
         )
 
     @classmethod
@@ -463,6 +467,9 @@ class AssemblyResult:
     # and a Markdown chunk (counted on the conflict groups themselves).
     mixed_origin_conflicts: int = 0
     commentaries: tuple[Commentary, ...] = ()
+    scored_calls: tuple[ConfidenceResult, ...] = ()
+    survivors: tuple[_Selected, ...] = ()
+    decisions: tuple[AssemblyDecision, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -492,6 +499,14 @@ class _Selected:
     challenge_note: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class AssemblyDecision:
+    """Members and roles captured at the point an assembly rule decided."""
+    kind: str
+    members: tuple[tuple[str, ConfidenceResult | _Selected], ...]
+    reason: str = ""
+
+
 _PDF_CHUNK_ID = re.compile(r"pdf:p(\d+)-(\d+)")
 
 
@@ -508,7 +523,8 @@ def validation_key(candidate: CandidateCall) -> str | tuple[str, str]:
     visual pages, native path). A paired-PDF chunk is keyed per chunk, so a
     Markdown candidate never sees the PDF's pages or path and a PDF candidate
     never sees the Markdown's."""
-    if pdf_chunk_pages(candidate.chunk_id):
+    if (candidate.chunk_kind == "paired_pdf_pages" if candidate.chunk_kind is not None
+            else bool(pdf_chunk_pages(candidate.chunk_id))):
         return (candidate.source_id, candidate.chunk_id)
     return candidate.source_id
 
@@ -562,6 +578,7 @@ def assemble_candidates(
     checker_enabled = verdicts is not None
     scored: list[ConfidenceResult] = []
     failures: list[FailureRecord] = []
+    decisions: list[AssemblyDecision] = []
 
     for index, candidate in enumerate(candidates):
         snapshot_text = snapshots.get((candidate.source_id, candidate.chunk_id), "")
@@ -571,7 +588,8 @@ def assemble_candidates(
         source_ocr = frozenset((ocr_pages or {}).get(key, ()))
         source_visual_pages = frozenset((visual_pages or {}).get(key, ()))
         verdict = (verdicts or {}).get(index)
-        chunk_pages = pdf_chunk_pages(candidate.chunk_id)
+        chunk_pages = (candidate.chunk_pages if candidate.chunk_kind is not None
+                       else pdf_chunk_pages(candidate.chunk_id)) if (candidate.chunk_kind in (None, "paired_pdf_pages")) else ()
         cited = candidate.cited_pages if chunk_pages else ()
         if chunk_pages and (not cited or not set(cited) <= set(chunk_pages)):
             # Every cited page (a range `p.3-9` included) must be one the chunk
@@ -671,7 +689,8 @@ def assemble_candidates(
         merged_evidence: list[_RetainedEvidence] = []
         challenge_note = ""
         if len(views) > 1:
-            if len({item.candidate.chunk_id.startswith("pdf:") for item in group}) > 1:
+            if len({(item.candidate.chunk_kind == "paired_pdf_pages" if item.candidate.chunk_kind is not None
+                     else bool(pdf_chunk_pages(item.candidate.chunk_id))) for item in group}) > 1:
                 mixed_origin_conflicts += 1
             stated_resolution = _resolve_stated_vs_implied(group)
             if stated_resolution is not None:
@@ -679,6 +698,9 @@ def assemble_candidates(
                 # deterministically (client rule), the implied challenge is
                 # logged as a flagged recommendation, and the arbiter is not run.
                 selected, resolution_losers, challenge_note = stated_resolution
+                decisions.append(AssemblyDecision("assembly_stated_over_implied", (("winner", selected), *(
+                    ("merged" if reason == "duplicate_same_view" else "challenger", item)
+                    for item, reason, _ in resolution_losers)), challenge_note))
                 for item, reason, _ in resolution_losers:
                     if reason == "duplicate_same_view":
                         dup_source = sources.get(item.candidate.source_id)
@@ -693,6 +715,7 @@ def assemble_candidates(
             else:
                 winner, reasoning = _arbitrate(group, arbiter)
                 if winner is None:
+                    decisions.append(AssemblyDecision("assembly_unresolved", tuple(("dropped_unresolved", item) for item in group), reasoning))
                     message = (
                         "multiple views survived validation for the same source/group and leaf"
                     )
@@ -710,8 +733,13 @@ def assemble_candidates(
                 )
                 selected = winner
                 arbiter_note = reasoning
+                decisions.append(AssemblyDecision("assembly_arbiter", tuple(
+                    ("winner" if item is winner else "arbitrated_out", item) for item in group), reasoning))
         else:
             selected = max(group, key=lambda item: item.confidence)
+            if len(group) > 1:
+                decisions.append(AssemblyDecision("assembly_same_view", tuple(
+                    ("winner" if item is selected else "merged", item) for item in group)))
             # Fold every losing same-view candidate's commentary into the kept
             # row (within one source and across grouped companion sources - one
             # convention). The failures.csv entry stays for audit, its note
@@ -758,16 +786,16 @@ def assemble_candidates(
             )
         )
 
-    survivors, cross_leaf_failures = _dedup_cross_leaf(selected_entries, taxonomy)
+    survivors, cross_leaf_failures = _dedup_cross_leaf(selected_entries, taxonomy, decisions=decisions)
     failures.extend(cross_leaf_failures)
     shared_notes: dict[int, str] = {}
     shared_review: set[int] = set()
     if shared_evidence_judge is not None:
         survivors, shared_notes, shared_review, shared_failures = _gate_shared_evidence(
-            survivors, taxonomy, shared_evidence_judge
+            survivors, taxonomy, shared_evidence_judge, decisions=decisions
         )
         failures.extend(shared_failures)
-    sibling_notes = _sibling_conflict_notes(survivors, taxonomy)
+    sibling_notes = _sibling_conflict_notes(survivors, taxonomy, decisions=decisions)
 
     commentaries: list[Commentary] = []
     output_rows = [
@@ -793,6 +821,9 @@ def assemble_candidates(
         candidate_count=len(candidates),
         mixed_origin_conflicts=mixed_origin_conflicts,
         commentaries=tuple(commentaries),
+        scored_calls=tuple(scored),
+        survivors=tuple(survivors),
+        decisions=tuple(decisions),
     )
 
 
@@ -933,7 +964,7 @@ def _arbitrate(
 
 
 def _dedup_cross_leaf(
-    entries: list[_Selected], taxonomy: Taxonomy
+    entries: list[_Selected], taxonomy: Taxonomy, *, decisions: list[AssemblyDecision] | None = None
 ) -> tuple[list[_Selected], list[FailureRecord]]:
     """Deterministic cross-leaf dedup: one source doc emitting the SAME view on
     the SAME evidence under several leaves is fanning one call out.
@@ -980,6 +1011,9 @@ def _dedup_cross_leaf(
             f"'{m.scored.candidate.sub_asset_class}'" for m in keepers
         )
         keeper_ids = {id(m) for m in keepers}
+        if decisions is not None and len(keepers) < len(members):
+            decisions.append(AssemblyDecision("assembly_cross_leaf", tuple(
+                ("kept" if id(m) in keeper_ids else "dropped", m) for m in members)))
         for member in members:
             if id(member) not in keeper_ids:
                 dropped[id(member)] = kept_desc
@@ -1002,7 +1036,8 @@ def _dedup_cross_leaf(
 
 
 def _gate_shared_evidence(
-    entries: list[_Selected], taxonomy: Taxonomy, judge: EvidenceJudge
+    entries: list[_Selected], taxonomy: Taxonomy, judge: EvidenceJudge, *,
+    decisions: list[AssemblyDecision] | None = None,
 ) -> tuple[list[_Selected], dict[int, str], set[int], list[FailureRecord]]:
     """Shared-evidence gate over the survivors: the same passage in one source
     DOCUMENT cited for several leaves keeps only the call(s) it most
@@ -1030,6 +1065,12 @@ def _gate_shared_evidence(
             )
         )
     result = gate_entries(gate_inputs, judge)
+    if decisions is not None:
+        for outcome in result.outcomes:
+            decisions.append(AssemblyDecision(
+                "assembly_shared_evidence_failed" if outcome.failed else "assembly_shared_evidence",
+                tuple(("kept_unresolved" if outcome.failed else "kept" if member.row_id in outcome.kept else "dropped",
+                       by_id[member.row_id]) for member in outcome.group.members), outcome.reason))
     failures = [
         FailureRecord.from_candidate(
             REASON_WEAKER_FIT,
@@ -1043,7 +1084,8 @@ def _gate_shared_evidence(
     return survivors, dict(result.kept_notes), set(result.review_ids), failures
 
 
-def _sibling_conflict_notes(entries: list[_Selected], taxonomy: Taxonomy) -> dict[int, str]:
+def _sibling_conflict_notes(entries: list[_Selected], taxonomy: Taxonomy, *,
+                            decisions: list[AssemblyDecision] | None = None) -> dict[int, str]:
     """Flag O-vs-U sibling rows on byte-identical evidence.
 
     This is a review tripwire only: same source doc, same cited page, same
@@ -1074,6 +1116,8 @@ def _sibling_conflict_notes(entries: list[_Selected], taxonomy: Taxonomy) -> dic
         views = {member.scored.candidate.view for member in members}
         if views != {"O", "U"}:
             continue
+        if decisions is not None:
+            decisions.append(AssemblyDecision("assembly_sibling_tripwire", tuple(("kept", member) for member in members)))
         labels = sorted(member.scored.candidate.sub_asset_class for member in members)
         note = (
             "Sibling consistency: same source/page/evidence produced opposite "
@@ -1156,6 +1200,7 @@ def write_run_outputs(
     grouping: dict[str, object] | None = None,
     quote_visual_stats: dict[str, int] | None = None,
     provenance: dict[str, object] | None = None,
+    source_record_inputs: dict | None = None,
 ) -> None:
     """Write the run's review files.
 
@@ -1186,12 +1231,18 @@ def write_run_outputs(
     from marketsrecon import pagecheck
 
     output_rows = list(result.output_rows)
+    source_checks = {}
     pdf_for_title = pagecheck.pdf_map_from_infos(sources or {})
     page_audit: list[dict[str, str]] | None = None
     if pdf_for_title:
         if result.commentaries:
             pdf_for_source = {source_id: Path(info.pdf_path) for source_id, info in (sources or {}).items()
                               if info.pdf_path}
+            pdf_for_document = {
+                segment.document_version_id: pdf_for_source[segment.source_id]
+                for commentary in result.commentaries for segment in commentary.segments
+                if segment.document_version_id and segment.source_id in pdf_for_source
+            }
             indexes = [index for index, commentary in enumerate(result.commentaries)
                        if any(segment.source_id in pdf_for_source for segment in commentary.segments)]
             page_cache: dict[Path, list[str]] = {}
@@ -1199,10 +1250,17 @@ def write_run_outputs(
             checked = []
             page_audit = []
             for index in indexes:
+                segment_checks = []
                 row, audit = pagecheck.check_row(
                     output_rows[index], pdf_for_title, page_cache, column_cache,
                     structured_commentary=result.commentaries[index], pdf_for_source=pdf_for_source,
+                    pdf_for_document=pdf_for_document,
+                    segment_checks=segment_checks,
                 )
+                entry = result.survivors[index]
+                supporting = [entry.scored, *(item.scored for item in entry.merged_evidence)]
+                source_checks.update((id(item.candidate), (check, segment.locator))
+                    for item, check, segment in zip(supporting, segment_checks, result.commentaries[index].segments))
                 checked.append(row)
                 page_audit.extend(audit)
         else:
@@ -1211,6 +1269,14 @@ def write_run_outputs(
         for index, row in zip(indexes, checked):
             output_rows[index] = row
         write_csv(run_dir / "pagecheck-audit.csv", pagecheck.AUDIT_COLUMNS, page_audit)
+    if source_record_inputs is not None:
+        from marketsrecon.recording import atomic_json
+        from marketsrecon.source_producer import source_records_from_assembly
+        source_records = source_records_from_assembly(
+            **source_record_inputs, scored_calls=result.scored_calls, decisions=result.decisions,
+            survivors=result.survivors, failures=all_failures, checks=source_checks,
+        )
+        atomic_json(run_dir / "source_records.json", source_records)
     write_csv(run_dir / "output.csv", OUTPUT_COLUMNS, output_rows, spreadsheet_safe=False)
     write_csv(
         run_dir / "failures.csv",
@@ -1242,6 +1308,8 @@ def write_run_outputs(
         page_audit,
         provenance,
     )
+    if source_record_inputs is not None:
+        manifest += "\n- source records: source_records.json\n"
     (run_dir / "manifest.md").write_text(manifest, encoding="utf-8")
 
 

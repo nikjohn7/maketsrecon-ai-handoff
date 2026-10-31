@@ -123,6 +123,42 @@ def run_pipeline(
         quote_visual_model = DEFAULT_CODEX_MODEL
     if evidence_engine == "codex" and evidence_model is None:
         evidence_model = DEFAULT_CODEX_MODEL
+    from marketsrecon import results as rc
+    import hashlib
+    prompt_paths = [Path(analyze_prompt), CHECK_PROMPT, ARBITER_PROMPT, QUOTE_VISUAL_PROMPT]
+    if group_notes_text:
+        prompt_paths.append(GROUPS_PROMPT)
+    if evidence_gate:
+        prompt_paths.append(sharedevidence.SELECT_EVIDENCE_PROMPT)
+    prompt_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in prompt_paths}
+    model_settings = [
+        rc.ModelSetting("analyze", engine, model, effort),
+        rc.ModelSetting("checker", checker_engine, checker_model, checker_effort),
+        rc.ModelSetting("arbiter", arbiter_engine, arbiter_model, arbiter_effort),
+        rc.ModelSetting("quote_visual", quote_visual_engine, quote_visual_model, quote_visual_effort),
+    ]
+    if evidence_gate:
+        model_settings.append(rc.ModelSetting("shared_evidence", evidence_engine, evidence_model, evidence_effort))
+    if group_notes_text:
+        model_settings.append(rc.ModelSetting("grouper", grouper_engine, grouper_model, grouper_effort))
+    dirty = run_provenance["dirty"]
+    clean = None if dirty is None else not dirty
+    tax_hash = run_provenance["files"][provenance.TAXONOMY_FILE]
+    stage_models = {"extraction": {"analyze", "grouper"}, "validation": {"checker", "quote_visual"},
+                    "assembly": {"arbiter"}, "shared_evidence": {"shared_evidence"}, "page_check": set()}
+    stage_prompts = {"extraction": {Path(analyze_prompt).name, GROUPS_PROMPT.name},
+                     "validation": {CHECK_PROMPT.name, QUOTE_VISUAL_PROMPT.name},
+                     "assembly": {ARBITER_PROMPT.name},
+                     "shared_evidence": {sharedevidence.SELECT_EVIDENCE_PROMPT.name}, "page_check": set()}
+    stage_processing = {}
+    for stage, names in stage_models.items():
+        models = tuple(setting for setting in model_settings if setting.stage in names)
+        prompts = {name: digest for name, digest in prompt_hashes.items() if name in stage_prompts[stage]}
+        identifier = rc.processing_id(stage, run_provenance["commit"], clean,
+                                      run_provenance["implementation"], tax_hash, prompts, models)
+        stage_processing[stage] = rc.ProcessingRef(identifier, stage, run_provenance["commit"], clean,
+                                                    run_provenance["implementation"], tax_hash, prompts, models)
+    processing = stage_processing["extraction"]
     taxonomy = load_taxonomy()
     taxonomy_block = taxonomy.grouped_block()
     brain = brain_text if brain_text is not None else _brain_text()
@@ -165,6 +201,8 @@ def run_pipeline(
         (work_dir / "groups.json").write_text(json.dumps(grouping, indent=2), encoding="utf-8")
 
     all_candidates: list[CandidateCall] = []
+    from marketsrecon.source_producer import document_for_ingested
+    source_documents = {}
     verdicts: dict[int, CheckVerdict] = {}
     chunk_failures: list[FailureRecord] = []
     snapshots: dict[tuple[str, str], str] = {}
@@ -211,6 +249,8 @@ def run_pipeline(
                 }
             )
             continue
+        document = document_for_ingested(ingested, group_map.get(source.source_id))
+        source_documents[source.source_id] = document
         snapshot_text = ingested.snapshot_text_path.read_text(encoding="utf-8")
         pdf_text = (
             ingested.pdf_snapshot_text_path.read_text(encoding="utf-8")
@@ -224,12 +264,14 @@ def run_pipeline(
                 frozenset(ingested.pdf_ocr_pages),
             )
             if ingested.pdf_native_path is not None
-            and any(pdf_chunk_pages(chunk.chunk_id) for chunk in ingested.chunks)
+            and any(chunk.kind == "paired_pdf_pages" if chunk.kind else bool(pdf_chunk_pages(chunk.chunk_id))
+                    for chunk in ingested.chunks)
             else None
         )
         pdf_chunk_texts: dict[str, str] = {}
         for chunk in ingested.chunks:
-            chunk_pages = pdf_chunk_pages(chunk.chunk_id)
+            chunk_pages = (chunk.pages if chunk.kind == "paired_pdf_pages" else
+                           () if chunk.kind else pdf_chunk_pages(chunk.chunk_id))
             if not chunk_pages:
                 snapshots[(source.source_id, chunk.chunk_id)] = snapshot_text
                 continue
@@ -284,6 +326,7 @@ def run_pipeline(
             runner=runner, context=context,
             analyze_prompt=analyze_prompt,
             initial_memory=group_ledgers.get(group_id, "") if group_id else "",
+            document_version_id=document.document_version_id,
         )
         # The source's rolling memory is complete once every chunk is analyzed;
         # it seeds the group ledger (grouped sources) and is handed to the
@@ -353,7 +396,8 @@ def run_pipeline(
                 "ocr_pages": list(ingested.ocr_pages),
                 "ocr_note": ingested.ocr_note,
                 "pdf_chunk_count": sum(
-                    bool(pdf_chunk_pages(chunk.chunk_id)) for chunk in ingested.chunks
+                    (chunk.kind == "paired_pdf_pages" if chunk.kind else bool(pdf_chunk_pages(chunk.chunk_id)))
+                    for chunk in ingested.chunks
                 ),
                 "flagged_pages": list(ingested.flagged_pages),
             }
@@ -433,6 +477,10 @@ def run_pipeline(
         grouping=grouping,
         quote_visual_stats=quote_visual_stats,
         provenance=run_provenance,
+        source_record_inputs={"processing": processing, "documents": source_documents,
+                              "candidates": all_candidates, "verdicts": verdicts,
+                              "snapshots": snapshots, "page_counts": page_counts,
+                              "stage_processing": stage_processing},
     )
     with (run_dir / "manifest.md").open("a", encoding="utf-8") as handle:
         handle.write("\n" + "\n".join(recording_lines(context)) + "\n")
@@ -458,6 +506,7 @@ def analyze_source(
     context: RecordingContext | None = None,
     analyze_prompt: str | Path = ANALYZE_PROMPT,
     initial_memory: str = "",
+    document_version_id: str | None = None,
 ) -> tuple[list[CandidateCall], list[FailureRecord]]:
     """Analyze every chunk of one source with rolling memory between chunks.
 
@@ -519,7 +568,10 @@ def analyze_source(
         # (Markdown vs paired PDF), so they are the source and chunk actually
         # read, never the ids the model echoed.
         chunk_candidates = [
-            replace(candidate, source_id=source.source_id, chunk_id=chunk.chunk_id)
+            replace(candidate, source_id=source.source_id, chunk_id=chunk.chunk_id,
+                    chunk_kind=chunk.kind or None, chunk_pages=chunk.pages,
+                    chunk_char_start=chunk.char_start, chunk_char_end=chunk.char_end,
+                    document_version_id=document_version_id, model_attempt=_model_attempt(call_result.record_paths))
             for candidate in call_result.candidates
         ]
         candidates.extend(chunk_candidates)
@@ -634,11 +686,18 @@ def _check_candidates(
         },
     )
     verdict_map = {
-        verdict.index: verdict
+        verdict.index: replace(verdict, model_attempt=_model_attempt(result.record_paths))
         for verdict in result.payload
         if 0 <= verdict.index < len(candidates)
     }
     return verdict_map, None
+
+
+def _model_attempt(paths: tuple[Path, ...]) -> tuple[str, int] | None:
+    if not paths:
+        return None
+    match = re.fullmatch(r"attempt-([0-9a-f]+)-(\d+)\.json", paths[-1].name)
+    return (match[1], int(match[2])) if match else None
 
 
 def _visual_unverified_candidate_indexes(
@@ -668,7 +727,8 @@ def _pdf_visual_unverified_candidate_indexes(
     image can verify (their chunk's pages, against that chunk's PDF text)."""
     indexes: set[int] = set()
     for index, candidate in enumerate(candidates):
-        if not pdf_chunk_pages(candidate.chunk_id):
+        if not (candidate.chunk_kind == "paired_pdf_pages" if candidate.chunk_kind is not None
+                else bool(pdf_chunk_pages(candidate.chunk_id))):
             continue
         pages = set(visual_pages.get(validation_key(candidate), ()))
         if _visual_unverified_candidate_indexes(
@@ -1013,7 +1073,7 @@ def _resolve_groups(
 
 def _chunk_content(ingested: IngestedSource, chunk: Chunk) -> str:
     """Render the chunk the model must read: native PDF pages, or HTML text."""
-    paired_pdf = bool(pdf_chunk_pages(chunk.chunk_id))
+    paired_pdf = chunk.kind == "paired_pdf_pages" if chunk.kind else bool(pdf_chunk_pages(chunk.chunk_id))
     if ingested.source.source_type == "pdf" or ingested.printed_pdf or paired_pdf:
         pages = chunk.locator.replace("p.", "")
         capture_note = (

@@ -305,6 +305,7 @@ def check_row(
     *,
     structured_commentary: Commentary | None = None,
     pdf_for_source: dict[str, Path] | None = None,
+    pdf_for_document: dict[str, Path] | None = None,
     segment_checks: list[SegmentCheck] | None = None,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
     """The row with its locators page-checked (+ a note when any changed) and
@@ -318,8 +319,12 @@ def check_row(
     audit: list[dict[str, str]] = []
     for segment in commentary.segments:
         title = segment.title or fallback
-        path = (pdf_for_source.get(segment.source_id) if pdf_for_source is not None and segment.source_id
-                else pdf_for_title.get(title.strip().lower()))
+        if pdf_for_document is not None and segment.document_version_id:
+            path = pdf_for_document.get(segment.document_version_id)
+        elif pdf_for_source is not None and segment.source_id:
+            path = pdf_for_source.get(segment.source_id)
+        else:
+            path = pdf_for_title.get(title.strip().lower())
         pages = columns = None
         if path is not None:
             if path not in page_cache:
@@ -346,6 +351,10 @@ def check_row(
                 "locator_before": segment.locator,
                 "locator_after": check.locator,
                 "evidence": segment.evidence,
+                # Internal only: CSV writer projects AUDIT_COLUMNS. The legacy
+                # standalone CSV adapter can still consume older audit rows.
+                "_verified": "true" if (check.outcome in VERIFIED_OUTCOMES and
+                                         (check.cited if check.outcome == PDF_READ else check.found)) else "false",
             }
         )
     checked = Commentary(tuple(segments), commentary.notes)
@@ -422,7 +431,8 @@ def verified_page_count(audit: list[dict[str, str]]) -> int:
     record keeps the model's page but was never checked, so it is not counted."""
     return sum(
         1 for record in audit
-        if record["outcome"] in VERIFIED_OUTCOMES and cited_pages(record["locator_after"])
+        if (record["_verified"] == "true" if "_verified" in record else
+            record["outcome"] in VERIFIED_OUTCOMES and cited_pages(record["locator_after"]))
     )
 
 
