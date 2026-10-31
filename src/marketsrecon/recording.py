@@ -52,6 +52,15 @@ def require_context(context: RecordingContext | None) -> RecordingContext:
     return context
 
 
+def model_attempt(paths: tuple[Path, ...]) -> tuple[str, int] | None:
+    """Reference the final persisted attempt without reading its content."""
+    import re
+    if not paths:
+        return None
+    match = re.fullmatch(r"attempt-([0-9a-f]+)-(\d+)\.json", paths[-1].name)
+    return (match[1], int(match[2])) if match else None
+
+
 def jsonable(value: Any) -> Any:
     """Normalize typed parser output to its exact persisted JSON representation."""
     if dataclasses.is_dataclass(value) and not isinstance(value, type):

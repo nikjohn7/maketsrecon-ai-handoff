@@ -85,6 +85,8 @@ class CandidateCall:
     chunk_char_end: int | None = field(default=None, repr=False, compare=False, metadata={"record": False})
     document_version_id: str | None = field(default=None, repr=False, compare=False, metadata={"record": False})
     model_attempt: tuple[str, int] | None = field(default=None, repr=False, compare=False, metadata={"record": False})
+    candidate_id: str | None = field(default=None, repr=False, compare=False, metadata={"record": False})
+    candidate_occurrence: int | None = field(default=None, repr=False, compare=False, metadata={"record": False})
     cited_pages: tuple[int, ...] = field(default=(), repr=False, compare=False, metadata={"record": False})
     region_label: str = field(default="", repr=False, compare=False, metadata={"record": False})
     region_specific: bool = field(default=False, repr=False, compare=False, metadata={"record": False})

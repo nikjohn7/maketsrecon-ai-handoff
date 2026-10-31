@@ -80,9 +80,13 @@ def test_assembly_records_decisions_failures_and_review_reasons():
         arbiter=lambda group: (0, "synthetic judgment"))
     records = source_records_from_assembly(processing=processing, documents={"s": doc}, candidates=candidates,
         scored_calls=result.scored_calls, verdicts=verdicts, snapshots=snapshots, page_counts={},
-        decisions=result.decisions, survivors=result.survivors, failures=result.failures, checks={})
+        decisions=(replace(result.decisions[0], model_attempt=("a" * 32, 2)),),
+        survivors=result.survivors, failures=result.failures, checks={},
+        visual_attempts={id(base): ("b" * 32, 1)})
     assert parse_source_records(source_records_json(records)) == records
     assert [d.kind for d in records.decisions] == ["assembly_arbiter"]
+    assert records.decisions[0].model_record == rc.ModelRecordRef("a" * 32, 2)
+    assert records.candidates[0].visual_verifier_record == rc.ModelRecordRef("b" * 32, 1)
     assert len(records.candidates) == 4
     assert len(records.validated_calls) == 3
     assert {f.reason_code for f in records.failures} == {"taxonomy_no_match", "arbitrated_out"}
@@ -117,3 +121,24 @@ def test_unchecked_grouped_segment_keeps_its_rendered_locator():
         segment_locators={id(candidate): segment.locator})
     assert records.passages[0].page_outcome == "not_checked"
     assert records.passages[0].locator.display == "p.1 (Title)"
+
+
+def test_arbiter_record_reference_survives_assembly(tmp_path):
+    import subprocess
+    from marketsrecon.assemble import assemble_candidates
+    from marketsrecon.recording import RecordingContext
+    from marketsrecon.run import _make_arbiter
+    from marketsrecon.schemas import SourceInfo
+
+    candidate = CandidateCall("s", "char:0-100", "Duration", "Duration", "exact", "O", "directional",
+        "prose", ("Duration is attractive for the coming year.",), "p.1", "reason")
+    other = replace(candidate, view="U")
+    def runner(command, prompt):
+        return subprocess.CompletedProcess(command, 0, '{"winning_index": 0, "reasoning": "winner"}', "")
+    arbiter = _make_arbiter("conventions", engine="claude", model="sonnet", effort="medium", runner=runner,
+                            context=RecordingContext("test", tmp_path / "records", "run"))
+    result = assemble_candidates([candidate, other], sources={"s": SourceInfo("s", "Firm", "", "Title", "")},
+        taxonomy=load_taxonomy(), snapshots={("s", candidate.chunk_id): candidate.evidence_quote * 40},
+        arbiter=arbiter)
+    assert result.decisions[0].kind == "assembly_arbiter"
+    assert result.decisions[0].model_attempt[1] == 1

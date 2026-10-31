@@ -273,6 +273,7 @@ def call_parsed(
             except (ValueError, TypeError, AttributeError):
                 pass  # Preserve partial streams even when their event is incomplete.
             persist("timeout" if isinstance(exc, subprocess.TimeoutExpired) else "runner_error")
+            _attach_record_paths(exc, record_paths)
             raise
         record["raw_stdout"] = completed.stdout or ""
         record["raw_stderr"] = completed.stderr or ""
@@ -289,7 +290,9 @@ def call_parsed(
         record["provider_reported_cost_usd"] = provider_cost
         if completed.returncode != 0 or provider_error:
             persist("engine_error")
-            raise RuntimeError(provider_error or (completed.stderr or "").strip() or f"{engine} exited with non-zero status")
+            exc = RuntimeError(provider_error or (completed.stderr or "").strip() or f"{engine} exited with non-zero status")
+            _attach_record_paths(exc, record_paths)
+            raise exc
         try:
             try:
                 raw_json = json.loads(extract_json(raw_response))
@@ -306,6 +309,7 @@ def call_parsed(
         except Exception as exc:
             record["parse_error"] = {"type": type(exc).__name__, "message": str(exc)}
             persist("parser_error")
+            _attach_record_paths(exc, record_paths)
             raise
         else:
             try:
@@ -319,7 +323,17 @@ def call_parsed(
             persist("success")
             return ParsedCallResult(payload, raw_response, engine, attempt, tuple(record_paths))
 
-    raise LLMParseError(f"invalid LLM JSON after repair attempts: {last_error}")
+    exc = LLMParseError(f"invalid LLM JSON after repair attempts: {last_error}")
+    _attach_record_paths(exc, record_paths)
+    raise exc
+
+
+def _attach_record_paths(exc: Exception, paths: list[Path]) -> None:
+    """Expose persisted attempts to the stage that handled a failed call."""
+    try:
+        exc.record_paths = tuple(paths)
+    except (AttributeError, TypeError):
+        pass
 
 
 def _text(value: Any) -> str:

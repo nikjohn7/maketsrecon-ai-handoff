@@ -42,6 +42,7 @@ from marketsrecon.recording import (
     atomic_json,
     jsonable,
     manifest_lines as recording_lines,
+    model_attempt,
     require_context,
 )
 from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
@@ -327,6 +328,7 @@ def run_pipeline(
             analyze_prompt=analyze_prompt,
             initial_memory=group_ledgers.get(group_id, "") if group_id else "",
             document_version_id=document.document_version_id,
+            document_record=document, processing_id=processing.processing_id,
         )
         # The source's rolling memory is complete once every chunk is analyzed;
         # it seeds the group ledger (grouped sources) and is handed to the
@@ -418,12 +420,14 @@ def run_pipeline(
         "absent": 0,
         "malformed": 0,
     }
+    visual_attempts = {}
     quote_visual_verifier = _make_quote_visual_verifier(
         engine=quote_visual_engine,
         model=quote_visual_model,
         effort=quote_visual_effort,
         runner=runner, context=context,
         stats=quote_visual_stats,
+        attempt_refs=visual_attempts,
     )
     # Shared-evidence gate (src/sharedevidence.py): one passage cited for
     # several leaves keeps only the most compelling call(s). Judgment-tier model.
@@ -480,7 +484,8 @@ def run_pipeline(
         source_record_inputs={"processing": processing, "documents": source_documents,
                               "candidates": all_candidates, "verdicts": verdicts,
                               "snapshots": snapshots, "page_counts": page_counts,
-                              "stage_processing": stage_processing, "source_infos": source_infos},
+                              "stage_processing": stage_processing, "source_infos": source_infos,
+                              "visual_attempts": visual_attempts},
     )
     with (run_dir / "manifest.md").open("a", encoding="utf-8") as handle:
         handle.write("\n" + "\n".join(recording_lines(context)) + "\n")
@@ -507,6 +512,8 @@ def analyze_source(
     analyze_prompt: str | Path = ANALYZE_PROMPT,
     initial_memory: str = "",
     document_version_id: str | None = None,
+    document_record=None,
+    processing_id: str | None = None,
 ) -> tuple[list[CandidateCall], list[FailureRecord]]:
     """Analyze every chunk of one source with rolling memory between chunks.
 
@@ -519,6 +526,8 @@ def analyze_source(
     memory_path.write_text(_memory_header(source) + initial_memory, encoding="utf-8")
 
     candidates: list[CandidateCall] = []
+    from marketsrecon.source_producer import CandidateFactory, chunk_reference
+    candidate_factory = CandidateFactory()
     failures: list[FailureRecord] = []
     for chunk_number, chunk in enumerate(ingested.chunks):
         template_vars = {
@@ -571,9 +580,16 @@ def analyze_source(
             replace(candidate, source_id=source.source_id, chunk_id=chunk.chunk_id,
                     chunk_kind=chunk.kind or None, chunk_pages=chunk.pages,
                     chunk_char_start=chunk.char_start, chunk_char_end=chunk.char_end,
-                    document_version_id=document_version_id, model_attempt=_model_attempt(call_result.record_paths))
+                    document_version_id=document_version_id, model_attempt=model_attempt(call_result.record_paths))
             for candidate in call_result.candidates
         ]
+        if document_record is not None:
+            assigned = []
+            for candidate in chunk_candidates:
+                record = candidate_factory.create(candidate, document_record, chunk_reference(candidate), processing_id)
+                assigned.append(replace(candidate, candidate_id=record.candidate_id,
+                                        candidate_occurrence=record.occurrence))
+            chunk_candidates = assigned
         candidates.extend(chunk_candidates)
         _append_memory(memory_path, chunk.chunk_id, call_result.summary, chunk_candidates)
 
@@ -686,18 +702,11 @@ def _check_candidates(
         },
     )
     verdict_map = {
-        verdict.index: replace(verdict, model_attempt=_model_attempt(result.record_paths))
+        verdict.index: replace(verdict, model_attempt=model_attempt(result.record_paths))
         for verdict in result.payload
         if 0 <= verdict.index < len(candidates)
     }
     return verdict_map, None
-
-
-def _model_attempt(paths: tuple[Path, ...]) -> tuple[str, int] | None:
-    if not paths:
-        return None
-    match = re.fullmatch(r"attempt-([0-9a-f]+)-(\d+)\.json", paths[-1].name)
-    return (match[1], int(match[2])) if match else None
 
 
 def _visual_unverified_candidate_indexes(
@@ -895,6 +904,7 @@ def _make_arbiter(
     """
 
     context = require_context(context)
+    attempts = {}
 
     def arbiter(group) -> tuple[int | None, str]:
         call_context = context.for_stage("arbiter", source_id=None, chunk_id=None,
@@ -932,9 +942,12 @@ def _make_arbiter(
         except RecordingError:
             raise
         except CHUNK_CALL_ERRORS as exc:
+            attempts[tuple(id(item.candidate) for item in group)] = model_attempt(getattr(exc, "record_paths", ()))
             return None, f"arbiter error: {str(exc)[:200]}"
+        attempts[tuple(id(item.candidate) for item in group)] = model_attempt(result.record_paths)
         return result.payload
 
+    arbiter.attempts = attempts
     return arbiter
 
 
@@ -946,6 +959,7 @@ def _make_quote_visual_verifier(
     runner=None,
     context: RecordingContext | None = None,
     stats: dict[str, int] | None = None,
+    attempt_refs: dict[int, tuple[str, int] | None] | None = None,
 ):
     """Build the tier-3 categorical quote verifier.
 
@@ -987,10 +1001,14 @@ def _make_quote_visual_verifier(
             )
         except RecordingError:
             raise
-        except CHUNK_CALL_ERRORS:
+        except CHUNK_CALL_ERRORS as exc:
+            if attempt_refs is not None:
+                attempt_refs[id(candidate)] = model_attempt(getattr(exc, "record_paths", ()))
             if stats is not None:
                 stats["malformed"] = stats.get("malformed", 0) + 1
             return "malformed"
+        if attempt_refs is not None:
+            attempt_refs[id(candidate)] = model_attempt(result.record_paths)
         judgment = result.payload
         if stats is not None:
             stats[judgment] = stats.get(judgment, 0) + 1

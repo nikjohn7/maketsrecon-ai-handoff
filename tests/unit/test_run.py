@@ -618,6 +618,8 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
             context=self.recording_context,
         )
         self.assertEqual((1, "dial wins"), arbiter(group))
+        key = tuple(id(item.candidate) for item in group)
+        self.assertEqual(1, arbiter.attempts[key][1])
 
         def bad_runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
@@ -629,6 +631,7 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
         winner, reasoning = arbiter(group)
         self.assertIsNone(winner)
         self.assertIn("arbiter error", reasoning)
+        self.assertEqual(1, arbiter.attempts[key][1])
 
     def test_arbiter_receives_titles_for_opaque_source_ids(self) -> None:
         from dataclasses import replace
@@ -918,6 +921,11 @@ class RunPipelineIngestFaultToleranceTest(unittest.TestCase):
             from marketsrecon.source_records import parse_source_records
             sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
             self.assertTrue(sidecar.passages[0].checker.model_record)
+            self.assertEqual(result.scored_calls[0].candidate.candidate_id, sidecar.candidates[0].candidate_id)
+            self.assertEqual(result.scored_calls[0].call_id, sidecar.validated_calls[0].call_id)
+            stages = {item.processing_id: item.stage for item in sidecar.processing}
+            self.assertEqual("extraction", stages[sidecar.candidates[0].processing_id])
+            self.assertEqual("validation", stages[sidecar.validated_calls[0].processing_id])
             ingest_failure = next(item for item in sidecar.failures if item.reason_code == "ingest_error")
             self.assertEqual((ingest_failure.firm, ingest_failure.source_display), ("Fixture Firm", "Bad Outlook"))
 
@@ -1213,6 +1221,7 @@ class QuoteVisualVerifierTest(RecordingTestCase):
             "absent": 0,
             "malformed": 0,
         }
+        attempts = {}
         verifier = _make_quote_visual_verifier(
             engine="claude",
             model="sonnet",
@@ -1220,9 +1229,11 @@ class QuoteVisualVerifierTest(RecordingTestCase):
             runner=runner,
             stats=stats,
             context=self.recording_context,
+            attempt_refs=attempts,
         )
+        candidate = _call_candidate()
         judgment = verifier(
-            _call_candidate(),
+            candidate,
             SourceInfo(
                 source_id="pimco-outlook",
                 firm="PIMCO",
@@ -1237,6 +1248,18 @@ class QuoteVisualVerifierTest(RecordingTestCase):
         self.assertEqual(3, calls)  # initial call + two repair attempts
         self.assertEqual(1, stats["attempted"])
         self.assertEqual(1, stats["malformed"])
+        self.assertEqual(3, attempts[id(candidate)][1])
+
+    def test_successful_visual_verification_carries_record_reference(self) -> None:
+        def runner(command, prompt):
+            return subprocess.CompletedProcess(command, 0, stdout='{"judgment": "present_verbatim"}', stderr="")
+        attempts = {}
+        verifier = _make_quote_visual_verifier(engine="claude", model="sonnet", effort="medium",
+            runner=runner, context=self.recording_context, attempt_refs=attempts)
+        candidate = _call_candidate()
+        source = SourceInfo("s", "Firm", "", "Title", "")
+        self.assertEqual("present_verbatim", verifier(candidate, source, self.synthetic_file("source.pdf")))
+        self.assertEqual(1, attempts[id(candidate)][1])
 
 
 def _call_candidate() -> CandidateCall:

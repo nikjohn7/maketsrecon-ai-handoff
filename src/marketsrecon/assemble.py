@@ -505,6 +505,7 @@ class AssemblyDecision:
     kind: str
     members: tuple[tuple[str, ConfidenceResult | _Selected], ...]
     reason: str = ""
+    model_attempt: tuple[str, int] | None = None
 
 
 _PDF_CHUNK_ID = re.compile(r"pdf:p(\d+)-(\d+)")
@@ -715,7 +716,8 @@ def assemble_candidates(
             else:
                 winner, reasoning = _arbitrate(group, arbiter)
                 if winner is None:
-                    decisions.append(AssemblyDecision("assembly_unresolved", tuple(("dropped_unresolved", item) for item in group), reasoning))
+                    attempt = getattr(arbiter, "attempts", {}).get(tuple(id(item.candidate) for item in group))
+                    decisions.append(AssemblyDecision("assembly_unresolved", tuple(("dropped_unresolved", item) for item in group), reasoning, attempt))
                     message = (
                         "multiple views survived validation for the same source/group and leaf"
                     )
@@ -734,7 +736,8 @@ def assemble_candidates(
                 selected = winner
                 arbiter_note = reasoning
                 decisions.append(AssemblyDecision("assembly_arbiter", tuple(
-                    ("winner" if item is winner else "arbitrated_out", item) for item in group), reasoning))
+                    ("winner" if item is winner else "arbitrated_out", item) for item in group), reasoning,
+                    getattr(arbiter, "attempts", {}).get(tuple(id(item.candidate) for item in group))))
         else:
             selected = max(group, key=lambda item: item.confidence)
             if len(group) > 1:
@@ -1070,7 +1073,7 @@ def _gate_shared_evidence(
             decisions.append(AssemblyDecision(
                 "assembly_shared_evidence_failed" if outcome.failed else "assembly_shared_evidence",
                 tuple(("kept_unresolved" if outcome.failed else "kept" if member.row_id in outcome.kept else "dropped",
-                       by_id[member.row_id]) for member in outcome.group.members), outcome.reason))
+                       by_id[member.row_id]) for member in outcome.group.members), outcome.reason, outcome.model_attempt))
     failures = [
         FailureRecord.from_candidate(
             REASON_WEAKER_FIT,

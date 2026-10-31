@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from marketsrecon.schemas import CandidateCall, CheckVerdict
 from marketsrecon.taxonomy import Taxonomy
@@ -212,6 +212,7 @@ class ConfidenceResult:
     call_language: str = ""
     # Diagnostic provenance for retained evidence; never used to rescore it.
     checker_unclear_fields: tuple[str, ...] = ()
+    call_id: str | None = field(default=None, repr=False, compare=False, metadata={"record": False})
 
 
 # Dash-like characters (typographic hyphens, en/em/figure dash, horizontal bar,
@@ -585,6 +586,7 @@ def score_candidate(
     # forecast delta, thin) are carried by the band only.
     if checker_enabled and checker_status != "confirmed" and review_flag == "none":
         review_flag = "review"
+    from marketsrecon.results import call_id
     return ConfidenceResult(
         candidate=candidate,
         confidence=score,
@@ -601,6 +603,7 @@ def score_candidate(
             field for field in CHECKER_FAIL_REASONS
             if checker_enabled and verdict is not None and getattr(verdict, field) == "unclear"
         ),
+        call_id=call_id(candidate.candidate_id) if candidate.candidate_id else None,
     )
 
 

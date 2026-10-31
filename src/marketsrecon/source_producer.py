@@ -62,6 +62,8 @@ class CandidateFactory:
         identifier = rc.candidate_id(document.document_version_id, chunk.chunk_id,
                                      candidate.sub_asset_class, candidate.view,
                                      candidate.evidence_spans, occurrence)
+        if candidate.candidate_id is not None and (candidate.candidate_id != identifier or candidate.candidate_occurrence != occurrence):
+            raise ValueError("source candidate identity differs from extraction")
         return rc.Candidate(
             identifier, document.document_version_id, chunk, occurrence,
             candidate.sub_asset_raw, candidate.sub_asset_class, candidate.taxonomy_match,
@@ -81,6 +83,8 @@ def validated_record(candidate: rc.Candidate, document: rc.DocumentVersion,
                      ) -> tuple[rc.ValidatedCall, rc.Passage]:
     """Capture the score and checker facts at validation, before page checking."""
     call_id = rc.call_id(candidate.candidate_id)
+    if scored.call_id is not None and scored.call_id != call_id:
+        raise ValueError("source call identity differs from validation")
     passage_id = rc.passage_id(candidate.candidate_id)
     status = scored.checker_status
     checker = rc.CheckerFields(
@@ -167,7 +171,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         snapshots: dict, page_counts: dict, decisions: tuple, survivors: tuple,
         failures: list, checks: dict[int, tuple[SegmentCheck, str]],
         stage_processing: dict[str, rc.ProcessingRef] | None = None,
-        source_infos: dict | None = None, segment_locators: dict[int, str] | None = None) -> SourceRecords:
+        source_infos: dict | None = None, segment_locators: dict[int, str] | None = None,
+        visual_attempts: dict[int, tuple[str, int] | None] | None = None) -> SourceRecords:
     """Materialize stage facts captured before the legacy rows are rendered."""
     from .assemble import _Selected, validation_key
 
@@ -177,6 +182,9 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
     records = [factory.create(candidate, documents[candidate.source_id], chunk_reference(candidate), processing.processing_id,
                               rc.ModelRecordRef(*candidate.model_attempt) if candidate.model_attempt else None)
                for candidate in candidates]
+    records = [replace(record, visual_verifier_record=rc.ModelRecordRef(*attempt) if attempt else None)
+               for candidate, record in zip(candidates, records)
+               for attempt in [(visual_attempts or {}).get(id(candidate))]]
     record_by_object = {id(candidate): record for candidate, record in zip(candidates, records)}
     index_by_object = {id(candidate): index for index, candidate in enumerate(candidates)}
     calls_by_object = {}
@@ -217,7 +225,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         identifier = rc.decision_id(stage, event.kind, [(m.role, m.call_ids) for m in members],
                                     verdict="", rule="", canonical_leaf=None)
         decision_records.append(rc.Decision(identifier, stage, event.kind, members, "", "", "",
-                                             event.reason, None, (), "", stage_processing[stage].processing_id, None))
+                                             event.reason, None, (), "", stage_processing[stage].processing_id,
+                                             rc.ModelRecordRef(*event.model_attempt) if event.model_attempt else None))
 
     rows = []
     for selected in survivors:

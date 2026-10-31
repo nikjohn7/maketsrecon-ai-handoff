@@ -32,13 +32,13 @@ import json
 import re
 import sys
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
 from marketsrecon.engine_settings import extract_json
 from marketsrecon import llm
-from marketsrecon.recording import RecordingContext, RecordingError, require_context
+from marketsrecon.recording import RecordingContext, RecordingError, model_attempt, require_context
 from marketsrecon.commentary import append_note, commentary_from_row, display_locator
 from marketsrecon.confidence import normalize_quote_text
 from marketsrecon.csvio import write_csv
@@ -90,6 +90,7 @@ class GroupVerdict:
     keep: tuple[int, ...]
     reason: str
     failed: bool = False
+    model_attempt: tuple[str, int] | None = field(default=None, repr=False, compare=False, metadata={"record": False})
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +102,7 @@ class GroupOutcome:
     dropped: tuple[int, ...]
     reason: str
     failed: bool
+    model_attempt: tuple[str, int] | None = field(default=None, repr=False, compare=False, metadata={"record": False})
 
     @property
     def review(self) -> bool:
@@ -247,14 +249,16 @@ def judge_groups(
                 parser=parse_select_evidence, context=call_context,
             )
             payload: dict[int, GroupVerdict] = result.payload
+            attempt = model_attempt(result.record_paths)
         except RecordingError:
             raise
-        except Exception:  # noqa: BLE001 - fail closed, never crash the run
+        except Exception as exc:  # noqa: BLE001 - fail closed, never crash the run
             payload = {}
+            attempt = model_attempt(getattr(exc, "record_paths", ()))
         for group in batch:
-            verdicts[group.group_id] = payload.get(
+            verdicts[group.group_id] = replace(payload.get(
                 group.group_id, GroupVerdict((), _FAILED_REASON, failed=True)
-            )
+            ), model_attempt=attempt)
     return verdicts
 
 
@@ -286,15 +290,16 @@ def apply_verdict(group: EvidenceGroup, verdict: GroupVerdict | None) -> GroupOu
     ids = tuple(m.row_id for m in group.members)
     if verdict is None or verdict.failed:
         reason = verdict.reason if verdict is not None else _FAILED_REASON
-        return GroupOutcome(group, ids, (), reason, failed=True)
+        return GroupOutcome(group, ids, (), reason, failed=True,
+                            model_attempt=verdict.model_attempt if verdict else None)
     kept = tuple(k for k in verdict.keep if k in ids)
     if not kept or len(kept) != len(verdict.keep):
         return GroupOutcome(
             group, ids, (), "shared-evidence verdict named row ids outside the group; "
-            "all rows kept for review", failed=True,
+            "all rows kept for review", failed=True, model_attempt=verdict.model_attempt,
         )
     dropped = tuple(i for i in ids if i not in kept)
-    return GroupOutcome(group, kept, dropped, verdict.reason, failed=False)
+    return GroupOutcome(group, kept, dropped, verdict.reason, failed=False, model_attempt=verdict.model_attempt)
 
 
 def kept_note(outcome: GroupOutcome, row_id: int) -> str:
