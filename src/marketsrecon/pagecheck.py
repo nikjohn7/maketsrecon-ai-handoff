@@ -13,6 +13,12 @@ PDF's own text layer, page by page, with no model call:
   and chart quotes usually land here: the model quotes a table row in a
   compressed form that does not appear verbatim in the text layer.
 
+A two-column page's text layer interleaves its columns line by line, so a
+prose quote can be on a page yet match none. Only when the whole-page match
+finds no page at all, the quote is matched again against each page's text read
+column by column (left column, then right, split at a detected gutter). The
+same one-page rule applies; the note says the columns were read in order.
+
 A page is never guessed. The step reads a finished run's `output.csv` and
 writes NEW files (never edits a run in place), so the Markdown baseline stays
 as it was:
@@ -37,6 +43,7 @@ import argparse
 import re
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -73,6 +80,14 @@ _LEADING_SEP = re.compile(r"^[\s,;:\-–]+")
 _ELLIPSIS = re.compile(r"\s*(?:\.\.\.|…)\s*")
 # Spans shorter than this (in letters/digits) match too easily to locate a page.
 MIN_SPAN_CHARS = 15
+# Column gutter search: the gutter lies in this central band of the page width,
+# is at least this wide (points), and is crossed by at most this share of the
+# page's words (a full-width heading may cross it). Pages with fewer words are
+# not split.
+GUTTER_BAND = (0.30, 0.70)
+GUTTER_MIN_WIDTH = 6
+GUTTER_MAX_CROSSING = 0.03
+GUTTER_MIN_WORDS = 20
 
 CONFIRMED = "confirmed"
 CORRECTED = "corrected"
@@ -113,6 +128,50 @@ def load_pdf_pages(path: Path) -> list[str]:
         return [_key(page.extract_text() or "") for page in pdf.pages]
 
 
+def column_gutter(words: list[dict], left: float, width: float) -> float | None:
+    """The x position of a two-column page's gutter (page coordinates, the page
+    starting at `left`), or None when the page has no clear one: the widest run
+    of least-crossed points in the central band, provided few words cross it."""
+    if len(words) < GUTTER_MIN_WORDS:
+        return None
+    low, high = int(width * GUTTER_BAND[0]), int(width * GUTTER_BAND[1])
+    crossing = [0] * (high - low)
+    for word in words:
+        x0, x1 = int(word["x0"] - left), int(word["x1"] - left)
+        for x in range(max(low, x0), min(high, x1 + 1)):
+            crossing[x - low] += 1
+    least = min(crossing)
+    if least > max(2, len(words) * GUTTER_MAX_CROSSING):
+        return None
+    best, start = (0, 0, 0), None
+    for x, count in enumerate([*crossing, least + 1]):
+        if count == least and start is None:
+            start = x
+        elif count != least and start is not None:
+            best = max(best, (x - start, start, x))
+            start = None
+    run, begin, end = best
+    if run < GUTTER_MIN_WIDTH:
+        return None
+    return left + low + (begin + end) / 2
+
+
+def load_pdf_column_pages(path: Path) -> list[str | None]:
+    """Each page's text read column by column (None for a page with no gutter)."""
+    columns: list[str | None] = []
+    with pdfplumber.open(path) as pdf:
+        for page in pdf.pages:
+            x0, top, x1, bottom = page.bbox
+            gutter = column_gutter(page.extract_words(), x0, x1 - x0)
+            if gutter is None:
+                columns.append(None)
+                continue
+            left = page.crop((x0, top, gutter, bottom)).extract_text() or ""
+            right = page.crop((gutter, top, x1, bottom)).extract_text() or ""
+            columns.append(_key(left) + _key(right))
+    return columns
+
+
 def _page_matches(locator: str) -> list[re.Match[str]]:
     """Page tokens outside quoted title text, in order."""
     locator = locator or ""
@@ -138,13 +197,17 @@ def cited_pages(locator: str) -> tuple[int, ...]:
     return tuple(dict.fromkeys(pages))
 
 
-def found_pages(evidence: str, pages: list[str]) -> tuple[int, ...]:
-    """1-indexed pages whose text holds every locatable span of the quote."""
+def found_pages(evidence: str, pages: list[str | None]) -> tuple[int, ...]:
+    """1-indexed pages whose text holds every locatable span of the quote (a
+    None page has no such text)."""
     spans = [_key(span) for span in _ELLIPSIS.split(evidence or "")]
     spans = [span for span in spans if len(span) >= MIN_SPAN_CHARS]
     if not spans:
         return ()
-    return tuple(i + 1 for i, text in enumerate(pages) if all(span in text for span in spans))
+    return tuple(
+        i + 1 for i, text in enumerate(pages)
+        if text is not None and all(span in text for span in spans)
+    )
 
 
 def strip_page(locator: str) -> str:
@@ -175,9 +238,16 @@ class SegmentCheck:
     cited: tuple[int, ...]
     found: tuple[int, ...]
     locator: str  # the locator to write
+    by_columns: bool = False  # found only in the column-ordered page text
 
 
-def check_segment(segment: Segment, pages: list[str] | None) -> SegmentCheck:
+def check_segment(
+    segment: Segment,
+    pages: list[str] | None,
+    columns: Callable[[], list[str | None]] | None = None,
+) -> SegmentCheck:
+    """Check one quote. `columns` lazily supplies the column-ordered page text,
+    consulted only when the whole-page text holds the quote on no page."""
     cited = cited_pages(segment.locator)
     if PDF_READ_MARKER in segment.locator:
         # Read from the PDF page itself: a chart quote missing from the text
@@ -186,13 +256,18 @@ def check_segment(segment: Segment, pages: list[str] | None) -> SegmentCheck:
     if pages is None:
         return SegmentCheck(NO_PDF, cited, (), segment.locator)
     found = found_pages(segment.evidence, pages)
+    by_columns = False
+    if not found and columns is not None:
+        found = found_pages(segment.evidence, columns())
+        by_columns = bool(found)
     if len(found) == 1:
         page = found[0]
         if cited == (page,):
-            return SegmentCheck(CONFIRMED, cited, found, segment.locator)
-        return SegmentCheck(CORRECTED if cited else ADDED, cited, found, with_page(segment.locator, page))
+            return SegmentCheck(CONFIRMED, cited, found, segment.locator, by_columns)
+        return SegmentCheck(CORRECTED if cited else ADDED, cited, found,
+                            with_page(segment.locator, page), by_columns)
     outcome = AMBIGUOUS if found else NOT_FOUND
-    return SegmentCheck(outcome, cited, found, strip_page(segment.locator))
+    return SegmentCheck(outcome, cited, found, strip_page(segment.locator), by_columns)
 
 
 def _pages_text(pages: tuple[int, ...]) -> str:
@@ -202,10 +277,13 @@ def _pages_text(pages: tuple[int, ...]) -> str:
 def segment_note(check: SegmentCheck, title: str, multi: bool) -> str:
     """The note fragment for a changed locator ("" when nothing changed)."""
     where = f"'{title}' " if multi and title else ""
+    found_on = "found on that page of the PDF"
+    if check.by_columns:
+        found_on += ", reading its columns in order"
     if check.outcome == CORRECTED:
-        return f"{where}{_pages_text(check.cited)} corrected to p.{check.found[0]} (quote found on that page of the PDF)"
+        return f"{where}{_pages_text(check.cited)} corrected to p.{check.found[0]} (quote {found_on})"
     if check.outcome == ADDED:
-        return f"{where}p.{check.found[0]} added (quote found on that page of the PDF)"
+        return f"{where}p.{check.found[0]} added (quote {found_on})"
     if check.outcome == AMBIGUOUS and check.cited:
         return f"{where}page removed: the quote appears on {_pages_text(check.found)} of the PDF"
     if check.outcome == NOT_FOUND and check.cited:
@@ -217,10 +295,14 @@ def segment_note(check: SegmentCheck, title: str, multi: bool) -> str:
 
 
 def check_row(
-    row: dict[str, str], pdf_for_title: dict[str, Path], page_cache: dict[Path, list[str]]
+    row: dict[str, str],
+    pdf_for_title: dict[str, Path],
+    page_cache: dict[Path, list[str]],
+    column_cache: dict[Path, list[str | None]] | None = None,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
     """The row with its locators page-checked (+ a note when any changed) and
-    one audit record per segment."""
+    one audit record per segment. Without `column_cache` there is no
+    column-ordered fallback."""
     commentary = commentary_from_row(row)
     multi = len(commentary.segments) > 1
     fallback = (row.get("Source") or "").split("|")[0].strip()
@@ -230,12 +312,14 @@ def check_row(
     for segment in commentary.segments:
         title = segment.title or fallback
         path = pdf_for_title.get(title.strip().lower())
-        pages = None
+        pages = columns = None
         if path is not None:
             if path not in page_cache:
                 page_cache[path] = load_pdf_pages(path)
             pages = page_cache[path]
-        check = check_segment(segment, pages)
+            if column_cache is not None:
+                columns = _column_loader(path, column_cache)
+        check = check_segment(segment, pages, columns)
         segments.append(replace(segment, locator=check.locator))
         fragment = segment_note(check, title, multi)
         if fragment:
@@ -283,14 +367,23 @@ def pdf_map_from_sources(sources_csv: Path) -> dict[str, Path]:
     return mapping
 
 
+def _column_loader(path: Path, cache: dict[Path, list[str | None]]) -> Callable[[], list[str | None]]:
+    def load() -> list[str | None]:
+        if path not in cache:
+            cache[path] = load_pdf_column_pages(path)
+        return cache[path]
+    return load
+
+
 def page_check(
-    rows: list[dict[str, str]], pdf_for_title: dict[str, Path]
+    rows: list[dict[str, str]], pdf_for_title: dict[str, Path], *, column_fallback: bool = True
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     cache: dict[Path, list[str]] = {}
+    columns: dict[Path, list[str | None]] | None = {} if column_fallback else None
     checked: list[dict[str, str]] = []
     audit: list[dict[str, str]] = []
     for row in rows:
-        out, records = check_row(row, pdf_for_title, cache)
+        out, records = check_row(row, pdf_for_title, cache, columns)
         checked.append(out)
         audit.extend(records)
     return checked, audit

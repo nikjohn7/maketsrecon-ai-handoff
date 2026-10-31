@@ -67,6 +67,12 @@ regression suite reads it in place through an environment variable, after a
 hash check; absent artifacts make those checks error visibly. Client-derived
 POC test fixtures are not copied. Details in `FIXTURE_INVENTORY.md` section 5.
 
+Task 04 exception approved 2026-10-28: its four explicitly selected original
+document pairs may produce new control working copies, snapshots and rendered
+pages under the private external destination recorded in its brief. Historical
+POC run artifacts remain in place and the POC remains unchanged. This grants
+no general fixture-copying permission.
+
 Meaningful regression fixtures may contain client-derived content. Decide their storage and access before seeding a package that depends on them. Private external storage is acceptable; fixtures need not be committed to Git. The plan must specify retrieval, integrity checks and the command that runs the regression suite. A missing private fixture must not silently turn a required regression check into a passing check.
 
 ## 5. Application structure
@@ -235,6 +241,11 @@ No format guessing, global apostrophe stripping or fixture changes are allowed.
 Before the first new control run, persist model requests, raw responses, parsed candidates, checker and other judgment verdicts, attempt/status records, input hashes and relevant configuration versions. Include reconciliation and summary model calls, not only extraction. Store client-derived artifacts under the agreed access policy.
 
 A fresh small control run then supplies a recorded baseline for downstream no-model replay. Review differences against qv3 on normalized results and evidence. Model variability means a fresh run is behavioral evidence, not proof of exact equivalence. Define critical acceptance cases before the run; do not use an arbitrary row-match percentage as the only gate.
+
+Task 04 continuation approved 2026-10-28 may replay its 12 verified successful
+extraction responses before resuming live execution at the failed checker,
+within the original cumulative invocation limit. This bounded control exercise
+does not add production chunk-level resume or change the M3 recovery contract.
 
 Keep API migration comparisons separate from structural-refactor comparisons where possible. Paid control runs require an agreed scope and execution authorization.
 

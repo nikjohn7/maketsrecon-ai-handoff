@@ -14,7 +14,7 @@ regression reference, not ground truth. No model stage is rerun.
 | D4 export | Saved 225 final calls, 88 client failures and near-leaf audit | Yes | Product writes external scratch CSV/XLSX. Counts reproduce 225 calls, 45 review rows, 88 failures. Raw generated CSVs must use canonical spreadsheet escaping; decoded logical values match the literal legacy CSVs and native XLSX cells. Both XLSX files match the reference cell by cell. |
 | D5 selective PDF inventory | 15 original Markdown/PDF pairs, 242-page inventory and source metadata | Yes | Every page measure and flag, original input paths and each source's flagged-page list. No threshold changes. |
 | D6 Markdown/paired-PDF ingestion | Same 15 pairs; saved snapshots, chunks, ingest metadata | Yes | Regenerated Markdown and PDF snapshot text, all chunk fields in order, all metadata. Only known generated work prefixes in `source_path`/`pdf_file` are replaced; filenames and remaining fields stay significant. |
-| D7 page checks | Split output rows, original PDFs and 403 saved segment audits | Yes | Saved post-check rows remain identical after the normal CSV write serialization; all before-locator audits reproduce outcome, cited/found pages and after-locator. |
+| D7 page checks | Split output rows, original PDFs and 403 saved segment audits | Yes | With the whole-page rule alone, saved post-check rows remain identical after the normal CSV write serialization and all before-locator audits reproduce outcome, cited/found pages and after-locator. Task 06's column-ordered fallback changes exactly the pinned, reviewed delta: 62 saved `not_found` audits gain a unique page (20 confirm the cited page, 42 add one; none corrected or ambiguous) and 54 re-checked rows change only Locator/commentary/notes. Any other difference fails. |
 | D8 structure | Split/combined outputs and failures, manifests, work directories, taxonomy, client twins | Yes | Candidate/kept/failure accounting, required fields, exact hierarchy, source membership/date, origin/locator consistency, own-source flagged PDF pages, chunk/memory coverage and saved CSV/XLSX cells. |
 | D9 confidence rescoring | Saved scores, checker strength, quote match, call language, basis and read-quality metadata | Unavailable | Zero of 238 split/pre-reconcile rows (225 final rows) have all original rubric inputs. See boundary below; boundary tests do not count as rescoring. |
 | D10 exact and near-leaf deterministic reconciliation | 238 pre-reconcile rows, 24 exact-leaf audit entries, 35 near-leaf audit entries and 13 reconcile failure rows | Yes, with recorded decisions | Recorded scope decisions yield 226 rows. Bijective audit mapping yields 12 near-leaf clusters/35 members and 225 final rows. All audit actions, serialized final row fields and ordered failure rows match. See constrained reconstruction below. |
@@ -117,5 +117,107 @@ preserves that encoding and compares decoded logical values while separately
 enforcing canonical raw encoding. Synthetic tests cover formula prefixes,
 literal apostrophes, missing and extra escapes; ordinary CSV comparisons stay
 literal. The reference, engine and exported content remain unchanged.
-Future full replay still needs task 03 recording and a separately authorized
-control run.
+Task 03 recording is complete. Task 04 supplies recorded downstream replay for
+its exercised control stages; its semantic acceptance remains incomplete.
+
+## Task 04 recorded control and continuation (2026-10-28)
+
+The original control stopped after 12 successful extraction attempts and one
+checker CLI argument error. The separately authorized continuation reused those
+12 responses only after exact input/request verification, then completed 37 new
+calls. Its 49 logical records cover extraction, checker, arbiter, shared-evidence,
+exact-scope and near-leaf judgments, digests and firm pages. No conditional
+visual-verifier call occurred. The original 13 launches still count toward the
+same ceiling: 50 actual launches total, with reused usage reported separately.
+
+The first full replay stopped at invocation 40 because shared-evidence requests
+use process-local Python object IDs. Both replay attempts remain private and
+intact. `scripts/replay_recorded_control.py` binds the regenerated groups to the
+saved request by exact ordered content, excluding only the five IDs. It checks
+a per-group bijection, supplies original IDs to the ordinary recorded call, and
+translates the saved verdict's IDs back for unchanged deterministic application.
+It rejects semantic/order drift, duplicate IDs and verdict IDs outside their
+groups. No verdict is inferred from final rows or altered in the parser record.
+This is a bounded replay adapter, not a production stable-ID or resume contract.
+
+The fresh `replay-02` consumes all 49 saved responses without model calls.
+All 27 supported files and all 49 semantic attempt records match: CSV/XLSX
+results and explicit failures, reconciliation audits, digests, firm pages and
+Word document content, plus requests, parser outputs and input/configuration
+provenance. The private mapping audit records two groups and five IDs. Unknown
+usage/spend stays unknown; the original failed checker has no invented verdict.
+
+Behavioral acceptance remains INCOMPLETE. All 42 AAO grid stances retain
+source-bound PDF evidence, including 19 independently verified duplicate-page
+citations; 11 overlapping grid merges and the State Street date pass. A retained
+Global IG grid passage loses its unclear checker qualification during duplicate
+merging. Tikehau does not produce the required reviewed Duration merge and its
+long-bond inference lacks a final locator. The historical AI merge differs for
+source-supported scope reasons and is reported separately. Replay equality does
+not resolve these findings. See task 04 for exact commands and private evidence;
+Task 05's source-stage remediation is verified below; no automatic model rerun.
+
+## Task 05 remediation boundary (2026-10-28)
+
+`scripts/check_control_findings.py` verifies the original private inputs,
+recordings and findings, then reuses 40 source-stage responses with exact
+requests/configuration, regenerated input-file hashes and matching parser
+outputs. The existing shared-evidence adapter maps the same five IDs. In
+external temporary storage, all 113 ordered source calls preserve their
+evidence, locators and confidence; Global IG Credit retains its unclear
+checker field, passage-specific reason and review flag. Two Tikehau duplicate
+rows gain informational checker notes without new flags. Client projection
+preserves the correction; synthetic reconciliation and legacy-parsing tests
+verify later deterministic note/flag propagation. No model is launched.
+
+Replay stops conservatively before invocation 41 (`reconcile_scope`): its
+request is identical but its recorded full `control/output.csv` dependency
+changes. No downstream verdict is reused. Later reconciliation/summary requests
+are not generated, approved or declared valid, and no corrected downstream
+baseline is claimed. The historical Task 04 27-file/49-attempt replay remains
+unchanged; it describes the original implementation. Temporary private outputs
+are removed, POC/control metadata and pinned references remain unchanged.
+
+Task 05 is complete with the explicitly allowed named Tikehau blocker; Task 06
+below supplies the corrected downstream baseline.
+
+## Task 06 corrected control and replay (2026-10-28)
+
+`scripts/correct_recorded_control.py` builds the private sibling
+`20261028-corrected01` from the unchanged continuation. A `--plan-only` pass
+reuses responses up to the first changed request and stops without launching.
+The live pass then replays the 40 source responses under the Task 05 rule
+(exact request, configuration and regenerated input hashes) and treats each
+downstream request as follows:
+
+- **Reused:** full prompt and configuration byte-identical, and every recorded
+  input file the prompt names unchanged. Recorded inputs the prompt does not
+  name (lineage such as an upstream CSV) may differ; each such file is listed
+  per invocation in the private `request-validity.json`.
+- **Live:** any other request, through the bounded subscription runner
+  (cap 15 launches).
+
+Result: 49 logical attempts. 40 source and 2 downstream responses (State Street
+digest, one firm page) were reused; 7 launched live (exact scope, near-leaf,
+three digests, two firm pages), all successful with no repair. All 7 have
+provider usage; actual expenditure stays unknown. `verify_correction`
+reconciles every reuse link, response stream and launch against both journals.
+
+A fresh `replay-01` consumed all 49 responses with zero model calls; all 27
+supported files and 49 semantic attempt records match. The critical screen
+passes with no findings:
+
+- 42/42 grid endpoints, using the prior root's reviewed duplicate-page map,
+  bound by hash to the recorded findings.
+- 11/12 historical merges, plus the AI case as a verified reviewed scope
+  difference: both scopes' evidence survives, review is kept, no merge is
+  forced.
+- Global IG Credit keeps its `asset_match=unclear` qualification and review
+  flag.
+- The State Street date passes.
+- Tikehau: one reviewed Duration U row from a recorded `same_claim` near-leaf
+  verdict, with both passages on original PDF p.5.
+
+The historical continuation's screen still reports its two original findings.
+The visual verifier remains unexercised. Original controls, the continuation
+and the POC are unchanged.

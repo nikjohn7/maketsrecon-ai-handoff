@@ -252,7 +252,12 @@ def call_parsed(
             record_paths.append(write_attempt(context, record))
 
         try:
-            completed = runner(command, prompt)
+            # Control harnesses may opt in to the declared inputs captured for
+            # this attempt. Ordinary two-argument runners remain unchanged.
+            if callable(getattr(type(runner), "run_recorded", None)):
+                completed = runner.run_recorded(command, prompt, dict(input_file_hashes))
+            else:
+                completed = runner(command, prompt)
         except Exception as exc:
             record["raw_stdout"] = _text(getattr(exc, "stdout", None) or getattr(exc, "output", None))
             record["raw_stderr"] = _text(getattr(exc, "stderr", None))

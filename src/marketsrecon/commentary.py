@@ -194,6 +194,7 @@ _NOTE_MARKERS = (
     "Basis: inferred",
     "Basis: forecast_delta",
     "Checker:",
+    "Retained evidence from",
     "Arbiter:",
     "Sibling consistency:",
     "Implied-call challenge",

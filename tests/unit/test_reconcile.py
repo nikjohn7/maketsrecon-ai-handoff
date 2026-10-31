@@ -462,6 +462,54 @@ class NearLeafCandidateTests(unittest.TestCase):
         self.assertEqual(1, len(first))  # one edge despite two US Treasuries rows
         self.assertEqual(first, generate_candidates(rows, _TAX))  # byte-stable
 
+    def test_sibling_category_lane_needs_same_source_and_view(self) -> None:
+        # No shared tokens: only the duration sibling lane can pair these.
+        pair = [_nl_row("Tikehau", "Duration", "U", "Outlook"),
+                _nl_row("Tikehau", "Long-Dated Bonds", "U", "Outlook")]
+        cands = generate_candidates(pair, _TAX)
+        self.assertEqual([("Duration", "Long-Dated Bonds", "sibling_category", 0.0)],
+                         [(c.leaf_a, c.leaf_b, c.lane, c.overlap) for c in cands])
+        cluster = _one_cluster(pair)
+        self.assertEqual(("Duration", "Long-Dated Bonds"), cluster.leaves)
+        # Another source, or another view, from the same firm is not a candidate.
+        other_source = [pair[0], _nl_row("Tikehau", "Long-Dated Bonds", "U", "Other")]
+        other_view = [pair[0], _nl_row("Tikehau", "Long-Dated Bonds", "N", "Outlook")]
+        self.assertEqual([], generate_candidates(other_source, _TAX))
+        self.assertEqual([], generate_candidates(other_view, _TAX))
+        # Firms never pair with each other.
+        cross_firm = [pair[0], _nl_row("Other", "Long-Dated Bonds", "U", "Outlook")]
+        self.assertEqual([], generate_candidates(cross_firm, _TAX))
+
+    def test_sibling_lane_is_limited_to_listed_categories(self) -> None:
+        # Same category, source and view, but the category is not listed.
+        rows = [_nl_row("Neuberger", "Credit - General / Multi-Sector / Broad", "N", "AAO"),
+                _nl_row("Neuberger", "Global IG Credit", "N", "AAO")]
+        category = _TAX.require_label(rows[0].leaf).asset_class_category
+        self.assertEqual(category, _TAX.require_label(rows[1].leaf).asset_class_category)
+        self.assertNotIn(category, reconcile.SIBLING_CATEGORIES)
+        self.assertEqual([], generate_candidates(rows, _TAX))
+
+    def test_sibling_lane_uses_nonempty_titles_from_merged_sources(self) -> None:
+        cases = [
+            (" A | B ", " C | A ", "U", True),
+            (" A | B ", " C | A ", "N", False),
+            (" A | B ", " C | D ", "U", False),
+            (" |  ", " | ", "U", False),
+            (" A | ", " | B ", "U", False),
+        ]
+        for first, second, view, expected in cases:
+            with self.subTest(first=first, second=second, view=view):
+                rows = [_nl_row("Firm", "Duration", "U", first),
+                        _nl_row("Firm", "Long-Dated Bonds", view, second)]
+                candidates = generate_candidates(rows, _TAX)
+                self.assertEqual(["sibling_category"] if expected else [],
+                                 [candidate.lane for candidate in candidates])
+
+    def test_token_lanes_keep_precedence_over_sibling_lane(self) -> None:
+        rows = [_nl_row("Tikehau", "Duration", "U", "Outlook"),
+                _nl_row("Tikehau", "Duration - Long", "U", "Outlook")]
+        self.assertEqual(["structural"], [c.lane for c in generate_candidates(rows, _TAX)])
+
 
 class NearLeafClusterTests(unittest.TestCase):
     def test_geographic_logistics_chain_into_one_cluster(self) -> None:
