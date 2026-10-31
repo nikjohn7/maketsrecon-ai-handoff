@@ -57,7 +57,7 @@ from marketsrecon.assemble import (
     OUTPUT_COLUMNS,
     client_failure_label,
 )
-from marketsrecon.commentary import append_note, commentary_from_row, merge_commentaries, row_columns
+from marketsrecon.commentary import Commentary, append_note, commentary_from_row, merge_commentaries, row_columns
 from marketsrecon.csvio import write_csv
 # Reuse the ground-truth join normalization (imported, never reimplemented) so a
 # reconcile key is identical to the eval harness's and to crosscheck's. The
@@ -156,6 +156,8 @@ class Row:
     structured_date: tuple[int, int, int] | None = None
     has_structured_date: bool = False
     structured_origin: str | None = None
+    structured_commentary: Commentary | None = None
+    structured_documents: tuple[str, ...] | None = None
 
 
 _REQUIRED_COLUMNS = frozenset({"Firm", "Sub-Asset Class", "View"})
@@ -245,7 +247,7 @@ def multi_row_keys(groups: dict[tuple[str, str], list[Row]]) -> list[tuple[str, 
 class Verdict:
     verdict: str
     reason: str
-    model_record: object | None = None
+    model_record: object | None = field(default=None, metadata={"record": False})
 
 
 def _model_record(result):
@@ -390,7 +392,9 @@ def _merged_commentary_columns(ordered: list[Row]) -> dict[str, str]:
     merged row: every member's segments, primary first, each labeled by its
     source title; reviewer notes joined. Members' structured columns are used
     when present and parsed from Full Commentary for legacy rows."""
-    columns = row_columns(merge_commentaries([commentary_from_row(r.raw) for r in ordered]))
+    columns = row_columns(merge_commentaries([
+        r.structured_commentary if r.structured_commentary is not None else commentary_from_row(r.raw)
+        for r in ordered]))
     if all(row.structured_origin is not None for row in ordered):
         from marketsrecon.results import derive_row_origin
         origins = [origin for row in ordered for origin in (
@@ -770,19 +774,23 @@ def run_reconcile(
                 date = max((tuple(int(part) for part in value.split("-")) for value in dates if value), default=None)
             except (KeyError, ValueError) as exc:
                 raise ReconcileError("invalid source record references or dates") from exc
-            if (row.firm_key, row.leaf, row.view, row.confidence, row.band, row.basis) != (
-                document.firm_key, candidate.sub_asset_class, candidate.view, call.confidence, call.band, candidate.basis
-            ):
+            group_firms = {d.firm_key for d in tracker.documents.values()
+                           if document.group_id is not None and d.group_id == document.group_id}
+            if ((row.firm_key != document.firm_key and row.firm_key not in group_firms)
+                or (row.leaf, row.view, row.confidence, row.band, row.basis) != (
+                    candidate.sub_asset_class, candidate.view, call.confidence, call.band, candidate.basis)):
                 raise ReconcileError("source record does not match its input row")
             status = rc.derive_review_status(link.review_reasons)
             if row.review_flag != status:
                 raise ReconcileError("source record review status does not match its input row")
-            from marketsrecon.commentary import Commentary, Segment
+            from marketsrecon.commentary import Segment
             from marketsrecon.csvio import clean_cell
             passages = [tracker.passages[tracker.calls[cid].passage_id] for cid in link.contributing_call_ids]
-            rendered = row_columns(Commentary(tuple(Segment(p.source_title, p.locator.display, p.reasoning,
-                                                             " ... ".join(p.spans)) for p in passages),
-                                               row.raw.get("Reviewer Notes", "")))
+            commentary = Commentary(tuple(Segment(clean_cell(p.source_title), clean_cell(p.locator.display),
+                clean_cell(p.reasoning), clean_cell(" ... ".join(p.spans)), p.locator.cited_pages, p.evidence_origin,
+                p.document_version_id, tracker.documents[p.document_version_id].source_id) for p in passages),
+                row.raw.get("Reviewer Notes", ""))
+            rendered = row_columns(commentary)
             if any(clean_cell(row.raw.get(name, "")) != clean_cell(rendered[name])
                    for name in ("Reasoning", "Verbatim Evidence", "Locator", "Full Commentary")):
                 raise ReconcileError("source record passages do not match their input row")
@@ -790,7 +798,8 @@ def run_reconcile(
             if row.raw.get("evidence_origin") != origin:
                 raise ReconcileError("source record evidence origin does not match its input row")
             enriched.append(replace(row, review_flag=status, structured_date=date, has_structured_date=True,
-                                    structured_origin=origin))
+                                    structured_origin=origin, structured_commentary=commentary,
+                                    structured_documents=tuple(p.document_version_id for p in passages)))
         rows = enriched
         tracks = {id(row): Tracked.source(link) for row, link in zip(rows, links, strict=True)}
     groups = group_rows(rows)
@@ -981,8 +990,11 @@ def generate_candidates(rows: list[Row], taxonomy: Taxonomy) -> list[NearLeafCan
     for row in rows:
         leaves_by_firm.setdefault(row.firm_key, set()).add(row.leaf)
         row_claims = claims.setdefault((row.firm_key, row.leaf), set())
-        row_claims.update((title, row.view) for source in row.source_title.split("|")
-                          if (title := source.strip()))
+        if row.structured_documents is not None:
+            row_claims.update((document, row.view) for document in row.structured_documents)
+        else:
+            row_claims.update((title, row.view) for source in row.source_title.split("|")
+                              if (title := source.strip()))
         firm_display.setdefault(row.firm_key, row.firm)
 
     candidates: list[NearLeafCandidate] = []
@@ -1115,7 +1127,7 @@ class NearLeafVerdict:
     groups: tuple[NearLeafGroup, ...]
     failed: bool = False
     reason: str = ""
-    model_record: object | None = None
+    model_record: object | None = field(default=None, metadata={"record": False})
 
 
 _NL_FAILED_REASON = "near-leaf judge failed; cluster degraded to needs_human"
@@ -1670,9 +1682,19 @@ def run_near_leaf(
     rows = [row_from_raw(raw, "reconciled", i) for i, raw in enumerate(exact_output_rows)]
     if tracker is not None:
         from marketsrecon import results as rc
+        from marketsrecon.commentary import Segment
+        from marketsrecon.csvio import clean_cell
         rows = [replace(row, review_flag=rc.derive_review_status(track.reasons),
                         structured_origin=rc.derive_row_origin(
-                            tracker.passages[tracker.calls[cid].passage_id].evidence_origin for cid in track.contributing))
+                            tracker.passages[tracker.calls[cid].passage_id].evidence_origin for cid in track.contributing),
+                        structured_commentary=Commentary(tuple(
+                            Segment(clean_cell(p.source_title), clean_cell(p.locator.display), clean_cell(p.reasoning),
+                                    clean_cell(" ... ".join(p.spans)), p.locator.cited_pages, p.evidence_origin,
+                                    p.document_version_id, tracker.documents[p.document_version_id].source_id)
+                            for cid in track.contributing for p in (tracker.passages[tracker.calls[cid].passage_id],)),
+                            row.raw.get("Reviewer Notes", "")),
+                        structured_documents=tuple(tracker.passages[tracker.calls[cid].passage_id].document_version_id
+                                                   for cid in track.contributing))
                 for row, track in zip(rows, tracked_rows, strict=True)]
     candidates = generate_candidates(rows, taxonomy)
     clusters = build_clusters(rows, candidates, taxonomy)

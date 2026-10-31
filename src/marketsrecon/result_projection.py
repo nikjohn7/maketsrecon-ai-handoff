@@ -12,7 +12,9 @@ def output_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
         d = result.display
         commentary = row_columns(Commentary(tuple(
             Segment(passages[pid].source_title, passages[pid].locator.display,
-                    passages[pid].reasoning, " ... ".join(passages[pid].spans))
+                    passages[pid].reasoning, " ... ".join(passages[pid].spans),
+                    passages[pid].locator.cited_pages, passages[pid].evidence_origin,
+                    passages[pid].document_version_id)
             for pid in result.passage_ids), d.reviewer_notes))
         rows.append({
             "Firm": result.firm, "Date": d.date, "Source": d.source, "URL": d.url,

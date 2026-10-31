@@ -5,12 +5,13 @@ import pytest
 
 from marketsrecon import reconcile, result_projection, results
 from marketsrecon.csvio import write_csv
-from marketsrecon.recording import RecordingContext
+from marketsrecon.recording import RecordingContext, jsonable
+from marketsrecon.normalize import normalize_firm
 from marketsrecon.source_records import SourceRecords, SourceRow, parse_source_records, source_records_json
 from results_support import SyntheticBuilder
 
 
-def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False):
+def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False, grouped=False):
     build = SyntheticBuilder()
     leaves = leaves or ("US Large Cap",) * len(views)
     for i, view in enumerate(views):
@@ -18,8 +19,12 @@ def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False):
         if same_title:
             doc = replace(doc, title="Shared title")
             build.documents[f"source-{i}"] = doc
+        if grouped:
+            doc = replace(doc, group_id="analyst-group", firm="Alternate Name" if i else doc.firm,
+                          firm_key=normalize_firm("Alternate Name" if i else doc.firm))
+            build.documents[f"source-{i}"] = doc
         call = build.call(doc, leaves[i], view, f"A distinct synthetic quotation number {i}.", confidence=90 - i)
-        result = build.result(doc.firm, leaves[i], view, [call])
+        result = build.result("Example Investments", leaves[i], view, [call])
         build.results[-1] = replace(result, display=replace(result.display, source=doc.title))
     data = build.finish()
     links = tuple(SourceRow(r.lineage.primary_call_id, r.lineage.contributing_call_ids,
@@ -115,3 +120,43 @@ def test_mixed_legacy_and_source_record_inputs_fail_before_model(tmp_path):
         with pytest.raises(reconcile.ReconcileError, match="source records are missing"):
             reconcile.run_reconcile([path, missing], context=ctx)
         scope.assert_not_called()
+
+
+def test_historical_parsed_verdict_payload_excludes_attempt_references():
+    exact = reconcile.parse_reconcile_scope('{"groups":[{"group_id":0,"verdict":"same_claim","reason":"same"}]}')
+    near = reconcile.parse_nearleaf('{"clusters":[{"cluster_id":0,"groups":[{"member_row_ids":[0],'
+                                    '"relationship":"distinct","reason":"different"}]}]}')
+    exact[0] = replace(exact[0], model_record=results.ModelRecordRef("recorded-attempt", 1))
+    near[0] = replace(near[0], model_record=results.ModelRecordRef("recorded-attempt", 1))
+    assert jsonable(exact)["0"] == {"verdict": "same_claim", "reason": "same"}
+    assert jsonable(near)["0"] == {"groups": [{"member_row_ids": [0], "relationship": "distinct",
+        "canonical_leaf": None, "primary_row_id": None, "reason": "different"}], "failed": False, "reason": ""}
+
+
+def test_grouped_firm_alias_is_accepted(tmp_path):
+    path = source_fixture(tmp_path, grouped=True)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    with patch.object(reconcile, "scope_verdicts", return_value={0: reconcile.Verdict("same_claim", "same")}):
+        result = reconcile.run_reconcile([path], context=ctx)
+    reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    assert len(results.load_results((tmp_path / "reconciled" / "results.json").read_text()).results) == 1
+
+
+def test_sibling_lane_uses_document_ids_instead_of_joined_display_cells():
+    taxonomy = reconcile.load_taxonomy()
+    left = reconcile.row_from_raw({"Firm": "Firm", "Sub-Asset Class": "Duration", "View": "U", "Source": "Same"}, "", 0)
+    right = reconcile.row_from_raw({"Firm": "Firm", "Sub-Asset Class": "Long-Dated Bonds", "View": "U", "Source": "Same"}, "", 1)
+    left = replace(left, structured_documents=("document-a",))
+    assert not reconcile.generate_candidates([left, replace(right, structured_documents=("document-b",))], taxonomy)
+    assert reconcile.generate_candidates([left, replace(right, structured_documents=("document-a",))], taxonomy)
+
+
+def test_live_merge_uses_passages_without_parsing_commentary_cells(tmp_path):
+    path = source_fixture(tmp_path)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    with patch.object(reconcile, "scope_verdicts", return_value={0: reconcile.Verdict("same_claim", "same")}), \
+         patch.object(reconcile, "commentary_from_row", side_effect=AssertionError("legacy parser called")):
+        result = reconcile.run_reconcile([path], context=ctx)
+        reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    assert len(data.results[0].passage_ids) == 2
