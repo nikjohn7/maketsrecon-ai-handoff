@@ -166,7 +166,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         scored_calls: tuple[ConfidenceResult, ...], verdicts: dict[int, CheckVerdict],
         snapshots: dict, page_counts: dict, decisions: tuple, survivors: tuple,
         failures: list, checks: dict[int, tuple[SegmentCheck, str]],
-        stage_processing: dict[str, rc.ProcessingRef] | None = None) -> SourceRecords:
+        stage_processing: dict[str, rc.ProcessingRef] | None = None,
+        source_infos: dict | None = None, segment_locators: dict[int, str] | None = None) -> SourceRecords:
     """Materialize stage facts captured before the legacy rows are rendered."""
     from .assemble import _Selected, validation_key
 
@@ -191,6 +192,9 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
             page_counts.get(validation_key(candidate)), checker_ref, stage_processing["validation"].processing_id)
         if key in checks:
             passage = checked_passage(passage, *checks[key])
+        elif segment_locators is not None and key in segment_locators:
+            before = segment_locators[key]
+            passage = replace(passage, locator=replace(passage.locator, display_before_check=before, display=before))
         calls_by_object[key], passages_by_object[key] = call, passage
 
     def member(role, item):
@@ -258,6 +262,7 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         record = record_by_object.get(id(candidate)) if candidate else None
         call = calls_by_object.get(id(candidate)) if candidate else None
         document = documents.get(failure.source_id)
+        source_info = (source_infos or {}).get(failure.source_id)
         code = failure.reason_code
         decision_kinds = {
             "duplicate_same_view": ("assembly_same_view", "assembly_stated_over_implied"),
@@ -276,7 +281,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         identifier = rc.failure_id(code, stage, failure.source_id, failure.chunk_id,
             candidate=record.candidate_id if record else None, decision=related_decision, occurrence=occurrence)
         failure_records.append(rc.Failure(identifier, code, stage, scope, occurrence, failure.source_id,
-            document.firm if document else "", document.title if document else "", failure.sub_asset_class,
+            document.firm if document else source_info.firm if source_info else "",
+            document.title if document else source_info.source if source_info else failure.source_id, failure.sub_asset_class,
             failure.view or None, document.document_version_id if document else None, failure.chunk_id,
             record.candidate_id if record else None, call.call_id if call else None, None, False,
             related_decision, failure.message, failure.checker_strength or None))

@@ -310,7 +310,7 @@ def run_pipeline(
             date=ingested.source.date,
             source=source.source,
             url=source.url,
-            pdf_path=str(source.pdf_path) if source.pdf_path else "",
+            pdf_path=str(ingested.pdf_native_path) if ingested.pdf_native_path else "",
         )
 
         group_id = group_map.get(source.source_id)
@@ -480,7 +480,7 @@ def run_pipeline(
         source_record_inputs={"processing": processing, "documents": source_documents,
                               "candidates": all_candidates, "verdicts": verdicts,
                               "snapshots": snapshots, "page_counts": page_counts,
-                              "stage_processing": stage_processing},
+                              "stage_processing": stage_processing, "source_infos": source_infos},
     )
     with (run_dir / "manifest.md").open("a", encoding="utf-8") as handle:
         handle.write("\n" + "\n".join(recording_lines(context)) + "\n")

@@ -126,7 +126,7 @@ def _ingested_md(
             chunks=chunks,
         )
     pdf_path = source_dir / "native.pdf"
-    pdf_path.write_bytes(b"%PDF fixture")
+    pdf_path.write_bytes(FIXTURE_PRINTED_PDF.read_bytes())
     pdf_snapshot_path = source_dir / "pdf-snapshot.txt"
     pdf_snapshot_path.write_text(pdf_text + " " + "Grid legend and notes. " * 80, encoding="utf-8")
     chunks.append(Chunk(chunk_id=PDF_CHUNK_ID, locator="p.2-2", source_path=pdf_path))
@@ -918,6 +918,8 @@ class RunPipelineIngestFaultToleranceTest(unittest.TestCase):
             from marketsrecon.source_records import parse_source_records
             sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
             self.assertTrue(sidecar.passages[0].checker.model_record)
+            ingest_failure = next(item for item in sidecar.failures if item.reason_code == "ingest_error")
+            self.assertEqual((ingest_failure.firm, ingest_failure.source_display), ("Fixture Firm", "Bad Outlook"))
 
         self.assertEqual(1, len(result.output_rows))
         self.assertEqual(1, len(output_rows))
@@ -991,7 +993,9 @@ class RunPipelineEchoedIdentityTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=out, stderr="")
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with patch("marketsrecon.run.create_snapshot", side_effect=fake_snapshot):
+            from marketsrecon import pagecheck
+            with patch("marketsrecon.run.create_snapshot", side_effect=fake_snapshot), \
+                 patch("marketsrecon.pagecheck.load_pdf_pages", wraps=pagecheck.load_pdf_pages) as load_pages:
                 result, chunk_failures, run_dir = run_pipeline(
                     sources=[neuberger, other],
                     run_id="echoed-ids",
@@ -1002,6 +1006,8 @@ class RunPipelineEchoedIdentityTest(unittest.TestCase):
                     runner=runner,
                     out_root=Path(temp_dir) / "out",
                 )
+            self.assertEqual(load_pages.call_args.args[0],
+                             Path(temp_dir) / "out" / "work" / "echoed-ids" / "nb-aao" / "native.pdf")
             with (run_dir / "output.csv").open(newline="", encoding="utf-8-sig") as handle:
                 written = {row["Sub-Asset Class"]: row for row in csv.DictReader(handle)}
 

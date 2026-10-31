@@ -1272,9 +1272,15 @@ def write_run_outputs(
     if source_record_inputs is not None:
         from marketsrecon.recording import atomic_json
         from marketsrecon.source_producer import source_records_from_assembly
+        segment_locators = {
+            id(scored.candidate): segment.locator
+            for entry, commentary in zip(result.survivors, result.commentaries, strict=True)
+            for scored, segment in zip([entry.scored, *(item.scored for item in entry.merged_evidence)],
+                                       commentary.segments, strict=True)
+        }
         source_records = source_records_from_assembly(
             **source_record_inputs, scored_calls=result.scored_calls, decisions=result.decisions,
-            survivors=result.survivors, failures=all_failures, checks=source_checks,
+            survivors=result.survivors, failures=all_failures, checks=source_checks, segment_locators=segment_locators,
         )
         atomic_json(run_dir / "source_records.json", source_records)
     write_csv(run_dir / "output.csv", OUTPUT_COLUMNS, output_rows, spreadsheet_safe=False)

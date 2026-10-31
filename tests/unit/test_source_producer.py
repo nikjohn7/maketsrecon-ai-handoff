@@ -88,3 +88,32 @@ def test_assembly_records_decisions_failures_and_review_reasons():
     assert {f.reason_code for f in records.failures} == {"taxonomy_no_match", "arbitrated_out"}
     assert len(records.rows[0].displaced_call_ids) == 2
     assert [r.code for r in records.rows[0].review_reasons] == ["arbiter_resolved"]
+
+
+def test_unchecked_grouped_segment_keeps_its_rendered_locator():
+    from marketsrecon.assemble import assemble_candidates
+    from marketsrecon.schemas import SourceInfo
+    from marketsrecon.source_producer import source_records_from_assembly
+
+    doc_id = rc.document_version_id("s", "a" * 64, None)
+    doc = rc.DocumentVersion(doc_id, "s", "Firm", "firm", "Title", "", "md", "", None,
+                             "", "g", "a" * 64, None, None, (), (), ())
+    pid = rc.processing_id("extraction", "unknown", None, "b" * 64, "c" * 64, {}, ())
+    processing = rc.ProcessingRef(pid, "extraction", "unknown", None, "b" * 64, "c" * 64, {}, ())
+    quote = "Duration is attractive for the coming year."
+    candidate = CandidateCall("s", "char:0-100", "Duration", "Duration", "exact", "O", "directional",
+        "prose", (quote,), "p.1", "reason", chunk_kind="text_chars", chunk_char_start=0,
+        chunk_char_end=100, document_version_id=doc_id)
+    snapshots = {("s", candidate.chunk_id): quote * 40}
+    verdicts = {0: CheckVerdict(0, "pass", "pass", "pass", "decisive")}
+    sources = {"s": SourceInfo("s", "Firm", "", "Title", "", ""),
+               "other": SourceInfo("other", "Firm", "", "Companion", "", "")}
+    result = assemble_candidates([candidate], sources=sources, taxonomy=load_taxonomy(),
+                                  snapshots=snapshots, verdicts=verdicts, group_map={"s": "g", "other": "g"})
+    segment = result.commentaries[0].segments[0]
+    records = source_records_from_assembly(processing=processing, documents={"s": doc}, candidates=[candidate],
+        scored_calls=result.scored_calls, verdicts=verdicts, snapshots=snapshots, page_counts={},
+        decisions=result.decisions, survivors=result.survivors, failures=result.failures, checks={},
+        segment_locators={id(candidate): segment.locator})
+    assert records.passages[0].page_outcome == "not_checked"
+    assert records.passages[0].locator.display == "p.1 (Title)"
