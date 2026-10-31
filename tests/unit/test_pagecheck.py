@@ -155,6 +155,20 @@ class SummaryTest(unittest.TestCase):
 
 
 class CheckRowTest(unittest.TestCase):
+    def test_grouped_audit_uses_the_cited_documents_firm(self) -> None:
+        from marketsrecon.commentary import Segment
+
+        quote = "We underweight German Bunds, JGBs and cash"
+        segment = Segment("Companion", "p.1", "reason", quote, (1,), "markdown",
+                          document_version_id="doc-version")
+        commentary = Commentary((segment,))
+        row = {"Firm": "Group firm", "Source": "Companion", **row_columns(commentary)}
+        pdf = Path("companion.pdf")
+        checked, audit = check_row(row, {}, {pdf: PAGES}, structured_commentary=commentary,
+            pdf_for_document={"doc-version": pdf}, firm_for_document={"doc-version": "Cited document firm"})
+        self.assertEqual("Cited document firm", audit[0]["Firm"])
+        self.assertEqual("Group firm", checked["Firm"])
+
     def test_structured_source_binding_handles_duplicate_titles(self) -> None:
         from marketsrecon.commentary import Segment
 

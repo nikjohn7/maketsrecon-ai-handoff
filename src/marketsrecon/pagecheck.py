@@ -306,6 +306,7 @@ def check_row(
     structured_commentary: Commentary | None = None,
     pdf_for_source: dict[str, Path] | None = None,
     pdf_for_document: dict[str, Path] | None = None,
+    firm_for_document: dict[str, str] | None = None,
     segment_checks: list[SegmentCheck] | None = None,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
     """The row with its locators page-checked (+ a note when any changed) and
@@ -341,7 +342,8 @@ def check_row(
             notes.append(fragment)
         audit.append(
             {
-                "Firm": row.get("Firm", ""),
+                "Firm": (firm_for_document.get(segment.document_version_id, row.get("Firm", ""))
+                         if firm_for_document is not None else row.get("Firm", "")),
                 "Source": title,
                 "Sub-Asset Class": row.get("Sub-Asset Class", ""),
                 "View": row.get("View", ""),

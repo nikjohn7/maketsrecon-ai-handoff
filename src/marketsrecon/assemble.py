@@ -1246,6 +1246,10 @@ def write_run_outputs(
                 for commentary in result.commentaries for segment in commentary.segments
                 if segment.document_version_id and segment.source_id in pdf_for_source
             }
+            firm_for_document = {
+                document.document_version_id: document.firm
+                for document in (source_record_inputs or {}).get("documents", {}).values()
+            }
             indexes = [index for index, commentary in enumerate(result.commentaries)
                        if any(segment.source_id in pdf_for_source for segment in commentary.segments)]
             page_cache: dict[Path, list[str]] = {}
@@ -1258,6 +1262,7 @@ def write_run_outputs(
                     output_rows[index], pdf_for_title, page_cache, column_cache,
                     structured_commentary=result.commentaries[index], pdf_for_source=pdf_for_source,
                     pdf_for_document=pdf_for_document,
+                    firm_for_document=firm_for_document,
                     segment_checks=segment_checks,
                 )
                 entry = result.survivors[index]
