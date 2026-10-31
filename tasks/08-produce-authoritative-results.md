@@ -94,9 +94,10 @@ output stays the same.
 - A no-model replay of the corrected control consumes its 49 recorded
   responses with identical requests. Its 27 compared outputs match the
   recorded corrected control, or every difference is an explicitly reviewed
-  delta. Its results file validates. It covers the 101 results and 30
-  failure rows, plus lineage for the 11 exact-scope merges and the one
-  near-leaf merge (Tikehau).
+  delta. Its results file validates and holds 101 results and 99 failures
+  (87 source failures and 12 reconciliation failures). Its client failure
+  CSV projection has 30 rows. It also covers lineage for the 11 exact-scope
+  merges and the one near-leaf merge (Tikehau).
 - Independent review passes. `STATE.md`, `REPLAY_COVERAGE.md` and this brief
   are updated.
 

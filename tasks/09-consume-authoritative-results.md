@@ -64,8 +64,13 @@ Remove the legacy second decision paths.
 
 ## Acceptance checks
 
-- Client CSV/XLSX for qv3 and the corrected control are logically identical
-  to today's, or each difference is explicitly reviewed and approved.
+- Corrected-control client CSV/XLSX produced from the authoritative results
+  file are logically identical to today's, or each difference is explicitly
+  reviewed and approved.
+- qv3 remains a compatibility comparison against saved outputs through the
+  existing deterministic regression path. It has no complete contract file:
+  candidates and checker verdicts were not saved. Do not reconstruct those
+  fields or claim that qv3 exports consume an authoritative results file.
 - No remaining code path re-selects a winner or recomputes a review flag
   outside reconciliation. A test enforces this, for example by asserting that
   consumers use only results-file fields.

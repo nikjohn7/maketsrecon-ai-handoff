@@ -2,7 +2,8 @@
 
 Status: PARTLY BLOCKED - waiting for Task 09. The analyst action set for
 version one is undecided by the client (`PRODUCT_PLAN.md` section 14), so the
-action step is blocked.
+action step is blocked. Firm grouping also waits on client confirmation of
+the review organization.
 Milestone: M2 (authoritative results), step 4 of 4.
 
 ## Objective
@@ -17,7 +18,7 @@ Then run the M2 acceptance checks.
 - **Blocked item:** which actions analysts can take at launch (for example
   approve/reject, correct the view, add a note). Asked on 2026-10-29: not
   decided yet. Do not assume an action set.
-- **Provisional item:** review organized by firm, pending client
+- **Blocked item:** review organized by firm, pending client
   confirmation. Confirm it before building the review ordering helpers
   (scope item 6).
 
@@ -38,12 +39,15 @@ Then run the M2 acceptance checks.
    version is never overwritten.
 5. **Tests.** The overlay is action-agnostic. Tests use a synthetic, test-only
    action; no production action is enabled.
-6. **Firm grouping.** Review ordering and grouping helpers, organized by firm.
 
 ## Scope - blocked until the client decides
 
 - The concrete launch action set, how each action changes the effective
   result and exports, and validation rules per action.
+- **Scope item 6 - Firm grouping.** Review ordering and grouping helpers
+  wait until the client confirms whether review is primarily by firm,
+  document or call. Firm-first review is provisional, not an implementation
+  assumption.
 
 ## Decision to ask at task start
 

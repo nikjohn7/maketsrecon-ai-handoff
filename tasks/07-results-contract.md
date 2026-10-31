@@ -176,9 +176,9 @@ regression test unless marked as documented.
 | Two resolved results can share one firm and leaf with different views, by merging onto a third cluster leaf | Documented. Matches today's behaviour. Flagged at the gate |
 | Retained evidence vanishes when its kept row is later dropped, though its message says merged | Documented: `evidence_retained` keeps it visible; 0 rows in the control. Policy is outside M2 |
 
-The last round of fixes (the rows from "New rule rejects" to "Information reasons
-unbound") was checked by the lead through tests and all the gates above, not by a
-further review round.
+The final validation fixes (the rows from "New rule rejects" to "Information
+reasons unbound") initially had tests but no further review. They are now covered
+by the independent second-reader pass recorded in the review follow-up below.
 
 Not verifiable yet: 8 decision kinds and the rarer reasons have no real-data
 evidence; list order from a real producer; grouped sources on real data;
@@ -190,7 +190,7 @@ column read.
 `docs/RESULTS_FEASIBILITY.md` is the full list. For qv3: 38 fields unrecoverable,
 16 only in wording, 31 partial, because candidates and checker verdicts were not
 saved (the D9 boundary) and row-level lineage has no call ids. For the corrected
-control: 0 unrecoverable, 5 only in wording, 3 partial.
+control: 1 unrecoverable (`Batch.generated_at`), 5 only in wording, 3 partial.
 
 ### Gate: user approval - 2026-10-31
 
@@ -212,8 +212,9 @@ A full ID is the contract's whole identifier: its prefix and all 32 hex characte
 The decisions were applied with no change to the record shapes, the schema or the
 hashes. `results.py` gains `DecisionTarget`, `decision_target`, `result_labels` and
 `document_label`, with tests. The specification, `PRODUCT_PLAN.md` section 6 and the
-Task 08 and Task 10 briefs record the decisions. This small addition had tests and
-the gates below, but no further independent review.
+Task 08 and Task 10 briefs record the decisions. These additions initially had
+tests and the gates below; the independent second-reader pass in the review
+follow-up now covers them too.
 
 Labels are unique on real rows without numbering: 101 of 101 on the control and 225
 of 225 on qv3 (a one-off measurement, not part of the report).
@@ -224,3 +225,74 @@ of 225 on qv3 (a one-off measurement, not part of the report).
 | `.venv/bin/python -B scripts/results_feasibility.py ... --out docs/RESULTS_FEASIBILITY.md` | PASS. The report is unchanged. |
 | `git diff --check` | PASS. |
 | `find ../private-controls ../poc -newermt "2026-10-31 12:45:00"`, excluding `.git` | No file changed. |
+
+### Review follow-up - 2026-10-31
+
+Implementation commit: `a0da1ff` (contract, schema, tests and feasibility report).
+The accompanying documentation commit records the plan, task and state fixes.
+
+All 18 supplied findings were valid. The lead validated and integrated the fixes
+from two isolated worktrees, then obtained independent second-reader passes on
+the integrated code, tests and documentation. The production review covered the
+final validation-rule fixes and the post-approval `DecisionTarget`,
+`decision_target`, `result_labels` and `document_label` additions. No actionable
+finding remained after integration. The two temporary worktrees and branches
+were removed after their patches were preserved and verified outside the repo.
+
+| Finding | Root cause and resolution |
+| --- | --- |
+| Import guard omitted two import forms | It read only `ImportFrom.module`; now checks `Import` names and `ImportFrom` aliases, including relative imports, with guard examples |
+| Changed-source evidence test was vacuous | Both calls were identical; now constructs distinct source/document/passage IDs and compares their evidence keys |
+| Removed-reason check accepted any reason diagnostic | The fragment was generic; each case now requires its fact code or decision-kind binding message |
+| Raw passage edits left analyst targets current | Version hashing omitted raw spans; now includes them and tests normalization-equivalent changed evidence |
+| Task 10 firm grouping appeared unblocked | Provisional firm-first review was listed as implementable; scope item 6 now explicitly waits for client confirmation |
+| Plan header described pre-migration work | Header lagged the milestone evidence; now records M0/M1 completion and M2 contract approval, dated 2026-10-31 |
+| Plan had two storage models | Section 5 predated the file decision; now describes per-batch results and separate decisions files, with the database/job state deferred to M3/M4 |
+| Jev recording location was unauditable | Scratchpad location and recording limits were omitted; Task 11 now identifies a byte-verified private archive and manifest, and admits missing retry/failure/timing records |
+| Jev real-data outcomes entered source docs | Derived results and conclusions had been treated as public prose; preserved them privately and removed them from Task 11 and `STATE.md` |
+| Jev limits contradicted screening measurements | Full extraction and skip classification were conflated; limits now name untested full extraction and generated-output quality |
+| Task 08 conflated two failure counts | Contract failures and client projection rows differ; acceptance now requires 99 failures and 30 client CSV rows |
+| Task 07 lacked a final independent review | Tests had substituted for the required second reader; the integrated final rules and post-approval helpers now have that review |
+| Schema helper rejected integral floats | Python integer typing was mistaken for JSON Schema integer semantics; helper accepts finite integral floats, with separate strict-decoder rejection tests |
+| Schema helper accepted final newlines | Python search and `$` differ from the committed ECMAScript anchored pattern forms; helper uses full matches and rejects unsupported unanchored forms |
+| Overlay decision IDs were unconstrained | `DecisionRef` used plain `str`; now uses the full `DecisionId` constraint in both decoder and generated schema |
+| Schema accepted nonexistent dates | Schema exposed only date shape; generated constraints now enforce Gregorian month lengths and leap-year rules |
+| Task 09 claimed a complete qv3 results input | Acceptance ignored missing candidates/verdicts; qv3 is explicitly a saved-output compatibility comparison, while the corrected control tests file consumers |
+| Control write time was called derived | A last-attempt start was substituted for a file never written; coverage now says unrecoverable, labels the placeholder and requires Task 08 to record the actual write time |
+
+The independent review also found the same schema calendar gap on timestamps
+and an unchecked `decision_target` file/result pairing. Both were fixed with
+regression cases: timestamps enforce real UTC dates and times, and targets
+reject absent or stale results. These changes do not alter pipeline behavior.
+The expanded fingerprint changes versions of experimental results built before
+this fix; rebuild those files before using them as analyst targets. No pipeline
+stage has produced this file format yet.
+
+Recording limits cannot be repaired retrospectively. The private Jev archive
+preserves successful pairs and the original report, with hashes and counts;
+it does not claim complete per-attempt recording. No new model run or API call
+occurred during this follow-up.
+
+Validation before the frozen-tree gate:
+
+- `PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_results.py tests/unit/test_results_feasibility.py`: PASS, 228 tests and 91 subtests.
+- `PYTHONPATH=src .venv/bin/python -B scripts/results_feasibility.py --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --control-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --prior-control-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-continuation01 --out docs/RESULTS_FEASIBILITY.md`: PASS; 0 validation/schema errors, equal JSON round trip, all nine projection comparisons unchanged; one unrecoverable control field (`Batch.generated_at`).
+- Private Jev manifest: all seven archived file hashes and sizes verified;
+  both successful-pair counts agree with saved summaries. Trial scripts were
+  not executed.
+- An initial acceptance run passed all behavioral checks (23 qv3 tests;
+  visible unset/tampered-reference failures; 946 unit tests and 569 subtests).
+  Its metadata guard correctly failed because schema formatting was updated
+  while the run was active; the POC had 0 changed entries. The final run below
+  uses the frozen integrated files.
+
+Final acceptance:
+
+- `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc PYTHONPATH=src .venv/bin/python -B scripts/check_qv3_acceptance.py > /private/tmp/marketsrecon-task07-review-acceptance.log 2>&1`: PASS, exit 0. All 23 qv3 regressions passed; unset and tampered references failed visibly as required; 946 unit tests and 569 subtests passed without the POC. Product and POC metadata guards each reported 0 changed entries. All 199 pinned artifacts and 32 intake documents were unchanged.
+- `git diff --check`: PASS.
+- `git worktree list --porcelain`: both temporary review worktrees removed;
+  the original product and unrelated existing worktree remain.
+
+No supplied issue was rejected or deferred. No PR was attached to this chat,
+and no GitHub review-thread tool or CLI was available; no thread state was
+changed. All issue dispositions are recorded above.

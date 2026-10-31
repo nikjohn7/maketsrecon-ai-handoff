@@ -1,7 +1,7 @@
 # Markets Recon - Product Master Plan
 
-Status: amended planning baseline, M0 decisions recorded, before code migration.
-Updated: 2026-10-27 (Australia/Melbourne).
+Status: M0 and M1 complete; M2 results contract approved, producer work next.
+Updated: 2026-10-31 (Australia/Melbourne).
 Product directory: `/Users/nikhil/Documents/nik-coding/marketsRecon/product`.
 Intended repository name: `maketsrecon-ai-handoff`.
 
@@ -84,7 +84,10 @@ Meaningful regression fixtures may contain client-derived content. Decide their 
 | Background worker | Long-running execution independent of browser sessions |
 | Engine package | Ingestion, extraction, validation, reconciliation and outputs |
 
-Persistent storage holds job state, results and analyst decisions. File storage holds source documents, model artifacts, evidence and deliverables.
+Version one stores authoritative results in one versioned file per batch
+(`<batch>/reconciled/results.json`), with analyst decisions in a separate
+append-only file. A database and persisted job state are deferred to M3/M4.
+File storage also holds source documents, model artifacts, evidence and deliverables.
 
 The backend and CLI invoke the same engine functions. Business decisions do not live in frontend code. Job state, checkpointing and usage records sit above the provider adapter so they can support either CLI or API execution.
 
