@@ -110,6 +110,18 @@ class IngestTest(unittest.TestCase):
 
 
 class LocalFileLoaderTest(unittest.TestCase):
+    def test_chunks_keep_structured_origin_without_changing_saved_shape(self) -> None:
+        from marketsrecon.ingest import _chunk_to_dict, _flagged_pdf_chunks, _html_chunks, _pdf_chunks
+
+        path = Path("synthetic.txt")
+        text = _html_chunks(path, 5, chunk_size=3)
+        self.assertEqual([(c.kind, c.char_start, c.char_end) for c in text],
+                         [("text_chars", 0, 3), ("text_chars", 3, 5)])
+        native = _pdf_chunks(path, 3, page_chunk_size=2)
+        paired = _flagged_pdf_chunks(path, (1, 3))
+        self.assertEqual((native[0].kind, native[0].pages), ("native_pdf_pages", (1, 2)))
+        self.assertEqual((paired[1].kind, paired[1].pages), ("paired_pdf_pages", (3,)))
+        self.assertEqual(set(_chunk_to_dict(text[0])), {"chunk_id", "locator", "source_path"})
     """The optional `local_file` column's three-way contract."""
 
     HEADER = "Firm,Date,Source,MR Link,local_file\n"
