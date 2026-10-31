@@ -1,7 +1,7 @@
 # Task 08 - Produce authoritative results
 
-Status: READY, not started - Task 07's contract was approved on 2026-10-31. Start
-only on the user's instruction. Task 07's branch is committed but not pushed.
+Status: COMPLETE - 2026-10-31. Implemented on `task/08-authoritative-results`;
+local commits only, with no push or pull request.
 Milestone: M2 (authoritative results), step 2 of 4.
 
 ## Objective
@@ -55,7 +55,7 @@ output stays the same.
 
 ## Set by Task 07, approved 2026-10-31
 
-- **The one allowed behaviour change.** The user assigned the `_cited_page` fix to
+- **Approved locator behaviour change.** The user assigned the `_cited_page` fix to
   this task on 2026-10-31 and accepted its stricter gate. Replace every wording read
   in `docs/RESULTS_CONTRACT.md` section 6 with the listed field, in its own reviewed
   commit. The section lists the expected differences in both directions. Measured
@@ -85,6 +85,16 @@ output stays the same.
   needs an internal record to carry candidates, calls and passages into reconcile.
   It is not authoritative.
 
+## Scope clarifications approved during implementation - 2026-10-31
+
+- The user explicitly left consumer-only export and summary wording readers
+  from contract section 6 for Task 09. Source and reconciliation producers use
+  structured fields; saved-CSV adapters retain their compatibility boundary.
+- The user approved one further behaviour change: a page-audit row uses the
+  cited document's firm instead of the companion group's display firm. Final
+  grouped output rows are unchanged. This has its own reviewed commit and
+  synthetic test; neither saved dataset is affected.
+
 ## Acceptance checks
 
 - Required unit tests pass, plus synthetic tests for each producer and its
@@ -106,3 +116,65 @@ output stays the same.
 Changing what exports or summaries read (Task 09), analyst decisions
 (Task 10), database work, model runs, and changes to the source documents or
 fixture boundaries.
+
+## Completion evidence - 2026-10-31
+
+Ingestion binds source/PDF hashes and structured chunks; extraction assigns
+candidate identities/occurrences and scoring assigns call identities. Assembly
+captures decision membership, retained evidence, failures and reason facts.
+Page check records `whole_page` versus `columns`, physical pages, origin and
+the exact copied document version. Successful and failed judgment attempts
+remain linked, including missing checker verdicts. Model-visible and recorded
+parser payloads retain their original shape.
+
+`source_records.json` is strict internal interchange beside source `output.csv`.
+Reconciliation checks row/record correspondence before judgment, rejects missing
+records on new runs and captures merge, supersede and distinct decisions. It
+validates and atomically publishes `reconciled/results.json` before final CSVs.
+Final output, failures, page/reconciliation audits, coverage and client CSV/XLSX
+twins are contract projections, compared with retained legacy writers before
+publication. Source-stage CSVs remain intermediate diagnostics; consumer
+entrypoint migration is Task 09.
+
+| Exact command | Result |
+| --- | --- |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short` | PASS: 1,026 tests and 581 subtests; no skips. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS: 24 regression tests; unset and synthetic-tampered references each error visibly in all 24 checks; the guarded unit run passed 1,024 tests/581 subtests before the last two harness-only tests. Product and POC metadata: zero changed entries during the suite. All 199 artifacts and 32 documents reverified. |
+| `.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: 49 identical requests/configurations, parsed judgments and named-input contents; 27 legacy outputs equal; nine contract projections equal. Zero model calls. Results/schema validation passes with 101 results, 99 failures (87 source/12 reconciliation) and 30 client failure rows; all 11 exact merges and the Tikehau near-leaf merge retain lineage. |
+| `git diff --check` | PASS. |
+| `git diff --name-only da696d1 -- src/marketsrecon/prompts src/marketsrecon/taxonomy src/marketsrecon/engine_settings.py` | Empty: no prompt, taxonomy or model-setting changes. |
+
+qv3 additionally builds 225 typed saved-result projections for available final
+fields and checks 403 saved passage locators. These are explicitly partial;
+no authoritative qv3 file, candidate/checker data, lineage or IDs are invented.
+The original D9 confidence-rescoring boundary remains unavailable.
+
+Two isolated implementation worktrees used the requested Terra 6.1 extra-high
+configuration. Cross-review and lead verification resolved findings in grouped
+dates/identity, copied-PDF binding, failed-ingest display metadata, missing
+checker qualifications/attempt references, strict replay comparison and
+projection wiring. Fifteen added source-to-final tests exercise decision shapes
+absent from the control; supersession/unresolved and validation-failure tests
+cover reconciliation. Final independent review passed without open findings.
+
+The new replay creates and removes external temporary outputs; historical
+controls and the POC remain unchanged. Its reported seven historical live
+launches and 42 reuses belong to Task 06, not this task. No new model, API,
+subscription or paid launch occurred.
+
+`SourceRow.group_date_iso` retains source-stage companion recency, including
+valid date tokens from a failed companion with no document version. Successful
+documents reuse their parsed dates; impossible dates become null under the
+approved locator/date swap. This internal input stays in the sidecar; the final
+contract retains the selected precedence rule/detail and display dates, and
+consumers must not recalculate precedence. No results-schema change was needed.
+
+The visual verifier still has no real recorded-control response coverage;
+synthetic tests cover its attempt references. No Task 08 decision is pending.
+Next: `tasks/09-consume-authoritative-results.md`, ready for the user's start
+instruction; no summary-validation launches were started here.
+
+After main-worktree validation, `git cherry HEAD` showed every delegated commit
+as patch-equivalent to an integrated commit, and both temporary worktrees were
+clean. The two task-created worktrees and branches were removed; the existing
+unrelated worktree and untracked `.agents/`/`skills-lock.json` were left intact.

@@ -4,9 +4,10 @@ Status: APPROVED by the user on 2026-10-31 (Task 07 gate). Version `1.0`.
 Model: `src/marketsrecon/results.py`. Schema: `src/marketsrecon/results_schema.json`.
 Evidence: `docs/RESULTS_FEASIBILITY.md`.
 
-This is the one official record of each final call. Exports, summaries and (later)
-analyst decisions read it. No pipeline stage writes it yet: Task 08 adds the
-producers, and Task 09 moves the consumers. The gate decisions are recorded in
+This is the one official record of each final call. Task 08's source and
+reconciliation producers write it and project final CSV/XLSX files from it.
+Task 09 moves exports and summaries to direct consumption; analyst decisions
+follow in Task 10. The gate decisions are recorded in
 [section 13](#13-decisions-at-the-gate).
 
 ## 1. Rules
@@ -245,7 +246,10 @@ from the fields, or from the PDF itself in `found_pages`.
 label. In the contract that candidate has `cited_pages` empty, `region_label` of
 `S&P 500 table` and `region_specific` false.
 
-Task 08 replaces each wording read with a field:
+The source and reconciliation producer paths use the fields below. On
+2026-10-31 the user explicitly left consumer-only export and summary reader
+swaps for Task 09. Saved-CSV adapters retain wording parsing solely for the
+documented compatibility boundary; the structured producer does not use them.
 
 | Today's read | Replacement |
 | --- | --- |
@@ -265,7 +269,7 @@ Task 08 replaces each wording read with a field:
 | `reconcile.generate_candidates`, `sharedevidence.entries_from_rows`: splitting joined `Source` and `URL` cells | `document_version_id` |
 | `commentary._take_label`, `_split_notes`, `parse_full_commentary`, `_align_locators_by_title`: reading cells back into passages | `Passage` fields |
 
-Replacing these readers is a behaviour change, made in Task 08 and not here. Its validation rule
+The producer reader swaps are a behaviour change approved for Task 08. Its validation rule
 that table and visual evidence has `region_specific` goes live in the same commit as the gate swap,
 or today's gate could pass a call that validation then rejects. Known differences:
 
@@ -286,6 +290,12 @@ Measured on real data, the page readers agree on the first page of every locator
 (1,075) and in the raw control candidates (200), and the region gate agrees on every table
 and visual locator the two datasets hold (see the report). So the expected output delta on
 those datasets is none. Task 08 must confirm that.
+
+Task 08 confirmed no saved-output delta. A further internal-audit change was
+approved by the user on 2026-10-31: when companion documents have different firm
+spellings, each page-audit row uses its cited `DocumentVersion.firm`, matching
+the projection below. Grouped final output rows keep their existing firm.
+Neither qv3 nor the corrected control is affected.
 
 ### `CheckerFields`
 
