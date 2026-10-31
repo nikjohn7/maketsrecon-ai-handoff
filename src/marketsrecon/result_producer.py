@@ -46,6 +46,23 @@ class Tracker:
         self.decisions = [d for s in sources for d in s.decisions]
         self.failures = []
 
+    def document_ids(self, call_ids) -> tuple[str, ...]:
+        """Expand each contributing document to its full analyst source group.
+
+        A source row's display covers every group member even when some supplied
+        no passage. Exact merges concatenate those source rows, so their groups
+        must remain represented during the subsequent near-leaf pass too.
+        """
+        identifiers = []
+        for cid in call_ids:
+            document = self.documents[self.candidates[self.calls[cid].candidate_id].document_version_id]
+            if document.group_id is None:
+                identifiers.append(document.document_version_id)
+            else:
+                identifiers.extend(item.document_version_id for item in self.documents.values()
+                                   if item.group_id == document.group_id)
+        return tuple(_unique(identifiers))
+
     def member(self, row, track: Tracked, role: str, firm: str | None = None) -> rc.DecisionMember:
         call = self.calls[track.primary]
         candidate = self.candidates[call.candidate_id]

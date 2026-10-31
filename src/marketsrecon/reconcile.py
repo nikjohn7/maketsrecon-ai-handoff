@@ -769,8 +769,8 @@ def run_reconcile(
                 call = tracker.calls[link.primary_call_id]
                 candidate = tracker.candidates[call.candidate_id]
                 document = tracker.documents[candidate.document_version_id]
-                dates = [tracker.documents[tracker.candidates[tracker.calls[cid].candidate_id].document_version_id].date_iso
-                         for cid in link.contributing_call_ids]
+                document_ids = tracker.document_ids(link.contributing_call_ids)
+                dates = [tracker.documents[did].date_iso for did in document_ids]
                 date = max((tuple(int(part) for part in value.split("-")) for value in dates if value), default=None)
             except (KeyError, ValueError) as exc:
                 raise ReconcileError("invalid source record references or dates") from exc
@@ -799,7 +799,7 @@ def run_reconcile(
                 raise ReconcileError("source record evidence origin does not match its input row")
             enriched.append(replace(row, review_flag=status, structured_date=date, has_structured_date=True,
                                     structured_origin=origin, structured_commentary=commentary,
-                                    structured_documents=tuple(p.document_version_id for p in passages)))
+                                    structured_documents=document_ids))
         rows = enriched
         tracks = {id(row): Tracked.source(link) for row, link in zip(rows, links, strict=True)}
     groups = group_rows(rows)
@@ -1693,8 +1693,7 @@ def run_near_leaf(
                                     p.document_version_id, tracker.documents[p.document_version_id].source_id)
                             for cid in track.contributing for p in (tracker.passages[tracker.calls[cid].passage_id],)),
                             row.raw.get("Reviewer Notes", "")),
-                        structured_documents=tuple(tracker.passages[tracker.calls[cid].passage_id].document_version_id
-                                                   for cid in track.contributing))
+                        structured_documents=tracker.document_ids(track.contributing))
                 for row, track in zip(rows, tracked_rows, strict=True)]
     candidates = generate_candidates(rows, taxonomy)
     clusters = build_clusters(rows, candidates, taxonomy)

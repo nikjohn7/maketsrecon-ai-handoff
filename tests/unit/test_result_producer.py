@@ -160,3 +160,82 @@ def test_live_merge_uses_passages_without_parsing_commentary_cells(tmp_path):
         reconcile.write_outputs(result, tmp_path / "reconciled", [path])
     data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
     assert len(data.results[0].passage_ids) == 2
+
+
+def grouped_fixture(tmp_path, *, sibling, exact_merge=False):
+    """Group has two documents; each output row retains only its own passage."""
+    build = SyntheticBuilder()
+    first = replace(build.document("first", "Example Investments"), group_id="group",
+                    date_text="01/01/2020", date_iso="2020-01-01")
+    second = replace(build.document("second", "Example Investments"), group_id="group",
+                     date_text="01/01/2030", date_iso="2030-01-01")
+    build.documents.update(first=first, second=second)
+    left_leaf = "Duration" if sibling else "US Large Cap"
+    first_call = build.call(first, left_leaf, "O", "A first synthetic forecast.", confidence=60)
+    first_result = build.result(first.firm, left_leaf, "O", [first_call])
+    group_display = dict(date="01/01/2020 | 01/01/2030", source=f"{first.title} | {second.title}",
+                         url=f"{first.url} | {second.url}")
+    build.results[-1] = replace(first_result, display=replace(first_result.display, **group_display))
+    if sibling:
+        second_call = build.call(second, "Long-Dated Bonds", "O", "A second synthetic forecast.", confidence=90)
+        second_result = build.result(second.firm, "Long-Dated Bonds", "O", [second_call])
+        build.results[-1] = replace(second_result, display=replace(second_result.display, **group_display))
+        if exact_merge:
+            rival = build.document("rival", "Example Investments")
+            rival_call = build.call(rival, left_leaf, "O", "A rival corroborating forecast.", confidence=95)
+            rival_result = build.result(rival.firm, left_leaf, "O", [rival_call])
+            build.results[-1] = replace(rival_result, display=replace(rival_result.display, source=rival.title))
+    else:
+        rival = replace(build.document("rival", "Example Investments"), date_text="01/01/2025", date_iso="2025-01-01")
+        build.documents["rival"] = rival
+        second_call = build.call(rival, left_leaf, "U", "A rival synthetic forecast.", confidence=90)
+        second_result = build.result(rival.firm, left_leaf, "U", [second_call])
+        build.results[-1] = replace(second_result, display=replace(second_result.display, date=rival.date_text, source=rival.title))
+    data = build.finish()
+    links = tuple(SourceRow(r.lineage.primary_call_id, r.lineage.contributing_call_ids,
+                            r.lineage.displaced_call_ids, r.lineage.decision_ids, r.review_reasons) for r in data.results)
+    records = SourceRecords(data.processing, data.documents, data.candidates, data.validated_calls,
+                            data.passages, data.decisions, data.failures, links)
+    (tmp_path / "source_records.json").write_text(source_records_json(records))
+    path = write_csv(tmp_path / "output.csv", reconcile.OUTPUT_COLUMNS, result_projection.output_rows(data), spreadsheet_safe=False)
+    return path, first_call.call_id
+
+
+def test_grouped_noncontributing_document_date_drives_precedence(tmp_path):
+    path, first_call = grouped_fixture(tmp_path, sibling=False)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    with patch.object(reconcile, "scope_verdicts", return_value={0: reconcile.Verdict("same_claim", "same")}):
+        result = reconcile.run_reconcile([path], context=ctx)
+    assert result.decisions[0].precedence_rule == "recency"
+    reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    assert data.results[0].lineage.primary_call_id == first_call
+
+
+def test_group_members_drive_sibling_candidates_after_exact_pass(tmp_path):
+    path, _ = grouped_fixture(tmp_path, sibling=True)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    verdict = reconcile.NearLeafVerdict((reconcile.NearLeafGroup((0,), "distinct", None, None, "separate"),
+                                         reconcile.NearLeafGroup((1,), "distinct", None, None, "separate")))
+    with patch.object(reconcile, "nearleaf_verdicts", return_value={0: verdict}) as judge:
+        result = reconcile.run_reconcile([path], context=ctx, near_leaf=True)
+    assert judge.call_args.args[0][0].candidates[0].lane == "sibling_category"
+    reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    assert len(data.results) == 2
+    assert sum(d.kind == "reconcile_near_leaf_distinct" for d in data.decisions) == 2
+
+
+def test_exact_merge_keeps_losing_member_group_for_sibling_generation(tmp_path):
+    path, _ = grouped_fixture(tmp_path, sibling=True, exact_merge=True)
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    verdict = reconcile.NearLeafVerdict((reconcile.NearLeafGroup((0,), "distinct", None, None, "separate"),
+                                         reconcile.NearLeafGroup((1,), "distinct", None, None, "separate")))
+    with patch.object(reconcile, "scope_verdicts", return_value={0: reconcile.Verdict("same_claim", "same")}), \
+         patch.object(reconcile, "nearleaf_verdicts", return_value={0: verdict}) as judge:
+        result = reconcile.run_reconcile([path], context=ctx, near_leaf=True)
+    assert judge.call_args.args[0][0].candidates[0].lane == "sibling_category"
+    reconcile.write_outputs(result, tmp_path / "reconciled", [path])
+    data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    assert any(d.kind == "reconcile_exact_merge" for d in data.decisions)
+    assert sum(d.kind == "reconcile_near_leaf_distinct" for d in data.decisions) == 2
