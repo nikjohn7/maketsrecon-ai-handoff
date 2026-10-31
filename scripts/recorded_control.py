@@ -259,9 +259,10 @@ def pipeline(root: Path, sources_csv: Path, runner):
         runner=runner, context=context.for_stage("reconcile"))
     reconciled = root / "reconciled"
     reconcile.write_outputs(result, reconciled, [run_dir / "output.csv"])
-    _, source_failures = csvio.read_csv(run_dir / "failures-client.csv", spreadsheet_escaped=True)
-    folded = export.merge_failure_rows(source_failures, [failure.client_row() for failure in result.failures])
-    csvio.write_csv(reconciled / "all-failures.csv", CLIENT_FAILURE_COLUMNS, folded, spreadsheet_safe=False)
+    if result.results_tracker is None:
+        _, source_failures = csvio.read_csv(run_dir / "failures-client.csv", spreadsheet_escaped=True)
+        folded = export.merge_failure_rows(source_failures, [failure.client_row() for failure in result.failures])
+        csvio.write_csv(reconciled / "all-failures.csv", CLIENT_FAILURE_COLUMNS, folded, spreadsheet_safe=False)
     export.export(reconciled / "output.csv", root / "deliverables",
                   failures_csv=reconciled / "all-failures.csv",
                   nearleaf_audit=reconciled / "reconcile-nearleaf-audit.csv")

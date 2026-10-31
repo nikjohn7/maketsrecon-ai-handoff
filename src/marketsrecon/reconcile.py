@@ -753,6 +753,11 @@ def run_reconcile(
     sidecars = [path.parent / "source_records.json" for path in paths]
     tracker = None
     tracks = None
+    for path, sidecar in zip(paths, sidecars, strict=True):
+        manifest = path.parent / "manifest.md"
+        if (not sidecar.is_file() and manifest.is_file()
+                and "- source records: source_records.json" in manifest.read_text(encoding="utf-8").splitlines()):
+            raise ReconcileError("source records are missing for a structured source run")
     if any(path.exists() for path in sidecars):
         if not all(path.is_file() for path in sidecars):
             raise ReconcileError("source records are missing for one or more inputs")
@@ -1857,9 +1862,12 @@ def render_summary(result: ReconcileResult, paths: list[Path]) -> str:
 def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> dict[str, Path]:
     """Write output.csv, reconcile-audit.csv, reconcile-summary.md, and the
     reconcile failure rows (client-shaped, for inspection / combine)."""
+    all_failure_rows = None
+    reconcile_failure_rows = [failure.client_row() for failure in result.failures]
+    projected_artifacts = {}
     if result.results_tracker is not None:
         from marketsrecon import result_projection, results as rc
-        from marketsrecon.csvio import clean_cell
+        from marketsrecon.csvio import clean_cell, read_csv
         from marketsrecon.recording import atomic_json
         records = result.results_tracker.finish(
             [row_from_raw(raw, "reconciled", i) for i, raw in enumerate(result.output_rows)],
@@ -1867,10 +1875,20 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
         )
         output = result_projection.output_rows(records)
         audit = result_projection.exact_audit_rows(records)
-        reconcile_failures = result_projection.failure_client_rows(records)[1]
+        all_failure_rows, reconcile_failures = result_projection.failure_client_rows(records)
         comparisons = [("output", result.output_rows, output, OUTPUT_COLUMNS),
                        ("exact audit", result.audit_rows, audit, AUDIT_COLUMNS),
                        ("reconcile failures", [f.client_row() for f in result.failures], reconcile_failures, CLIENT_FAILURE_COLUMNS)]
+        from marketsrecon.assemble import FAILURE_COLUMNS
+        from marketsrecon.pagecheck import AUDIT_COLUMNS as PAGECHECK_COLUMNS
+        for filename, renderer, columns, label in (
+            ("failures.csv", result_projection.source_failure_rows, FAILURE_COLUMNS, "source failures"),
+            ("pagecheck-audit.csv", result_projection.pagecheck_rows, PAGECHECK_COLUMNS, "source page audit"),
+        ):
+            present = [path.parent / filename for path in paths if (path.parent / filename).is_file()]
+            if present:
+                legacy = [row for path in present for row in read_csv(path, spreadsheet_escaped=True)[1]]
+                comparisons.append((label, legacy, renderer(records), columns))
         if result.near_leaf is not None:
             near_audit = result_projection.near_leaf_audit_rows(records)
             coverage = result_projection.coverage_rows(records, result.projection_taxonomy or load_taxonomy())
@@ -1885,6 +1903,16 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
         # Publish only validated, fully projected records. An interrupted write
         # cannot expose a partial results file.
         atomic_json(out_dir / "results.json", rc.to_plain(records))
+        reconcile_failure_rows = reconcile_failures
+        projected_artifacts = {
+            "results": out_dir / "results.json",
+            "source_failures": write_csv(out_dir / "failures.csv", FAILURE_COLUMNS,
+                result_projection.source_failure_rows(records)),
+            "pagecheck_audit": write_csv(out_dir / "pagecheck-audit.csv", PAGECHECK_COLUMNS,
+                result_projection.pagecheck_rows(records)),
+            "all_failures": write_csv(out_dir / "all-failures.csv", CLIENT_FAILURE_COLUMNS,
+                all_failure_rows, spreadsheet_safe=False),
+        }
         result.output_rows = output
         result.audit_rows = audit
         if result.near_leaf is not None:
@@ -1904,7 +1932,7 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
     failures_path = write_csv(
         out_dir / "reconcile-failures-client.csv",
         CLIENT_FAILURE_COLUMNS,
-        [failure.client_row() for failure in result.failures],
+        reconcile_failure_rows,
         spreadsheet_safe=True,
     )
 
@@ -1912,9 +1940,10 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
     # Late import: export reads the column constants above.
     from marketsrecon.export import write_client_files
 
-    write_client_files(out_dir, result.output_rows)
+    write_client_files(out_dir, result.output_rows, all_failure_rows)
 
     written = {
+        **projected_artifacts,
         "output": output_path,
         "audit": audit_path,
         "summary": summary_path,

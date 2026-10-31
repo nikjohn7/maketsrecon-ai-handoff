@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from marketsrecon import result_projection as projection
-from results_support import synthetic_results
+from tests.results_support import synthetic_results
 
 
 def test_output_projection_uses_passages_and_result_order():

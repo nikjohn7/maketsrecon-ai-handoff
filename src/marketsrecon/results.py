@@ -3,8 +3,8 @@
 Specification: `docs/RESULTS_CONTRACT.md`. JSON schema: `results_schema.json`,
 generated from these dataclasses by `results_json_schema`.
 
-This module defines data and checks data. It does not produce results (Task 08)
-and no pipeline module imports it yet. It must never read display wording: page
+This module defines data and checks data. Source and reconciliation producers
+create its records. It must never read display wording: page
 numbers, review status and evidence origin come from structured fields only, so
 it does not import `commentary` or `pagecheck`. A unit test enforces that.
 

@@ -8,7 +8,7 @@ from marketsrecon.csvio import write_csv
 from marketsrecon.recording import RecordingContext, jsonable
 from marketsrecon.normalize import normalize_firm
 from marketsrecon.source_records import SourceRecords, SourceRow, parse_source_records, source_records_json
-from results_support import SyntheticBuilder
+from tests.results_support import SyntheticBuilder
 
 
 def source_fixture(tmp_path, views=("O", "O"), leaves=None, same_title=False, grouped=False,
@@ -55,6 +55,14 @@ def test_results_written_from_exact_decisions(tmp_path, views, verdict, expected
     reconcile.write_outputs(result, tmp_path / "reconciled", [path])
     data = results.load_results((tmp_path / "reconciled" / "results.json").read_text())
     assert any(d.kind == expected for d in data.decisions)
+    from marketsrecon.csvio import clean_row, read_csv
+    destination = tmp_path / "reconciled"
+    client, _ = result_projection.failure_client_rows(data)
+    assert read_csv(destination / "all-failures.csv")[1] == [clean_row(row) for row in client]
+    assert read_csv(destination / "failures-client.csv", spreadsheet_escaped=True)[1] == [clean_row(row) for row in client]
+    assert (destination / "failures-client.xlsx").is_file()
+    assert read_csv(destination / "pagecheck-audit.csv", spreadsheet_escaped=True)[1] == [
+        clean_row(row) for row in result_projection.pagecheck_rows(data)]
     if verdict == "needs_human":
         assert len(data.results) == 2
         assert all(r.resolution.status == "unresolved" for r in data.results)
@@ -142,6 +150,17 @@ def test_mixed_legacy_and_source_record_inputs_fail_before_model(tmp_path):
     with patch.object(reconcile, "scope_verdicts") as scope:
         with pytest.raises(reconcile.ReconcileError, match="source records are missing"):
             reconcile.run_reconcile([path, missing], context=ctx)
+        scope.assert_not_called()
+
+
+def test_deleting_every_sidecar_cannot_downgrade_a_structured_run(tmp_path):
+    path = source_fixture(tmp_path)
+    (tmp_path / "source_records.json").unlink()
+    (tmp_path / "manifest.md").write_text("# Synthetic run\n- source records: source_records.json\n")
+    ctx = RecordingContext("synthetic-batch", tmp_path / "records", "reconcile")
+    with patch.object(reconcile, "scope_verdicts") as scope:
+        with pytest.raises(reconcile.ReconcileError, match="structured source run"):
+            reconcile.run_reconcile([path], context=ctx)
         scope.assert_not_called()
 
 
