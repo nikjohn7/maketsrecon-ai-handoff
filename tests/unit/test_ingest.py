@@ -197,6 +197,61 @@ class LocalFileLoaderTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "pdf_file.*Markdown"):
                     load_target_sources(csv_path)
 
+    def test_target_fallback_identity_survives_reordering(self) -> None:
+        from marketsrecon.results import document_version_id
+
+        header = "Id,Firm,Title,Published At,Source Link\n"
+        rows = [",Test Firm,First,,https://example.test/first\n",
+                "retained-id,Test Firm,Second,,https://example.test/second\n"]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "sources.csv"
+            identities = []
+            for ordered in (rows, rows[::-1]):
+                path.write_text(header + "".join(ordered), encoding="utf-8")
+                sources = load_target_sources(path)
+                identities.append({s.source: (s.source_id, document_version_id(
+                    s.source_id, "a" * 64, None)) for s in sources})
+            self.assertEqual(identities[0], identities[1])
+            self.assertEqual("test-firm-first", identities[0]["First"][0])
+            self.assertEqual("retained-id", identities[0]["Second"][0])
+
+    def test_target_duplicate_ids_are_rejected(self) -> None:
+        header = "Id,Firm,Title,Published At,Source Link\n"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "sources.csv"
+            for ids in (("", ""), ("same", "same"), ("", "test-firm-outlook")):
+                with self.subTest(ids=ids):
+                    path.write_text(header + "".join(
+                        f"{sid},Test Firm,Outlook,,https://example.test/{i}\n"
+                        for i, sid in enumerate(ids)), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duplicate source ID"):
+                        load_target_sources(path)
+
+    def test_target_fallback_does_not_change_preflight_request(self) -> None:
+        from marketsrecon.preflight import PreflightRecord, run_content_check
+        from marketsrecon.recording import RecordingContext
+        from marketsrecon.ingest import slugify
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            path = root / "sources.csv"
+            path.write_text("Id,Firm,Title,Published At,Source Link\n"
+                            ",Test Firm,Outlook,,https://example.test/outlook\n", encoding="utf-8")
+            [source] = load_target_sources(path)
+            prompts = []
+
+            def runner(command, prompt):
+                prompts.append(prompt)
+                return subprocess.CompletedProcess(command, 0, json.dumps({"verdicts": [
+                    {"index": 0, "verdict": "looks_right", "reason": ""}]}), "")
+
+            for source_id in (slugify("1 Test Firm Outlook"), source.source_id):
+                record = PreflightRecord(source_id, source.firm, source.source, source.url, "ok")
+                run_content_check([record], {source_id: "Synthetic outlook body"},
+                                  runner=runner, context=RecordingContext("test", root / "records", "test"))
+            self.assertEqual(2, len(prompts))
+            self.assertEqual(prompts[0], prompts[1])
+
     def _write_csv(self, temp_dir: str, body: str) -> Path:
         path = Path(temp_dir) / "sources.csv"
         path.write_text(self.HEADER + body, encoding="utf-8")

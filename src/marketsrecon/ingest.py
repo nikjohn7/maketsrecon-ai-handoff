@@ -306,11 +306,15 @@ def load_target_sources(path: str | Path) -> list[SourceRecord]:
     first, so a paired PDF must not be dropped here)."""
     rows = _read_csv(path)
     sources: list[SourceRecord] = []
-    for index, row in enumerate(rows, start=1):
+    source_ids: set[str] = set()
+    for row in rows:
         raw_url = row["Source Link"]
         firm, title = row["Firm"], row["Title"]
         local_path = _resolve_local_file(row.get("local_file"), firm=firm, title=title)
-        source_id = row["Id"] or slugify(f"{index} {firm} {title}")
+        source_id = row["Id"] or slugify(f"{firm} {title}")
+        if source_id in source_ids:
+            raise ValueError(f"duplicate source ID {source_id!r} for {firm!r} / {title!r}")
+        source_ids.add(source_id)
         resolved_url = resolve_url(raw_url)
         source_type = (
             _local_source_type(local_path) if local_path else detect_source_type(resolved_url)
