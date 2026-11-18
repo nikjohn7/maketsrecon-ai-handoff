@@ -51,6 +51,24 @@ class RunCliMatrixTest(unittest.TestCase):
         )
         self.assertFalse(args.no_evidence_gate)  # the gate is on by default
 
+    def test_bare_run_analyzes_with_the_current_sol_model(self) -> None:
+        from unittest.mock import patch
+        from marketsrecon import run
+
+        seen = {}
+
+        def capture(**kwargs):
+            seen.update(kwargs)
+            raise SystemExit(0)
+
+        with patch.object(run, "run_pipeline", side_effect=capture), \
+                patch.object(run, "load_sources", return_value=[]), \
+                patch.object(run, "enforce_source_limit"), \
+                patch("sys.argv", ["run", "--sources", "sources.csv", "--run-id", "x"]):
+            with self.assertRaises(SystemExit):
+                run.main()
+        self.assertEqual(("codex", "gpt-6.2-sol", "high"), (seen["engine"], seen["model"], seen["effort"]))
+
     def test_claude_requires_explicit_model(self) -> None:
         args = build_parser().parse_args(["--sources", "sources.csv", "--run-id", "x", "--engine", "claude"])
         with self.assertRaisesRegex(ValueError, "model is required"):
