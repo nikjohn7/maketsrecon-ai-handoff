@@ -4,7 +4,7 @@ Every LLM call site's no-flags default must resolve to exactly this matrix. This
 is the single place a future revamp updates; if any tool's default drifts, the
 matching assertion here fails. The matrix (see the build instructions / STATE.md):
 
-    analyze              codex / gpt-6.1-sol  / high
+    analyze              codex / gpt-6.2-sol  / high
     checker              claude / claude-opus-5-5  / high
     arbiter (conflict)   claude / claude-haiku-5-5 / high
     grouper              codex / gpt-6-luna   / high
