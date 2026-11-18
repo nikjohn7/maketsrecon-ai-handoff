@@ -63,7 +63,16 @@ def comparison_files(root):
                 workbook.close()
                 result[relative] = sheets
             elif path.suffix == ".json":
-                result[relative] = normalized(read_json(path), root)
+                if path.name in {"results.json", "source_records.json"}:
+                    from marketsrecon import results as rc
+                    from marketsrecon.source_records import parse_source_records
+                    raw = path.read_text(encoding="utf-8")
+                    data = rc.load_results(raw) if path.name == "results.json" else parse_source_records(raw)
+                    # IDs, evidence and judgments compare; attempt UUIDs and
+                    # processing/run references follow the approved contract.
+                    result[relative] = normalized(rc._strip_run_scoped(rc.to_plain(data)), root)
+                else:
+                    result[relative] = normalized(read_json(path), root)
             elif directory == "firm-pages" and path.suffix == ".md":
                 result[relative] = normalized(path.read_text(), root)
             elif path.suffix == ".docx":

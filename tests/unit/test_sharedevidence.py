@@ -109,6 +109,9 @@ class ParseAndJudgeTest(RecordingTestCase):
         self.assertEqual([sharedevidence.BATCH_MAX_GROUPS, 1], calls)
         self.assertEqual((0,), verdicts[0].keep)
         self.assertTrue(verdicts[sharedevidence.BATCH_MAX_GROUPS].failed)
+        self.assertEqual(1, verdicts[0].model_attempt[1])
+        self.assertEqual(1, verdicts[sharedevidence.BATCH_MAX_GROUPS].model_attempt[1])
+        self.assertEqual(verdicts[0].model_attempt, apply_verdict(groups[0], verdicts[0]).model_attempt)
 
     def test_no_llm_degrades_every_group(self) -> None:
         group = EvidenceGroup(0, "F", "D", "e", (Member(0, "A", "O", "r", "stated", "", ""),))

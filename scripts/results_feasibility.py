@@ -1183,6 +1183,45 @@ def _control_projection(results_file: rc.ResultsFile, live: Path, row_of_result,
 # --------------------------------------------------------------------------- #
 
 
+@dataclass(frozen=True)
+class Qv3SavedResult:
+    """Only saved final fields; no invented identity, calls, reasons or lineage.
+
+    This is a compatibility projection, never an AuthoritativeResult or a
+    complete results file. It stays in memory and is not printed in reports.
+    """
+
+    output_ordinal: rc.Ordinal
+    firm: str
+    firm_key: str
+    sub_asset_class: str
+    asset_class_category: str
+    canva_groupings: str
+    asset_class: str
+    view: rc.View
+    confidence: rc.Score
+    band: rc.Band
+    basis: rc.Basis
+    checker_strength: rc.EvidenceStrength | None
+    call_language: rc.CallLanguage
+    quote_match: rc.QuoteMatch
+    review_status: rc.ReviewStatus
+    evidence_origin: rc.RowEvidenceOrigin
+    display: rc.ResultDisplay
+
+
+def saved_qv3_result(row: dict[str, str], ordinal: int) -> Qv3SavedResult:
+    record = Qv3SavedResult(
+        ordinal, row["Firm"], normalize_firm(row["Firm"]), row["Sub-Asset Class"],
+        row["Asset Class Category"], row["Canva Groupings"], row["Asset Class"], row["View"],
+        int(row["confidence"]), row["band"], row["basis"], row["checker_strength"] or None,
+        row["call_language"], row["quote_match"] or "none", row["review_flag"], row["evidence_origin"],
+        rc.ResultDisplay(*(row[key] for key in ("Date", "Source", "URL", "Reasoning", "Verbatim Evidence",
+                                               "Locator", "Reviewer Notes", "Full Commentary"))),
+    )
+    return rc.decode(Qv3SavedResult, rc.to_plain(record))
+
+
 @dataclass
 class Qv3Build:
     results: int
@@ -1213,6 +1252,7 @@ class Qv3Build:
     flagged_page_violations: int
     gate_disagreements: int
     table_visual_failures: int
+    saved_result_records: tuple[Qv3SavedResult, ...]
 
 
 def build_qv3(poc: Path) -> Qv3Build:
@@ -1235,11 +1275,17 @@ def build_qv3(poc: Path) -> Qv3Build:
     flagged_page_violations = 0
     audit_total = 0
     metas: dict[str, dict] = {}
+    # Enumerate the manifest, never unpinned additions beside private fixtures.
+    from tests.qv3_support import REFERENCE
+    pinned = json.loads(REFERENCE.read_text(encoding="utf-8"))["files"]
+    def paths(pattern: str) -> list[Path]:
+        return sorted(poc / name for name in pinned if Path(name).match(pattern))
+
     for split in QV3_SPLITS:
-        for meta_path in (runs / "work" / split).glob("*/ingest_meta.json"):
+        for meta_path in paths(f"{QV3_RUNS}/work/{split}/*/ingest_meta.json"):
             metas[meta_path.parent.name] = json.loads(meta_path.read_text(encoding="utf-8"))
     title_to_meta: dict[str, dict] = {}
-    for split_csv in sorted((runs / "splits").glob("split-*.csv")):
+    for split_csv in paths(f"{QV3_RUNS}/splits/split-*.csv"):
         for source in table(split_csv)[1]:
             title_to_meta[source["Title"]] = metas.get(slugify(f"{source['Firm']} {source['Title']}"), {})
     for split in QV3_SPLITS:
@@ -1273,10 +1319,10 @@ def build_qv3(poc: Path) -> Qv3Build:
     char_set = char_tried = 0
     snapshots: dict[str, str] = {}
     for split in QV3_SPLITS:
-        for snapshot in (runs / "work" / split).glob("*/snapshot.txt"):
+        for snapshot in paths(f"{QV3_RUNS}/work/{split}/*/snapshot.txt"):
             snapshots[snapshot.parent.name] = snapshot.read_text(encoding="utf-8")
     title_to_snapshot = {}
-    for split_csv in sorted((runs / "splits").glob("split-*.csv")):
+    for split_csv in paths(f"{QV3_RUNS}/splits/split-*.csv"):
         for source in table(split_csv)[1]:
             title_to_snapshot[source["Title"]] = snapshots.get(slugify(f"{source['Firm']} {source['Title']}"), "")
     for row in rows:
@@ -1326,6 +1372,7 @@ def build_qv3(poc: Path) -> Qv3Build:
         outcomes=outcomes, resolution=resolution, failure_candidates_buildable=buildable,
         char_span_set=char_set, char_span_tried=char_tried, region_labels=region_labels, flagged_page_violations=flagged_page_violations,
         gate_disagreements=gate_disagreements, table_visual_failures=len(table_visual),
+        saved_result_records=tuple(saved_qv3_result(row, ordinal) for ordinal, row in enumerate(rows)),
     )
 
 

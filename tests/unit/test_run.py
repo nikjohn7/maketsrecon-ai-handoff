@@ -126,7 +126,7 @@ def _ingested_md(
             chunks=chunks,
         )
     pdf_path = source_dir / "native.pdf"
-    pdf_path.write_bytes(b"%PDF fixture")
+    pdf_path.write_bytes(FIXTURE_PRINTED_PDF.read_bytes())
     pdf_snapshot_path = source_dir / "pdf-snapshot.txt"
     pdf_snapshot_path.write_text(pdf_text + " " + "Grid legend and notes. " * 80, encoding="utf-8")
     chunks.append(Chunk(chunk_id=PDF_CHUNK_ID, locator="p.2-2", source_path=pdf_path))
@@ -588,6 +588,7 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
         def runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="codex blew up")
 
+        attempts = {}
         verdict_map, failure = _check_candidates(
             _pdf_source(),
             [_call_candidate()],
@@ -596,11 +597,23 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
             effort="high",
             runner=runner,
             context=self.recording_context,
+            attempt_ref_sink=attempts,
         )
 
         self.assertEqual({}, verdict_map)
         self.assertEqual("checker_error", failure.reason_code)
         self.assertEqual("checker", failure.chunk_id)
+        self.assertEqual(1, attempts[_pdf_source().source_id][1])
+
+    def test_checker_omitted_verdict_retains_batch_attempt(self) -> None:
+        attempts = {}
+        verdicts, failure = _check_candidates(
+            _pdf_source(), [_call_candidate(), _call_candidate()], engine="codex", model=None,
+            effort="high", runner=self._verdict_runner([]), context=self.recording_context,
+            attempt_ref_sink=attempts)
+        self.assertIsNone(failure)
+        self.assertEqual({0}, set(verdicts))
+        self.assertEqual(verdicts[0].model_attempt, attempts[_pdf_source().source_id])
 
     def test_arbiter_closure_returns_decision_and_swallows_engine_errors(self) -> None:
         group = [
@@ -618,6 +631,8 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
             context=self.recording_context,
         )
         self.assertEqual((1, "dial wins"), arbiter(group))
+        key = tuple(id(item.candidate) for item in group)
+        self.assertEqual(1, arbiter.attempts[key][1])
 
         def bad_runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="boom")
@@ -629,6 +644,7 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
         winner, reasoning = arbiter(group)
         self.assertIsNone(winner)
         self.assertIn("arbiter error", reasoning)
+        self.assertEqual(1, arbiter.attempts[key][1])
 
     def test_arbiter_receives_titles_for_opaque_source_ids(self) -> None:
         from dataclasses import replace
@@ -769,6 +785,8 @@ class RunPipelineOutRootTest(unittest.TestCase):
         return runner
 
     def test_out_root_reroots_run_and_work_dirs(self) -> None:
+        import hashlib
+
         with tempfile.TemporaryDirectory() as temp_dir:
             out_root = Path(temp_dir) / "batches" / "batch"
             result, _failures, run_dir = run_pipeline(
@@ -779,10 +797,22 @@ class RunPipelineOutRootTest(unittest.TestCase):
                 effort="high",
                 runner=self._runner(),
                 out_root=out_root,
+                brain_text="synthetic brain override",
+                conventions_text="synthetic conventions override",
             )
 
             self.assertEqual(out_root / "pf-01", run_dir)
             self.assertTrue((out_root / "pf-01" / "output.csv").exists())
+            from marketsrecon.source_records import parse_source_records
+            sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(result.output_rows), len(sidecar.rows))
+            self.assertTrue(sidecar.candidates[0].model_record)
+            processing = {item.stage: item for item in sidecar.processing}
+            brain_hash = hashlib.sha256(b"synthetic brain override").hexdigest()
+            conventions_hash = hashlib.sha256(b"synthetic conventions override").hexdigest()
+            self.assertEqual(brain_hash, processing["extraction"].prompt_sha256["brain.md"])
+            for stage in ("extraction", "validation", "assembly"):
+                self.assertEqual(conventions_hash, processing[stage].prompt_sha256["conventions.md"])
             self.assertTrue((out_root / "work" / "pf-01" / "fixture-doc").is_dir())
             # Nothing leaked into the default trees.
             self.assertFalse((Path(temp_dir) / "runs").exists())
@@ -911,6 +941,16 @@ class RunPipelineIngestFaultToleranceTest(unittest.TestCase):
                 failure_rows = list(csv.DictReader(handle))
             client_text = (run_dir / "failures-client.csv").read_text(encoding="utf-8-sig")
             manifest = (run_dir / "manifest.md").read_text(encoding="utf-8")
+            from marketsrecon.source_records import parse_source_records
+            sidecar = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
+            self.assertTrue(sidecar.passages[0].checker.model_record)
+            self.assertEqual(result.scored_calls[0].candidate.candidate_id, sidecar.candidates[0].candidate_id)
+            self.assertEqual(result.scored_calls[0].call_id, sidecar.validated_calls[0].call_id)
+            stages = {item.processing_id: item.stage for item in sidecar.processing}
+            self.assertEqual("extraction", stages[sidecar.candidates[0].processing_id])
+            self.assertEqual("validation", stages[sidecar.validated_calls[0].processing_id])
+            ingest_failure = next(item for item in sidecar.failures if item.reason_code == "ingest_error")
+            self.assertEqual((ingest_failure.firm, ingest_failure.source_display), ("Fixture Firm", "Bad Outlook"))
 
         self.assertEqual(1, len(result.output_rows))
         self.assertEqual(1, len(output_rows))
@@ -984,7 +1024,9 @@ class RunPipelineEchoedIdentityTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=out, stderr="")
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            with patch("marketsrecon.run.create_snapshot", side_effect=fake_snapshot):
+            from marketsrecon import pagecheck
+            with patch("marketsrecon.run.create_snapshot", side_effect=fake_snapshot), \
+                 patch("marketsrecon.pagecheck.load_pdf_pages", wraps=pagecheck.load_pdf_pages) as load_pages:
                 result, chunk_failures, run_dir = run_pipeline(
                     sources=[neuberger, other],
                     run_id="echoed-ids",
@@ -995,6 +1037,8 @@ class RunPipelineEchoedIdentityTest(unittest.TestCase):
                     runner=runner,
                     out_root=Path(temp_dir) / "out",
                 )
+            self.assertEqual(load_pages.call_args.args[0],
+                             Path(temp_dir) / "out" / "work" / "echoed-ids" / "nb-aao" / "native.pdf")
             with (run_dir / "output.csv").open(newline="", encoding="utf-8-sig") as handle:
                 written = {row["Sub-Asset Class"]: row for row in csv.DictReader(handle)}
 
@@ -1148,7 +1192,9 @@ class PairedPdfChunkTextTest(unittest.TestCase):
     def test_provenance_is_captured_before_any_model_call(self) -> None:
         source = _md_source("nb-aao", "Neuberger Berman", "Asset Allocation Outlook")
         events: list[str] = []
-        recorded = {"commit": "abc123", "dirty": [], "implementation": "f" * 64, "files": {}}
+        from marketsrecon import provenance
+        recorded = {"commit": "abc123", "dirty": [], "implementation": "f" * 64,
+                    "files": provenance.file_hashes()}
 
         def collect():
             events.append("provenance")
@@ -1198,6 +1244,7 @@ class QuoteVisualVerifierTest(RecordingTestCase):
             "absent": 0,
             "malformed": 0,
         }
+        attempts = {}
         verifier = _make_quote_visual_verifier(
             engine="claude",
             model="sonnet",
@@ -1205,9 +1252,11 @@ class QuoteVisualVerifierTest(RecordingTestCase):
             runner=runner,
             stats=stats,
             context=self.recording_context,
+            attempt_refs=attempts,
         )
+        candidate = _call_candidate()
         judgment = verifier(
-            _call_candidate(),
+            candidate,
             SourceInfo(
                 source_id="pimco-outlook",
                 firm="PIMCO",
@@ -1222,6 +1271,18 @@ class QuoteVisualVerifierTest(RecordingTestCase):
         self.assertEqual(3, calls)  # initial call + two repair attempts
         self.assertEqual(1, stats["attempted"])
         self.assertEqual(1, stats["malformed"])
+        self.assertEqual(3, attempts[id(candidate)][1])
+
+    def test_successful_visual_verification_carries_record_reference(self) -> None:
+        def runner(command, prompt):
+            return subprocess.CompletedProcess(command, 0, stdout='{"judgment": "present_verbatim"}', stderr="")
+        attempts = {}
+        verifier = _make_quote_visual_verifier(engine="claude", model="sonnet", effort="medium",
+            runner=runner, context=self.recording_context, attempt_refs=attempts)
+        candidate = _call_candidate()
+        source = SourceInfo("s", "Firm", "", "Title", "")
+        self.assertEqual("present_verbatim", verifier(candidate, source, self.synthetic_file("source.pdf")))
+        self.assertEqual(1, attempts[id(candidate)][1])
 
 
 def _call_candidate() -> CandidateCall:

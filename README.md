@@ -37,6 +37,17 @@ including repairs and failures, under a private work directory. See
 stage provenance and parser replay boundary. Real model execution remains a
 separately authorized task.
 
+Source processing writes an internal `source_records.json` beside `output.csv`.
+Keep these files together: reconciliation checks their correspondence and fails
+if a new run's records are missing. Reconciliation writes and validates
+`<batch>/reconciled/results.json` before publishing final CSVs. Output, source
+and reconciliation failures, page and reconciliation audits, coverage and the
+client CSV/XLSX twins are projections of those authoritative records. The source
+run's files remain intermediate diagnostics. Standalone saved-CSV compatibility
+does not invent a results file when candidates and checker verdicts are absent.
+See [the results contract](docs/RESULTS_CONTRACT.md); direct export and summary
+consumption of `results.json` is Task 09.
+
 ## Package and resources
 
 The installable package is `src/marketsrecon/`. Prompts and the locked taxonomy

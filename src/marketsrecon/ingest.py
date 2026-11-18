@@ -181,6 +181,10 @@ class Chunk:
     chunk_id: str
     locator: str
     source_path: Path
+    kind: str = ""
+    pages: tuple[int, ...] = ()
+    char_start: int | None = None
+    char_end: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,11 +310,15 @@ def load_target_sources(path: str | Path) -> list[SourceRecord]:
     first, so a paired PDF must not be dropped here)."""
     rows = _read_csv(path)
     sources: list[SourceRecord] = []
-    for index, row in enumerate(rows, start=1):
+    source_ids: set[str] = set()
+    for row in rows:
         raw_url = row["Source Link"]
         firm, title = row["Firm"], row["Title"]
         local_path = _resolve_local_file(row.get("local_file"), firm=firm, title=title)
-        source_id = row["Id"] or slugify(f"{index} {firm} {title}")
+        source_id = row["Id"] or slugify(f"{firm} {title}")
+        if source_id in source_ids:
+            raise ValueError(f"duplicate source ID {source_id!r} for {firm!r} / {title!r}")
+        source_ids.add(source_id)
         resolved_url = resolve_url(raw_url)
         source_type = (
             _local_source_type(local_path) if local_path else detect_source_type(resolved_url)
@@ -952,7 +960,8 @@ def _pdf_chunks(
     for start in range(1, page_count + 1, page_chunk_size):
         end = min(start + page_chunk_size - 1, page_count)
         chunk_id = f"p{start}-{end}"
-        chunks.append(Chunk(chunk_id=chunk_id, locator=f"p.{start}-{end}", source_path=path))
+        chunks.append(Chunk(chunk_id=chunk_id, locator=f"p.{start}-{end}", source_path=path,
+                            kind="native_pdf_pages", pages=tuple(range(start, end + 1))))
     return chunks
 
 
@@ -975,6 +984,8 @@ def _flagged_pdf_chunks(
             chunk_id=f"{PDF_CHUNK_PREFIX}p{run[0]}-{run[-1]}",
             locator=f"p.{run[0]}-{run[-1]}",
             source_path=path,
+            kind="paired_pdf_pages",
+            pages=tuple(run),
         )
         for run in runs
     ]
@@ -987,12 +998,14 @@ def _html_chunks(
     chunk_size: int = HTML_CHAR_CHUNK_SIZE,
 ) -> list[Chunk]:
     if text_length == 0:
-        return [Chunk(chunk_id="char:0-0", locator="char:0-0", source_path=snapshot_path)]
+        return [Chunk(chunk_id="char:0-0", locator="char:0-0", source_path=snapshot_path,
+                      kind="text_chars", char_start=0, char_end=0)]
     chunks: list[Chunk] = []
     for start in range(0, text_length, chunk_size):
         end = min(start + chunk_size, text_length)
         locator = f"char:{start}-{end}"
-        chunks.append(Chunk(chunk_id=locator, locator=locator, source_path=snapshot_path))
+        chunks.append(Chunk(chunk_id=locator, locator=locator, source_path=snapshot_path,
+                            kind="text_chars", char_start=start, char_end=end))
     return chunks
 
 

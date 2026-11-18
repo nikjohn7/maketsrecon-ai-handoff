@@ -1,6 +1,6 @@
 # Markets Recon - Product Master Plan
 
-Status: M0 and M1 complete; M2 results contract approved, producer work next.
+Status: M0 and M1 complete; M2 results producers complete, consumer work next.
 Updated: 2026-10-31 (Australia/Melbourne).
 Product directory: `/Users/nikhil/Documents/nik-coding/marketsRecon/product`.
 Intended repository name: `maketsrecon-ai-handoff`.
@@ -325,3 +325,10 @@ M0 and M1 are complete (see `STATE.md`). M2 runs as four tasks, decided 2026-10-
 Storage decision (2026-10-29): version one keeps authoritative results in one versioned file per batch. A database is deferred to M3/M4, together with job state.
 
 Contract decisions (2026-10-31, Task 07 gate): content-derived identifiers, stored whole, with readable labels for people; the results file is `<batch>/reconciled/results.json`; the review reason registry is as in `docs/RESULTS_CONTRACT.md` section 8.
+
+Task 08 clarifications (2026-10-31): consumer-only wording readers move in
+Task 09. Page-audit firm attribution uses the exact cited document's firm even
+when a companion group has another display spelling; the user approved this
+additional internal-audit change. Task 08's no-model corrected-control replay
+retains all 27 saved outputs and 49 requests/judgments while validating the new
+101-result/99-failure file. No model execution was authorized or performed.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from marketsrecon.schemas import CandidateCall, CheckVerdict
 from marketsrecon.taxonomy import Taxonomy
@@ -212,6 +212,7 @@ class ConfidenceResult:
     call_language: str = ""
     # Diagnostic provenance for retained evidence; never used to rescore it.
     checker_unclear_fields: tuple[str, ...] = ()
+    call_id: str | None = field(default=None, repr=False, compare=False, metadata={"record": False})
 
 
 # Dash-like characters (typographic hyphens, en/em/figure dash, horizontal bar,
@@ -280,7 +281,7 @@ def evidence_passes(
     if not snapshot_text or not snapshot_text.strip():
         return EvidenceCheck(False, HARD_FAILURE_EVIDENCE, "snapshot text is empty")
     if candidate.evidence_kind == "prose":
-        cited_page = _cited_page(candidate.locator)
+        cited_page = next(iter(candidate.cited_pages), None)
         check = _prose_evidence_passes(candidate, snapshot_text)
         if check.passed:
             if cited_page is not None and cited_page in scrambled_pages:
@@ -353,7 +354,7 @@ def evidence_context(
     if not snapshot_text or not snapshot_text.strip():
         return EvidenceContext("none")
 
-    cited_page = _cited_page(candidate.locator)
+    cited_page = next(iter(candidate.cited_pages), None)
     page_degraded = cited_page is not None and (
         cited_page in scrambled_pages or cited_page in ocr_pages
     )
@@ -585,6 +586,7 @@ def score_candidate(
     # forecast delta, thin) are carried by the band only.
     if checker_enabled and checker_status != "confirmed" and review_flag == "none":
         review_flag = "review"
+    from marketsrecon.results import call_id
     return ConfidenceResult(
         candidate=candidate,
         confidence=score,
@@ -601,6 +603,7 @@ def score_candidate(
             field for field in CHECKER_FAIL_REASONS
             if checker_enabled and verdict is not None and getattr(verdict, field) == "unclear"
         ),
+        call_id=call_id(candidate.candidate_id) if candidate.candidate_id else None,
     )
 
 
@@ -826,7 +829,7 @@ def _table_or_visual_evidence_passes(
     *,
     visual_pages: frozenset[int] = frozenset(),
 ) -> EvidenceCheck:
-    if not _has_specific_visual_locator(candidate.locator):
+    if not candidate.region_specific:
         return EvidenceCheck(
             False,
             HARD_FAILURE_VISUAL_LOCATOR,
@@ -836,7 +839,7 @@ def _table_or_visual_evidence_passes(
     if not _meaningful_tokens(candidate.evidence_quote):
         return EvidenceCheck(False, HARD_FAILURE_EVIDENCE, "table/visual evidence is empty")
     if not _key_tokens_overlap(candidate.evidence_quote, snapshot_text):
-        cited_page = _cited_page(candidate.locator)
+        cited_page = next(iter(candidate.cited_pages), None)
         if cited_page is not None and cited_page in visual_pages:
             return EvidenceCheck(
                 True,

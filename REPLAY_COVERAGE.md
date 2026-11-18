@@ -19,6 +19,7 @@ regression reference, not ground truth. No model stage is rerun.
 | D9 confidence rescoring | Saved scores, checker strength, quote match, call language, basis and read-quality metadata | Unavailable | Zero of 238 split/pre-reconcile rows (225 final rows) have all original rubric inputs. See boundary below; boundary tests do not count as rescoring. |
 | D10 exact and near-leaf deterministic reconciliation | 238 pre-reconcile rows, 24 exact-leaf audit entries, 35 near-leaf audit entries and 13 reconcile failure rows | Yes, with recorded decisions | Recorded scope decisions yield 226 rows. Bijective audit mapping yields 12 near-leaf clusters/35 members and 225 final rows. All audit actions, serialized final row fields and ordered failure rows match. See constrained reconstruction below. |
 | D11 Word binder | 13 saved firm-page Markdown files and saved binder | Yes | Ordered paragraph/section text including hyperlinks and PDF-read markers; ZIP bytes, timestamps and layout metadata are not compared. |
+| Task 08 saved contract fields | 225 saved final rows and 403 page-audit records | Partial, in memory | Typed saved-result projections contain only available fields. Locator rules, saved flags and bands are checked; no authoritative IDs, candidates, checker verdicts or lineage are invented. Enumeration uses pinned paths only. |
 | Analyze / candidate extraction | Kept/failed CSV rows, snapshots, chunk/memory ledgers | No | Original requests, raw responses and full candidate JSON absent; assembly cannot be reconstructed from final rows and called extraction replay. |
 | Evidence validation and assembly (deduplication, sibling tripwire) | Final kept/failed rows, snapshots and memory ledgers | No | Full original candidate/evidence-span sets and categorical checker verdicts absent. D8 audits saved structure; it does not replay validation or assembly decisions. |
 | Checker | Kept strength column and failure messages | No | Original categorical verdicts/raw responses absent. |
@@ -221,3 +222,48 @@ passes with no findings:
 The historical continuation's screen still reports its two original findings.
 The visual verifier remains unexercised. Original controls, the continuation
 and the POC are unchanged.
+
+## Task 08 authoritative producer replay (2026-10-31)
+
+Run from the product root:
+
+```sh
+.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+```
+
+The source and reconciliation producers regenerate the corrected control from
+all 49 recorded responses without a model launch. Every request/configuration,
+parser payload and named input matches, allowing only relocated temporary paths
+and the existing audited process-local shared-evidence ID mapping. Attempt
+UUIDs/times and processing-version identities are run-scoped; each non-null
+contract attempt reference must resolve to its actual stage/source. Shared
+evidence uses the primary call's source, including rows retaining a companion's
+passage. Original model-visible keys and object IDs remain unchanged.
+
+All 27 named legacy outputs match, including ordered CSV cells, logical XLSX
+cells and Word content. The added results file strictly validates against both
+the model and JSON schema: 101 results, 99 failures (87 source/12 reconciliation)
+and 30 client failures. Its 11 exact merges and the Tikehau Duration U near-leaf
+merge retain contributing calls, passages and decisions. Nine ordered
+projections independently match output/failure/audit/coverage files. Source
+records and new final failure/page-audit projections are additions.
+
+Publication validates and compares legacy projections before final CSVs;
+results JSON uses an atomic write. New-run manifests mark the required
+`source_records.json`, so deleting it cannot silently downgrade a run to legacy
+CSV processing. Source-stage CSVs remain diagnostics. Final failure twins and
+folded failures come from authoritative records. Exports and summaries keep
+their existing CSV inputs until Task 09, as confirmed by the user.
+
+The approved locator/date swaps cause no saved-output delta. The user's
+additional approved page-audit change uses the cited document's firm; neither
+reference contains an affected case. Grouping, failed-ingest metadata, missing
+checker judgments, absent assembly decision shapes and supersede/unresolved
+lineage have synthetic coverage. Internal `group_date_iso` preserves a failed
+companion's date input; the final record retains the precedence decision.
+
+Temporary private outputs are removed on success and failure. Replay checks
+unchanged control/POC metadata and revalidates all 199 qv3 artifacts and 32
+original documents. qv3 remains saved-output compatibility with partial typed
+fields, never a complete authoritative file. The D9 and unexercised real
+visual-verifier boundaries remain unchanged.

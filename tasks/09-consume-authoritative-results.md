@@ -1,6 +1,6 @@
 # Task 09 - Exports and summaries consume authoritative results
 
-Status: BLOCKED - waiting for Task 08.
+Status: READY - Task 08 complete; await the user's instruction to start.
 Milestone: M2 (authoritative results), step 3 of 4.
 
 ## Objective
@@ -40,11 +40,19 @@ Remove the legacy second decision paths.
 - **Review organization (provisional).** By firm, pending client
   confirmation. Firm pages group results by firm either way. Any other
   review ordering waits for the confirmed answer.
+- **Consumer-only field swaps (confirmed 2026-10-31).** The user explicitly
+  left export and summary readers in contract section 6 for this task. Replace
+  `summarize._date_key`'s cell parsing with document `date_iso`, and near-leaf
+  export annotation/note readers with structured review reasons. Task 08
+  completed the producer path and retained the saved-CSV compatibility boundary.
 
 ## Scope
 
 1. **Export.** Client CSV/XLSX and the failures files are built from the
    results file.
+   Task 08 already publishes validated output/failure/audit projections and
+   client twins in `reconciled/`; this task changes consumer entrypoints to
+   load that results file directly, without re-reading source intermediates.
 2. **Digests.** Each digest receives the authoritative results whose lineage
    includes that document's passages, instead of the per-document run output.
 3. **Firm pages.** Firm pages receive each firm's results directly. An
