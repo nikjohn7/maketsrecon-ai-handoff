@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-10-31_
+_Last updated: 2026-11-19_
 
 ## Current State
 
@@ -11,9 +11,11 @@ writes internal typed records; reconciliation owns final calls and validates
 `<batch>/reconciled/results.json` before publishing output, failure, audit and
 client CSV/XLSX projections. Stable IDs, structured reasons, passage origins,
 column-read matches, merge/supersede/distinct lineage and recorded judgment
-references are produced at their decision points. All 11 model stages retain
-atomic attempt artifacts, with unknown usage left null. The unit suite passes
-1,026 tests and 581 subtests without skips; 24 mandatory qv3 checks verify 199
+references are produced at their decision points. Visual locator intake
+matches whole terms, and replay verifies the results timestamp against the
+file write time. All 11 model stages retain atomic attempt artifacts, with
+unknown usage left null. The unit suite passes 1,029 tests and 584 subtests
+without skips. The 24 mandatory qv3 checks verify 199
 artifacts and 32 documents in the unchanged POC, preserve the existing bounded
 225-row compatibility checks and fail visibly for missing/altered references.
 Original qv3 model-stage replay and D9 confidence rescoring remain unavailable;

@@ -26,6 +26,11 @@ VALID_CHECK_VERDICTS = ("pass", "unclear", "fail")
 CHECK_QUESTIONS = ("supports_view", "forward_looking", "asset_match")
 VALID_EVIDENCE_STRENGTHS = ("decisive", "adequate", "thin")
 
+_VISUAL_REGION_KEYWORD = re.compile(
+    r"\b(?:tables?|figures?|grids?|charts?|dashboards?|matrix|matrices|"
+    r"captions?|headings?|panels?|views?)\b|\bfig\."
+)
+
 # How the call was derived - drives the deterministic materiality gate and the
 # analyst-inference confidence tier (src/confidence.py):
 #   stated         - an explicit dial/score/tier position or explicit OW/N/UW
@@ -105,9 +110,7 @@ class CandidateCall:
         has_location = bool(pages) or bool(re.search(r"\bchar:\d+-\d+\b", lowered))
         bare = bool(re.fullmatch(r"\s*p\.?\s*\d+\s*", lowered) or
                     re.fullmatch(r"\s*char:\d+-\d+\s*", lowered))
-        keywords = ("table", "figure", "fig.", "grid", "chart", "dashboard",
-                    "matrix", "caption", "heading", "panel", "view")
-        named = (any(word in lowered for word in keywords) or " - " in lowered or
+        named = (bool(_VISUAL_REGION_KEYWORD.search(lowered)) or " - " in lowered or
                  "\u2014" in self.locator or "\u2013" in self.locator)
         object.__setattr__(self, "cited_pages", pages)
         object.__setattr__(self, "region_label", strip_page(display_locator(self.locator)))

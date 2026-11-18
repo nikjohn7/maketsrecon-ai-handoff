@@ -57,6 +57,18 @@ class ConfidenceTest(unittest.TestCase):
         self.assertEqual(candidate.cited_pages, (12,))
         self.assertTrue(candidate.region_specific)
 
+    def test_visual_locator_keywords_match_whole_terms(self) -> None:
+        for locator in ("p.5 Stable", "p.5 Overview"):
+            with self.subTest(locator=locator):
+                candidate = _candidate(evidence_kind="table", locator=locator)
+                self.assertEqual(candidate.cited_pages, (5,))
+                self.assertFalse(candidate.region_specific)
+                self.assertEqual(evidence_passes(candidate, "real source text").reason_code,
+                                 "visual_locator_missing")
+        for locator in ("p.5 Table", "p.5 Fig. 2", "p.5 House Views", "p.5 - Rankings"):
+            with self.subTest(locator=locator):
+                self.assertTrue(_candidate(evidence_kind="table", locator=locator).region_specific)
+
     def test_prose_page_routing_uses_intake_not_digits_in_title(self) -> None:
         candidate = _candidate(locator="S&P 500 table", evidence_quote="real source text")
         check = evidence_passes(candidate, "real source text", scrambled_pages=frozenset({500}))

@@ -1,7 +1,7 @@
 # Task 08 - Produce authoritative results
 
-Status: COMPLETE - 2026-10-31. Implemented on `task/08-authoritative-results`;
-local commits only, with no push or pull request.
+Status: COMPLETE - 2026-10-31. Implemented on `task/08-authoritative-results`.
+The PR #6 review follow-up appears below.
 Milestone: M2 (authoritative results), step 2 of 4.
 
 ## Objective
@@ -174,7 +174,31 @@ synthetic tests cover its attempt references. No Task 08 decision is pending.
 Next: `tasks/09-consume-authoritative-results.md`, ready for the user's start
 instruction; no summary-validation launches were started here.
 
-After main-worktree validation, `git cherry HEAD` showed every delegated commit
-as patch-equivalent to an integrated commit, and both temporary worktrees were
-clean. The two task-created worktrees and branches were removed; the existing
-unrelated worktree and untracked `.agents/`/`skills-lock.json` were left intact.
+After main-worktree validation, `git cherry 8731b52 8cf28c9` (source producers)
+reported 10 patch-equivalent commits and `git cherry 8731b52 ceb0d43`
+(reconciliation producer) reported seven. Both comparisons returned only
+`-` entries. Both temporary worktrees were clean before their removal along
+with the two task-created branches.
+
+## PR #6 review follow-up - 2026-11-19
+
+All seven findings were valid and addressed:
+
+| Finding | Root cause and fix |
+| --- | --- |
+| Results file ownership | The contract grouped the two producers together. It now names source processing as the writer of `source_records.json` and reconciliation as the publisher of `results.json`. |
+| Locator verification status | The feasibility expectation remained in future tense after acceptance. The contract now records the measured agreement and Task 08's completed comparison. |
+| Delegated commit verification | The completion note omitted the delegated refs from the executed commands. The two explicit commit comparisons above reproduce the 10 and seven patch-equivalent results. |
+| Strict JSON tests | Incomplete records could fail shape validation even with the JSON hooks disabled. Full serialized records now exercise both hooks and assert their diagnostics. |
+| Visual locator keywords | Substring matching accepted `Stable` as a table label. Candidate intake now matches whole visual terms and still recognizes abbreviations and region separators. |
+| Client failure deduplication | The test never supplied a repeated client row. It now exercises distinct internal failure IDs with the same client-facing data and checks that the client projection contains one row. |
+| Results write time | Replay checked timestamp format alone, and reconciliation stamped the draft before projection checks. Reconciliation now refreshes the timestamp immediately before the atomic write. Replay checks it against file modification time with a five-second allowance for timestamp precision and serialization. |
+
+| Exact command | Result |
+| --- | --- |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS: 1,029 unit tests and 584 subtests, 24 positive qv3 checks, both expected negative gates, 199 artifacts and 32 intake documents reverified, zero changed entries in product and POC. |
+| `.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS: write time and contract validation, 49 recorded attempts, 27 saved outputs and nine projections matched, 101 results and 99 failures, zero model calls. |
+| `git diff --check` | PASS. |
+
+Independent review found no actionable issues. The focused suite passed 107
+tests and 30 subtests.

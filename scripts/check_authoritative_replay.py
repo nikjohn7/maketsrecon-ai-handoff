@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -99,7 +100,12 @@ def check_results(replay: Path) -> dict[str, int]:
     from marketsrecon import csvio, export, result_projection
     from marketsrecon.taxonomy import load_taxonomy
 
-    data = rc.load_results((replay / "reconciled/results.json").read_text(encoding="utf-8"))
+    path = replay / "reconciled/results.json"
+    data = rc.load_results(path.read_text(encoding="utf-8"))
+    generated_at = datetime.fromisoformat(data.batch.generated_at).timestamp()
+    # The writer stamps before serialization, at whole-second precision.
+    if not 0 <= path.stat().st_mtime - generated_at <= 5:
+        raise RecordingError("results generated_at does not match the file write time")
     schema = json.loads((Path(__file__).resolve().parents[1] / "src/marketsrecon/results_schema.json").read_text(encoding="utf-8"))
     errors = json_schema_errors(schema, rc.to_plain(data))
     if errors:

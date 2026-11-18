@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -91,14 +93,23 @@ def test_equally_incomplete_output_sets_are_rejected(tmp_path, monkeypatch):
         replay.compare_outputs(tmp_path / "old", tmp_path / "new")
 
 
-def test_valid_contract_reaches_the_control_specific_count_check(tmp_path):
+@pytest.mark.parametrize(("write_time_offset", "diagnostic"), [
+    (0.5, "corrected control contract counts"),
+    (60, "generated_at does not match the file write time"),
+    (-60, "generated_at does not match the file write time"),
+])
+def test_results_timestamp_must_match_write_time(tmp_path, write_time_offset, diagnostic):
     from tests.results_support import synthetic_results
     from marketsrecon.results import dumps
 
     output = tmp_path / "reconciled"
     output.mkdir()
-    (output / "results.json").write_text(dumps(synthetic_results()), encoding="utf-8")
-    with pytest.raises(RecordingError, match="corrected control contract counts"):
+    path = output / "results.json"
+    data = synthetic_results()
+    path.write_text(dumps(data), encoding="utf-8")
+    write_time = datetime.fromisoformat(data.batch.generated_at).timestamp() + write_time_offset
+    os.utime(path, (write_time, write_time))
+    with pytest.raises(RecordingError, match=diagnostic):
         replay.check_results(tmp_path)
 
 

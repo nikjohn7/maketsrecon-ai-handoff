@@ -14,11 +14,17 @@ class SourceRecordsTests(unittest.TestCase):
 
     def test_strict_shape_and_json(self):
         records = SourceRecords((), (), (), (), (), (), (), ())
-        payload = json.loads(source_records_json(records))
+        valid_json = source_records_json(records)
+        payload = json.loads(valid_json)
         payload["unexpected"] = True
-        for raw in (json.dumps(payload), '{"rows":[],"rows":[]}', '{"rows":NaN}'):
-            with self.subTest(raw=raw), self.assertRaises(rc.ResultsValidationError):
-                parse_source_records(raw)
+        with self.assertRaises(rc.ResultsValidationError):
+            parse_source_records(json.dumps(payload))
+        duplicate = valid_json.replace('"rows": []', '"rows": [], "rows": []')
+        with self.assertRaisesRegex(rc.ResultsValidationError, "duplicate key"):
+            parse_source_records(duplicate)
+        nonfinite = valid_json.replace('"rows": []', '"rows": NaN')
+        with self.assertRaisesRegex(rc.ResultsValidationError, "non-finite number"):
+            parse_source_records(nonfinite)
 
     def test_rejects_short_id_and_non_list(self):
         records = SourceRecords((), (), (), (), (), (), (), ())

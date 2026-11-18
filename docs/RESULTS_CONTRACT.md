@@ -4,8 +4,10 @@ Status: APPROVED by the user on 2026-10-31 (Task 07 gate). Version `1.0`.
 Model: `src/marketsrecon/results.py`. Schema: `src/marketsrecon/results_schema.json`.
 Evidence: `docs/RESULTS_FEASIBILITY.md`.
 
-This is the one official record of each final call. Task 08's source and
-reconciliation producers write it and project final CSV/XLSX files from it.
+This is the one official record of each final call. Source processing writes
+structured inputs to `source_records.json`. Reconciliation consumes those
+inputs, publishes `<batch>/reconciled/results.json` and projects final CSV/XLSX
+files from it.
 Task 09 moves exports and summaries to direct consumption; analyst decisions
 follow in Task 10. The gate decisions are recorded in
 [section 13](#13-decisions-at-the-gate).
@@ -235,8 +237,9 @@ intake, and stored:
 
 - `cited_pages` comes from the quote-aware `pagecheck.cited_pages`. A page below 1 is dropped.
 - `region_label` is `pagecheck.strip_page(commentary.display_locator(locator))`.
-- `region_specific` is today's `_has_specific_visual_locator` test with `cited_pages` in place
-  of `_cited_page`: the same keyword and separator test, with only the page read changed.
+- `region_specific` requires a cited page or character range plus a visual
+  region keyword as a whole term or a region separator (` - `, en dash, or
+  em dash). For example, `p.5 Table` qualifies and `p.5 Stable` fails.
 
 Nothing downstream reads `locator_text` or any display string again. Every later page comes
 from the fields, or from the PDF itself in `found_pages`.
@@ -286,12 +289,12 @@ or today's gate could pass a call that validation then rejects. Known difference
 - `_row_date` accepts `3/13/2026` with month 13, which beats any real date. `date_iso` is null.
 - A model locator containing `(read from PDF)` on a Markdown chunk reads as PDF origin today.
 
-Measured on real data, the page readers agree on the first page of every locator in qv3
-(1,075) and in the raw control candidates (200), and the region gate agrees on every table
-and visual locator the two datasets hold (see the report). So the expected output delta on
-those datasets is none. Task 08 must confirm that.
+The feasibility report found that the page readers agreed on the first page of
+every locator in qv3 (1,075) and in the raw control candidates (200). It also
+found agreement for the table and visual locators in both datasets. Task 08
+confirmed that the producer changes preserved the saved outputs.
 
-Task 08 confirmed no saved-output delta. A further internal-audit change was
+A further internal-audit change was
 approved by the user on 2026-10-31: when companion documents have different firm
 spellings, each page-audit row uses its cited `DocumentVersion.firm`, matching
 the projection below. Grouped final output rows keep their existing firm.

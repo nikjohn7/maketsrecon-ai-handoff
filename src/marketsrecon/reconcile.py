@@ -45,6 +45,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -1902,6 +1903,8 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
                 raise ReconcileError(f"authoritative {name} projection differs from legacy output")
         # Publish only validated, fully projected records. An interrupted write
         # cannot expose a partial results file.
+        generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        records = replace(records, batch=replace(records.batch, generated_at=generated_at))
         atomic_json(out_dir / "results.json", rc.to_plain(records))
         reconcile_failure_rows = reconcile_failures
         projected_artifacts = {

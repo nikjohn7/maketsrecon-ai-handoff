@@ -1,7 +1,7 @@
 """Exercise projections against the contract's synthetic decision shapes."""
 from dataclasses import replace
 
-from marketsrecon import result_projection as projection
+from marketsrecon import result_projection as projection, results as rc
 from tests.results_support import synthetic_results
 
 
@@ -29,10 +29,18 @@ def test_audit_projection_includes_unresolved_and_near_leaf_supersede():
 
 def test_failure_projection_handles_non_candidate_failures_and_client_dedup():
     data = synthetic_results()
+    failure = next(f for f in data.failures if f.reason_code == "ingest_error")
+    repeat = replace(failure, occurrence=1, failure_id=rc.failure_id(
+        failure.reason_code, failure.stage, failure.source_ref, failure.chunk_id,
+        candidate=failure.candidate_id, decision=failure.decision_id, occurrence=1,
+    ))
+    data = replace(data, failures=(*data.failures, repeat))
     source = projection.source_failure_rows(data)
-    document_failure = next(row for row in source if row["reason_code"] == "ingest_error")
-    assert document_failure["sub_asset_raw"] == ""
+    document_failures = [row for row in source if row["reason_code"] == "ingest_error"]
+    assert len(document_failures) == 2
+    assert all(row["sub_asset_raw"] == "" for row in document_failures)
     client, reconciled = projection.failure_client_rows(data)
+    assert sum(row["Source"] == failure.source_display for row in client) == 1
     assert len(reconciled) == sum(f.stage in {"exact_scope", "near_leaf"} for f in data.failures)
     assert all(row["What happened"] for row in client)
     assert projection.pagecheck_rows(data)
