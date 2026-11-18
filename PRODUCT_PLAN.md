@@ -311,6 +311,21 @@ Use reviewable commits and record checks and material limitations. Keep structur
 - Document retention? (Fixture access was decided on 2026-10-26: POC artifacts read in place, nothing copied.)
 - Analyst decision actions and summary outputs required at launch? (Asked 2026-10-29: actions not decided yet; Task 10's action step is blocked on this.)
 
+Answered 2026-11-19, after the client's qv3 feedback review (private analysis in the ignored `outputs/kyle-feedback-analysis/`):
+
+- **Interpretation rules (D1–D4).** The client's feedback is final: his "master rules" and per-row final decisions replace the current conventions where they differ.
+  - A relative preference alone is `N` with the tilt noted.
+  - Two-sided or conditional text is `UNCERTAIN`; `N` needs a stated neutral.
+  - Observations and forecasts are not calls; at or near target is `N`.
+  - Weak hedges alone give no O/U.
+  - Map by section and instrument.
+  - Applied in Task 14.
+- **HTML-original sources (D5).** They have no PDF. Render the saved HTML with a headless browser and use the existing Markdown+PDF visual route (Task 13).
+- **Client columns (D6).** Add `Basis` and `Checker doubt`, defined in a product output guide (Task 12).
+- **Run timing (D7).** The 105-source batch runs after Tasks 12–14 are complete and approved.
+- **Page check (D8).** Keep the cited page as "not text-verified" instead of removing it, and re-pin the qv3 D7 delta (Task 12).
+- **Authorisations (D9).** One live comparison on six qv3 documents (Task 14, at most 100 launches) and one Jev test (Task 15, $5 cap).
+
 Record answers in the plan and affected task briefs. Do not let unresolved client choices silently become implementation assumptions.
 
 ## 15. Immediate next steps
@@ -325,6 +340,17 @@ M0 and M1 are complete (see `STATE.md`). M2 runs as four tasks, decided 2026-10-
 Storage decision (2026-10-29): version one keeps authoritative results in one versioned file per batch. A database is deferred to M3/M4, together with job state.
 
 Contract decisions (2026-10-31, Task 07 gate): content-derived identifiers, stored whole, with readable labels for people; the results file is `<batch>/reconciled/results.json`; the review reason registry is as in `docs/RESULTS_CONTRACT.md` section 8.
+
+Order decided 2026-11-19, before the 105-source run:
+
+1. Task 09.
+2. Task 12: cited pages, two client columns, output guide.
+3. Task 13: HTML visuals and the 105 source list. Independent; may start earlier.
+4. Task 14: client rules and the six-document comparison.
+5. Task 15: Jev test. Optional for the run.
+6. The 105-source run, under its own brief and authorisation.
+
+Task 10 stays blocked on the analyst action set and does not gate the run.
 
 Task 08 clarifications (2026-10-31): consumer-only wording readers move in
 Task 09. Page-audit firm attribution uses the exact cited document's firm even
