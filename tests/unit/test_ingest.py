@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import requests
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +8,9 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
+
+import pdfplumber
+import requests
 
 from marketsrecon.ingest import (
     FETCH_MAX_ATTEMPTS,
@@ -32,6 +34,7 @@ from marketsrecon.ingest import (
     is_visual_heavy,
     load_sources,
     load_target_sources,
+    print_url_to_pdf,
     resolve_url,
     strip_tracking_params,
 )
@@ -69,6 +72,49 @@ def _synthetic_source_records() -> list[SourceRecord]:
 
 
 class IngestTest(unittest.TestCase):
+    def test_print_saved_html_to_pdf(self) -> None:
+        from playwright.sync_api import Error as PlaywrightError
+
+        # Both image loads stay in the browser. The link tests the remote base
+        # URL without visiting it, including precedence over a saved base tag.
+        svg = (
+            "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+            "width='100' height='60'%3E%3Crect width='100' height='60'/%3E%3C/svg%3E"
+        )
+        broken = "data:image/png;base64,broken"
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory) / "capture.html"
+            pdf = Path(directory) / "capture.pdf"
+            markup = (
+                '<!-- <head> --><!DOCTYPE html><html><head>'
+                '<base href="https://capture.test/"></head>'
+                '<body><div id="onetrust-consent-sdk">Consent overlay</div>'
+                '<h1>Saved report</h1><a href="notes.html">Notes</a>'
+                f'<img loading="lazy" src="{svg}"><img src="{broken}"></body></html>'
+            )
+            html.write_text(markup, encoding="utf-8")
+
+            try:
+                failures = print_url_to_pdf(
+                    "https://source.test/research/report.html", pdf, saved_html=html
+                )
+            except PlaywrightError as exc:
+                if "Executable doesn't exist at" in str(exc):
+                    self.skipTest("Chromium is absent; run python -m playwright install chromium")
+                raise
+
+            self.assertEqual((broken,), failures)
+            self.assertEqual(markup, html.read_text(encoding="utf-8"))
+            with pdfplumber.open(pdf) as document:
+                [page] = document.pages
+                self.assertIn("Saved report", page.extract_text())
+                self.assertNotIn("Consent overlay", page.extract_text())
+                self.assertTrue(page.rects or page.images)
+                self.assertEqual(
+                    ["https://source.test/research/notes.html"],
+                    [link["uri"] for link in page.hyperlinks],
+                )
+
     def test_read_url_unwraps_to_target_url(self) -> None:
         raw = "read://https_www.example.com/?url=https%3A%2F%2Fexample.com%2Foutlook.html"
 
