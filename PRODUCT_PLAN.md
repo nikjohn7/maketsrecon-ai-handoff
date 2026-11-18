@@ -1,7 +1,7 @@
 # Markets Recon - Product Master Plan
 
 Status: M0 and M1 complete; M2 results producers complete, consumer work next.
-Updated: 2026-10-31 (Australia/Melbourne).
+Updated: 2026-11-19 (Australia/Melbourne).
 Product directory: `/Users/nikhil/Documents/nik-coding/marketsRecon/product`.
 Intended repository name: `maketsrecon-ai-handoff`.
 
@@ -314,17 +314,29 @@ Use reviewable commits and record checks and material limitations. Keep structur
 Answered 2026-11-19, after the client's qv3 feedback review (private analysis in the ignored `outputs/kyle-feedback-analysis/`):
 
 - **Interpretation rules (D1–D4).** The client's feedback is final: his "master rules" and per-row final decisions replace the current conventions where they differ.
-  - A relative preference alone is `N` with the tilt noted.
-  - Two-sided or conditional text is `UNCERTAIN`; `N` needs a stated neutral.
-  - Observations and forecasts are not calls; at or near target is `N`.
+  - A relative preference alone does not establish `O` or `U`. Within a neutral
+    or effectively neutral broader stance, record `N` and note the tilt. A
+    relative preference can establish a directional call on a quality-tier
+    leaf or when backed by an absolute view. Explicit portfolio actions remain
+    calls.
+  - Two-sided, conditional or hypothetical scenarios without an adopted
+    stance are `UNCERTAIN`. Risk and implementation caveats qualify the
+    conviction of an adopted stance while preserving its direction.
+    A stated neutral, including explicit non-conviction, gives `N`.
+  - Observations and forecasts alone give `UNCERTAIN` where a row is emitted.
+    A house statement that an asset is at or near its target or has limited
+    upside gives `N`.
   - Weak hedges alone give no O/U.
   - Map by section and instrument.
   - Applied in Task 14.
 - **HTML-original sources (D5).** They have no PDF. Render the saved HTML with a headless browser and use the existing Markdown+PDF visual route (Task 13).
 - **Client columns (D6).** Add `Basis` and `Checker doubt`, defined in a product output guide (Task 12).
-- **Run timing (D7).** The 105-source batch runs after Tasks 12–14 are complete and approved.
+- **Run timing (D7).** The 105-source batch runs after Tasks 12–14 are complete
+  and approved and the capacity prerequisite in section 15 is met.
 - **Page check (D8).** Keep the cited page as "not text-verified" instead of removing it, and re-pin the qv3 D7 delta (Task 12).
-- **Authorisations (D9).** One live comparison on six qv3 documents (Task 14, at most 100 launches) and one Jev test (Task 15, $5 cap).
+- **Authorisations (D9).** One live comparison on six qv3 documents (Task 14,
+  at most 100 launches) and one Jev test using qv3, the corrected control and
+  the Task 14 run (Task 15, $5 cap).
 
 Record answers in the plan and affected task briefs. Do not let unresolved client choices silently become implementation assumptions.
 
@@ -347,12 +359,25 @@ Order decided 2026-11-19, before the 105-source run:
 2. Task 12: cited pages, two client columns, output guide.
 3. Task 13: HTML visuals and the 105 source list. Independent; may start earlier.
 4. Task 14: client rules and the six-document comparison.
-5. Task 15: Jev test. Optional for the run.
-6. The 105-source run, under its own brief and authorisation.
+5. Task 15: Jev test after Task 14. Optional for the run.
+6. Complete the batch-capacity prerequisite before scheduling the live run.
+7. The 105-source run, under its own brief and authorisation.
+
+The current run CLI and `run_pipeline` both reject more than 20 sources.
+Task 13 verifies that the CSV loads. The source loader has no batch cap, so
+that check leaves execution capacity unverified. Define and complete a scoped
+capacity brief for the supported batch path. Its acceptance check must process
+at least 105 synthetic sources through that entry point with an injected fake
+runner. Account for every source, including explicit failures, and verify
+that firm-level reconciliation across the whole input publishes one validated
+`<batch>/reconciled/results.json` without manual splits or combine scripts.
+Include successful calls on opposite sides of the old 20-source boundary
+and assert their expected reconciled result and lineage.
 
 Task 10 stays blocked on the analyst action set and does not gate the run.
 
-Tasks 09, 13 and 14 may run in parallel, each on its own branch and worktree. Task 12 starts after Task 09 merges; Task 15 after Tasks 13 and 14. The user merges every branch into `main`.
+Tasks 09, 13 and 14 may run in parallel, each on its own branch and worktree.
+Task 12 starts after Task 09 merges. The user merges every branch into `main`.
 
 Task 08 clarifications (2026-10-31): consumer-only wording readers move in
 Task 09. Page-audit firm attribution uses the exact cited document's firm even

@@ -37,14 +37,20 @@ The review of Kyle's qv3 feedback found the following (private analysis in
      on no PDF page, keep the cited page and mark it not text-verified, instead
      of calling `strip_page`.
    - Leave every other outcome unchanged.
-   - Make the smallest results-contract change that represents this. A
-     passage keeps `pages` equal to its cited pages, with match basis
-     `unverified` and page outcome `not_found`.
-   - Register one reason code, `page_not_verified`, in place of
-     `page_removed_not_found`.
+   - In `source_producer.checked_passage`, retain a cited `not_found` passage
+     in the authoritative results. Set `locator.pages` to `check.cited`,
+     matching `locator.cited_pages`. Leave `locator.found_pages` empty and
+     keep the original locator for display.
+     Use match basis `unverified` and page outcome `not_found`. An uncited
+     `not_found` passage keeps empty page fields, match basis `not_found`,
+     and no page-check note.
+   - Emit the informational reason `page_not_verified` for new cited
+     `not_found` passages. Preserve read compatibility for existing results
+     with the previous locator and `page_removed_not_found` reason.
    - Update `results.locator_problems`, `results_schema.json`,
      `docs/RESULTS_CONTRACT.md` and the note text, for example "p.12 not
-     text-verified (quote not found word for word in the PDF text)".
+     text-verified (quote not found word for word in the PDF text)". The
+     validator still requires a paired PDF for a `not_found` outcome.
 2. **qv3 D7.** Re-pin `tests/regression/test_qv3.py` D7 to the new behaviour.
    Every difference must be a kept cited page. List the changed rows in the
    completion evidence for the user's review.
@@ -61,11 +67,21 @@ The review of Kyle's qv3 feedback found the following (private analysis in
 4. **Output guide.** Write `docs/OUTPUT_GUIDE.md` in plain language for an
    investment analyst, at most about two pages. Include:
    - one entry per client column (meaning and possible values);
-   - view codes under the adopted rules: `N` means the house states a neutral
-     or at-target position; `UNCERTAIN` means the source takes no stance
-     (two-sided, conditional, forecast or observation only);
+   - view codes under the policy used to generate the output. Under Task 14's
+     rules, `N` covers a stated neutral position, an asset at or near the
+     house's target or with limited upside, or a relative preference within a
+     neutral or effectively neutral broader stance. The reasoning identifies
+     the relative tilt. `UNCERTAIN` covers two-sided, conditional or
+     hypothetical commentary, forecasts and observations when they convey no
+     supported stance.
    - `band`, `review_flag`, and the locator notes, including "not
      text-verified".
+
+   Before merging, check the Markdown guide and PDF against the view policy
+   on the integrated branch. If Task 14 has merged, use its adopted policy.
+   Otherwise explain the current codes and label the Task 14 definitions as
+   applying to future outputs under the updated policy. Recheck if the other
+   branch merges after review.
 
    At delivery, ship a PDF copy made with any tool already available.
 
@@ -79,8 +95,16 @@ The review of Kyle's qv3 feedback found the following (private analysis in
 
 - Unit suite and mandatory qv3 checks pass, with the re-pinned D7 delta listed
   and approved by the user.
-- The corrected-control no-model replay validates. Its client CSV/XLSX differ
-  from before only by the two new columns and the kept pages.
+- The corrected-control no-model replay validates its authoritative
+  `results.json`. Its client CSV/XLSX differ from before only by the two new
+  columns, the kept pages and their corresponding locator notes.
+- A producer-side unit test with synthetic input carries a cited `not_found`
+  check through source records into validated `results.json`. Assert the
+  retained display locator, cited `pages`, empty `found_pages`, `unverified`
+  match basis, `not_found` outcome, and informational `page_not_verified`
+  reason. Verify that an uncited `not_found` stays unpaged, that a `not_found`
+  outcome without a PDF is rejected even with match basis `unverified`, and
+  that other outcomes and previously written results remain valid.
 - The D7 replay shows qv3 rows 81 and 89 keeping p.12, 165 p.1, 221 p.7 and
   226 p.11.
 - Every client column is defined in the guide.
