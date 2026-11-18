@@ -14,7 +14,7 @@ column-read matches, merge/supersede/distinct lineage and recorded judgment
 references are produced at their decision points. Visual locator intake
 matches whole terms, and replay verifies the results timestamp against the
 file write time. All 11 model stages retain atomic attempt artifacts, with
-unknown usage left null. The unit suite passes 1,029 tests and 584 subtests
+unknown usage left null. The unit suite passes 1,031 tests and 584 subtests
 without skips. The 24 mandatory qv3 checks verify 199
 artifacts and 32 documents in the unchanged POC, preserve the existing bounded
 225-row compatibility checks and fail visibly for missing/altered references.
@@ -28,6 +28,8 @@ deployment, production API adapter or client application exists.
 
 ## Recent Changes
 
+- 2026-11-19: Aligned the pre-run briefs on client view codes, cited-page retention, checker comparison settings and the Jev evaluation scope. The unit and qv3 gates and corrected-control no-model replay passed.
+- 2026-11-19: The extraction default is now `codex/gpt-6.2-sol/high` by the user's instruction. `gpt-6.1-sol` is no longer selectable. Recorded configurations still name it, and only the Task 04 control harness re-allows it, to reproduce that recorded run.
 - 2026-10-31: Completed Task 08 with independently reviewed source/reconciliation producers, validated final projections and exact 49-response replay. Preserved grouped dates, failed-ingest metadata and checker qualifications/attempts; approved audit attribution uses the cited document's firm. Consumer-only field swaps remain in Task 09 by the user's decision; no model calls occurred.
 - 2026-10-31: Resolved all 18 Task 07 review findings and completed independent review of the final validation rules and decision helpers. Raw passage text now changes result versions; dates/timestamps and decision IDs have schema constraints, targets reject absent/stale results, and test guards exercise the claimed invariants. Task 08 requires 99 contract failures and 30 client failure rows; Task 09 limits qv3 to saved-output compatibility; Task 10 firm grouping waits for client confirmation.
 - 2026-10-31: Completed Task 07 with user approval: results contract, strict model, JSON schema and a read-only feasibility report (`docs/RESULTS_FEASIBILITY.md`). Approved content-derived IDs stored whole with readable labels, analyst decisions targeting batch, result ID and version, `<batch>/reconciled/results.json`, and the reason registry. The corrected control validates with 0 problems and nine rebuilt files match saved outputs; its results-file write time is unrecoverable and the in-memory build uses an explicit placeholder. No pipeline output changed.
@@ -35,10 +37,10 @@ deployment, production API adapter or client application exists.
 - 2026-10-31: Preserved the authorized one-off TypeSafe Jev trial logs and outcome report in a byte-verified private archive (`tasks/11-jev-feasibility-trial.md` records the location and audit limits). Removed client-derived trial outcomes and conclusions from source documentation. No product integration occurred.
 - 2026-10-28: Completed Task 06 and Task 04/M1: column-ordered page-check fallback and Duration sibling near-leaf lane (separate policy commits), corrected-control harness with exact-reuse rules, 7 authorized live launches, full no-model replay and a clean critical screen; Tikehau resolves to one reviewed Duration U call with both passages on p.5.
 - 2026-10-28: Preserved duplicate-evidence qualifications and review flags and verified source reassembly from saved responses.
-- 2026-10-28: Completed authorized control continuation and historical full recorded replay; verified separate historical/new usage accounting and unchanged POC.
 
 ## Next / Open
 
+- 2026-11-19: The client's qv3 decisions D1–D9 are in `PRODUCT_PLAN.md` §14. Task 12 follows Task 09. Tasks 13 (HTML visuals and source list) and 14 (client rules and comparison) can run in parallel with Task 09. Task 15 follows Task 14 and is optional. The current 20-source limit blocks scheduling the 105-source run until the capacity check in `PRODUCT_PLAN.md` §15 passes.
 - Next: `tasks/09-consume-authoritative-results.md`, ready for the user's start instruction. It migrates exports/summaries to results-file inputs, replaces their remaining wording readers and removes legacy decision paths; its existing summary-validation authorization remains bounded to at most 10 subscription launches. The analyst action set and review organization remain undecided, so Task 10's action step and firm-grouping helpers are blocked.
 - Source CSVs and `source_records.json` are processing diagnostics, not a second authoritative result. The sidecar retains failed-companion group dates; final results retain the resulting precedence decision. Legacy CSV adapters remain for saved-output compatibility. Rebuild experimental results predating the raw-span version fix before using analyst targets.
 - The Neuberger AI scope difference is a recorded, verified difference, not a merge. The visual-verifier stage has no recorded response coverage.

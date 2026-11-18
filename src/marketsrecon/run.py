@@ -1215,7 +1215,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--model",
         default=None,
         help="model for the analyze run: with --engine codex one of "
-        f"{', '.join(CODEX_MODELS)} (default gpt-6.1-sol); required with --engine claude",
+        f"{', '.join(CODEX_MODELS)} (default gpt-6.2-sol); required with --engine claude",
     )
     parser.add_argument(
         "--effort",
@@ -1353,7 +1353,7 @@ def main() -> int:
     group_notes_text = None
     grouper_model, grouper_effort = args.grouper_model, args.grouper_effort
     try:
-        analyze_model = args.model if args.model is not None else ("gpt-6.1-sol" if args.engine == "codex" else None)
+        analyze_model = args.model if args.model is not None else ("gpt-6.2-sol" if args.engine == "codex" else None)
         model, effort = resolve_engine_settings(args.engine, analyze_model, args.effort)
         checker_model, checker_effort = resolve_engine_settings(
             args.checker_engine, args.checker_model, args.checker_effort

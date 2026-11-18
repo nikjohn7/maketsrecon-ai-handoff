@@ -73,6 +73,12 @@ class LLMTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             call("unused.md", {}, engine="codex", model="o3", runner=lambda c, p: None)
 
+    def test_retired_sol_model_is_not_selectable(self) -> None:
+        self.assertNotIn("gpt-6.1-sol", CODEX_MODELS)
+        self.assertIn("gpt-6.2-sol", CODEX_MODELS)
+        with self.assertRaises(ValueError):
+            call("unused.md", {}, engine="codex", model="gpt-6.1-sol", runner=lambda c, p: None)
+
     def test_call_accepts_allowlisted_codex_model(self) -> None:
         commands: list[list[str]] = []
 

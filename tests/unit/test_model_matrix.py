@@ -4,7 +4,7 @@ Every LLM call site's no-flags default must resolve to exactly this matrix. This
 is the single place a future revamp updates; if any tool's default drifts, the
 matching assertion here fails. The matrix (see the build instructions / STATE.md):
 
-    analyze              codex / gpt-6.1-sol  / high
+    analyze              codex / gpt-6.2-sol  / high
     checker              claude / claude-opus-5-5  / high
     arbiter (conflict)   claude / claude-haiku-5-5 / high
     grouper              codex / gpt-6-luna   / high
@@ -50,6 +50,24 @@ class RunCliMatrixTest(unittest.TestCase):
             (args.evidence_engine, args.evidence_model, args.evidence_effort),
         )
         self.assertFalse(args.no_evidence_gate)  # the gate is on by default
+
+    def test_bare_run_analyzes_with_the_current_sol_model(self) -> None:
+        from unittest.mock import patch
+        from marketsrecon import run
+
+        seen = {}
+
+        def capture(**kwargs):
+            seen.update(kwargs)
+            raise SystemExit(0)
+
+        with patch.object(run, "run_pipeline", side_effect=capture), \
+                patch.object(run, "load_sources", return_value=[]), \
+                patch.object(run, "enforce_source_limit"), \
+                patch("sys.argv", ["run", "--sources", "sources.csv", "--run-id", "x"]):
+            with self.assertRaises(SystemExit):
+                run.main()
+        self.assertEqual(("codex", "gpt-6.2-sol", "high"), (seen["engine"], seen["model"], seen["effort"]))
 
     def test_claude_requires_explicit_model(self) -> None:
         args = build_parser().parse_args(["--sources", "sources.csv", "--run-id", "x", "--engine", "claude"])

@@ -29,6 +29,9 @@ TITLES = (
     "Sector Market Perspectives: Q4 2026",
 )
 LIMIT = 120
+# Task 04 recorded its extraction with this model. The product no longer offers
+# it; only this harness re-allows it, to reproduce that recorded control.
+RECORDED_EXTRACTION_MODEL = "gpt-6.1-sol"
 AUTH_OVERRIDE_MARKERS = ("API_KEY", "AUTH_TOKEN", "BEDROCK", "VERTEX", "FOUNDRY",
                          "ANTHROPIC_BASE", "OPENAI_BASE")
 
@@ -245,10 +248,15 @@ def verify_inputs(root):
 
 
 def pipeline(root: Path, sources_csv: Path, runner):
+    with patch.object(llm, "CODEX_MODELS", (*llm.CODEX_MODELS, RECORDED_EXTRACTION_MODEL)):
+        return _pipeline(root, sources_csv, runner)
+
+
+def _pipeline(root: Path, sources_csv: Path, runner):
     from marketsrecon.run import run_pipeline
     context = RecordingContext("control", root / "model-records", "run")
     _, _, run_dir = run_pipeline(sources=ingest.load_sources(sources_csv), run_id="control",
-        engine="codex", model="gpt-6.1-sol", effort="high",
+        engine="codex", model=RECORDED_EXTRACTION_MODEL, effort="high",
         checker_engine="claude", checker_model="claude-opus-5-5", checker_effort="high", checker_context=False,
         arbiter_engine="claude", arbiter_model="claude-haiku-5-5", arbiter_effort="high",
         quote_visual_engine="codex", quote_visual_model="gpt-6-luna", quote_visual_effort="high",
