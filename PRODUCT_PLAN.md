@@ -352,6 +352,8 @@ Order decided 2026-11-19, before the 105-source run:
 
 Task 10 stays blocked on the analyst action set and does not gate the run.
 
+Tasks 09, 13 and 14 may run in parallel, each on its own branch and worktree. Task 12 starts after Task 09 merges; Task 15 after Tasks 13 and 14. The user merges every branch into `main`.
+
 Task 08 clarifications (2026-10-31): consumer-only wording readers move in
 Task 09. Page-audit firm attribution uses the exact cited document's firm even
 when a companion group has another display spelling; the user approved this

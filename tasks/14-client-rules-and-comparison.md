@@ -1,7 +1,7 @@
 # Task 14 - Apply the client's rules and compare on six documents
 
-Status: READY once Task 12 is complete (so outputs show the new columns). Does
-not need Task 13.
+Status: READY. Independent of Tasks 09, 12 and 13, so it may run in parallel
+with them.
 Milestone: preparation for the 105-source run.
 
 **Working rule:**
