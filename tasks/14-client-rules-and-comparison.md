@@ -1,7 +1,7 @@
 # Task 14 - Apply the client's rules and compare on six documents
 
-Status: READY. Independent of Tasks 09, 12 and 13, so it may run in parallel
-with them.
+Status: COMPARISON COMPLETE - 2026-11-20. Awaiting the user’s final approval
+before the 105-source run.
 Milestone: preparation for the 105-source run.
 
 **Working rule:**
@@ -155,3 +155,53 @@ g. **Stance hierarchy.** Use the printed grid, score or stated stance first,
 - Independent review passes.
 - The user approves the result before the 105 run.
 - `STATE.md` and this brief are updated.
+
+## Completion evidence
+
+The policy commit is `b351976`. It changes the extraction examples,
+conventions, extraction prompt, checker and conflict arbiter. The versions
+and current asset hashes were refreshed. The integrated policy diff
+passed independent review. The generic trigger-only case reached review
+as `UNCERTAIN`. The existing overweight stayed `O` with its downside
+caveat in the reasoning. The Task 12 guide requirements agree with the
+adopted definitions. The integrated guide and PDF check remains a merge
+step if Task 12 lands.
+
+The user confirmed on 2026-11-20 that the other run had finished and
+approved the boundary through reconciled export. The plan-only pass
+verified six document pairs against all 12 qv3 working-copy pins, 49
+analysis chunks and checker context off. The billing preflight verified
+subscription execution. The live run took 1 hour, 2 minutes and 46
+seconds and used 62 launches with no repairs. All 62 attempts reported
+usage. Actual expenditure is unknown. The private records, pinned source
+list, input hashes and reviewed report are under
+`../private-controls/task14/2026-11-19/`, relative to the main product
+directory. The live run followed the previous day's frozen plan.
+
+The five protected calls and 12 forecast controls passed. Of 27 client
+decisions, 15 matched on the original leaf and six matched after scoped
+mapping or correction of the misclassification. The report explains
+the six misses and all 16 original stated rows without an exact
+source, leaf and view match. Ten of those 16 retain the same direction
+on a source-supported replacement leaf. The baseline had 135 results,
+5 `UNCERTAIN` and 27 flagged for review (20.0%). The new run had 141
+results, 37 `UNCERTAIN` and 69 flagged (48.9%). The comparison uses
+different extraction models, engine versions and sample scope.
+
+| Command or check | Result |
+| --- | --- |
+| `uv --no-cache venv --seed --python /Users/nikhil/.local/share/uv/python/cpython-3.11-macos-aarch64-none/bin/python3.11 .venv` | Created the isolated environment with the requested interpreter after the session hook blocked the direct `venv` invocation. |
+| `.venv/bin/python -m pip install -e '.[dev]'` | Installed the editable package and development dependencies in the worktree environment. |
+| `.venv/bin/python -B scripts/check_seed_assets.py` | All 15 installed assets matched the pins. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q` | 1,031 tests and 584 subtests passed. |
+| `MR_POC_ROOT=../../poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | 24 checks passed. Verified 199 saved artifacts and 32 original inputs. |
+| `.venv/bin/python -B -m marketsrecon.run --sources /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-19/sources.csv --run-id task14 --out-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-19/plan --ingest-only` | Six pinned pairs and 49 chunks ingested with zero launches. The plan-only request capture verified the matrix and checker context. |
+| `.venv/bin/python -B -u /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-19/operator.py live` | 62 launches, 62 successful parser replays, six sources, 141 validated results, 122 typed failures. Reconciled CSV and XLSX twins verified. |
+| `.venv/bin/python -B -u /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-19/operator.py replay` | Matched 62 attempts and 21 artifacts with zero model launches. The four XLSX files matched cell values and types in a read-only follow-up. The authoritative content hashes matched. |
+| `.venv/bin/python -B /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-19/review-ledger.py` | Verified workbook alignment and frozen input hashes and prepared the private 27-decision comparison. |
+| `git diff --check` and `git diff --cached --check` | Passed. |
+
+Independent review covered the prompts, run and replay, source-based
+dispositions and report. Findings were resolved. The user's final
+approval is pending before the 105-source run. The user will update
+`STATE.md` and `PRODUCT_PLAN.md` at merge.
