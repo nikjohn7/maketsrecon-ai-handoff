@@ -7,7 +7,6 @@ and rolling memory supply digest themes. The binder consumes saved pages.
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import re
@@ -18,8 +17,7 @@ from typing import Callable
 from marketsrecon.engine_settings import extract_json, resolve_model
 from marketsrecon import llm, provenance, results as rc
 from marketsrecon.recording import RecordingContext, atomic_json, require_context
-from marketsrecon.normalize import leaf_key, normalize_firm
-from marketsrecon.rows import Row, load_rows
+from marketsrecon.normalize import normalize_firm
 from marketsrecon.ingest import slugify
 
 from marketsrecon.resources import invocation_root, PROMPTS_DIR
@@ -280,193 +278,6 @@ def run_digests(
         written.append(path)
     _write_provenance(out_dir, "digest", input_paths, context, captured)
     return written
-
-
-RES_SINGLE = "single"
-RES_SAME_VIEW = "duplicate_same_view"
-RES_SUPERSEDED = "superseded"
-RES_SAME_CALL = "same_call"
-RES_UNRESOLVED = "unresolved"
-
-
-@dataclass(frozen=True, slots=True)
-class FinalCall:
-    """The reconciled outcome for one (firm, leaf) key across N run outputs."""
-
-    firm: str
-    firm_key: str
-    leaf: str
-    resolution: str
-    unresolved: bool
-    view: str                     # resolved view, or "" when unresolved
-    views: tuple[str, ...]        # unresolved: the distinct differing views (both kept)
-    commentary: str               # kept row's commentary (resolved); "" when unresolved
-    note: str
-    provenance: tuple[Row, ...]   # every contributing row
-
-
-@dataclass(frozen=True, slots=True)
-class _CCVerdict:
-    bucket: str
-    verdict: str
-    note: str
-    needs_human: bool
-
-
-def _load_crosscheck(path: Path) -> dict[tuple[str, str], _CCVerdict]:
-    """Load crosscheck.csv into {(firm_key, leaf): verdict}. Keyed identically to
-    reconcile (imported `marketsrecon.normalize` normalization), so the join is exact."""
-    if not path.is_file():
-        raise SummarizeError(f"crosscheck file not found: {path}")
-    verdicts: dict[tuple[str, str], _CCVerdict] = {}
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        for raw in csv.DictReader(handle):
-            key = (normalize_firm(raw.get("Firm") or ""), leaf_key(raw.get("Sub-Asset Class") or ""))
-            verdicts[key] = _CCVerdict(
-                bucket=(raw.get("bucket") or "").strip(),
-                verdict=(raw.get("agent_verdict") or "").strip(),
-                note=(raw.get("note") or "").strip(),
-                needs_human=(raw.get("needs_human") or "").strip().lower() == "true",
-            )
-    return verdicts
-
-
-def _confidence(row: Row) -> int:
-    try:
-        return int(row.confidence)
-    except (TypeError, ValueError):
-        return -1
-
-
-def _date_key(row: Row) -> tuple[int, int, int]:
-    """A sortable (Y, M, D) from an ``M/D/YYYY`` date; (0,0,0) when unparseable."""
-    match = re.match(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})", row.date or "")
-    if not match:
-        return (0, 0, 0)
-    month, day, year = (int(match.group(i)) for i in (1, 2, 3))
-    return (year, month, day)
-
-
-def _keep_highest_confidence(rows: tuple[Row, ...]) -> Row:
-    # Highest confidence wins; stable tie-break on (source_file, index) so the
-    # kept row is deterministic across invocations.
-    return min(rows, key=lambda r: (-_confidence(r), r.source_file, r.index))
-
-
-def _keep_most_recent(rows: tuple[Row, ...]) -> Row:
-    # "Superseded" == a more current reading wins: most recent date first, then
-    # highest confidence, then the same stable tie-break.
-    return min(
-        rows,
-        key=lambda r: (tuple(-v for v in _date_key(r)), -_confidence(r), r.source_file, r.index),
-    )
-
-
-def reconcile_firm_calls(
-    output_paths: list[Path],
-    crosscheck_path: Path | None = None,
-) -> list[FinalCall]:
-    """Reduce N run outputs (+ their cross-check) to one final call per key.
-
-    Rules, per (firm, leaf):
-      - one row              -> final as-is (`single`);
-      - all-same-view rows   -> that view once, highest-confidence row kept
-                                (`duplicate_same_view`);
-      - conflicting + `superseded` -> the more-current row (most recent date,
-                                then highest confidence) kept;
-      - conflicting + `same_call`  -> the shared substance, highest-confidence
-                                row kept once;
-      - conflicting + `needs_human`/failed/absent verdict -> BOTH views kept,
-                                flagged `unresolved` (never silently collapsed).
-    A conflicting key with no crosscheck entry is `unresolved` by construction -
-    we never pick a side without a verdict.
-
-    The keep-rules are documented deterministic tie-breaks, NOT dual-confidence
-    scoring; this is the v1 stopgap for the v1.2 firm-reconcile stage.
-    """
-    rows = load_rows(output_paths)
-    crosscheck = _load_crosscheck(crosscheck_path) if crosscheck_path is not None else {}
-
-    by_key: dict[tuple[str, str], list[Row]] = {}
-    firm_display: dict[str, str] = {}
-    for row in rows:
-        by_key.setdefault((row.firm_key, row.leaf), []).append(row)
-        firm_display.setdefault(row.firm_key, row.firm)
-
-    finals: list[FinalCall] = []
-    for (firm_key, leaf), members in by_key.items():
-        ordered = tuple(sorted(members, key=lambda r: (r.source_file, r.index)))
-        finals.append(_reconcile_key(firm_key, firm_display[firm_key], leaf, ordered, crosscheck))
-    finals.sort(key=lambda f: (f.firm_key, f.leaf))
-    return finals
-
-
-def _reconcile_key(
-    firm_key: str,
-    firm: str,
-    leaf: str,
-    rows: tuple[Row, ...],
-    crosscheck: dict[tuple[str, str], _CCVerdict],
-) -> FinalCall:
-    distinct_views = tuple(sorted({r.view for r in rows}))
-    if len(rows) == 1:
-        return _resolved(firm, firm_key, leaf, RES_SINGLE, rows[0], rows, "")
-    if len(distinct_views) == 1:
-        kept = _keep_highest_confidence(rows)
-        note = f"{len(rows)} same-view rows across sources; kept highest-confidence provenance."
-        return _resolved(firm, firm_key, leaf, RES_SAME_VIEW, kept, rows, note)
-
-    cc = crosscheck.get((firm_key, leaf))
-    if cc is not None and not cc.needs_human:
-        if cc.verdict == "superseded":
-            kept = _keep_most_recent(rows)
-            return _resolved(firm, firm_key, leaf, RES_SUPERSEDED, kept, rows, cc.note)
-        if cc.verdict == "same_call":
-            kept = _keep_highest_confidence(rows)
-            return _resolved(firm, firm_key, leaf, RES_SAME_CALL, kept, rows, cc.note)
-
-    # needs_human, a failed/unknown verdict, or no crosscheck entry: keep both.
-    note = cc.note if cc is not None and cc.note else "the firm's documents differ on this leaf; unresolved."
-    return FinalCall(
-        firm=firm,
-        firm_key=firm_key,
-        leaf=leaf,
-        resolution=RES_UNRESOLVED,
-        unresolved=True,
-        view="",
-        views=distinct_views,
-        commentary="",
-        note=note,
-        provenance=rows,
-    )
-
-
-def _resolved(
-    firm: str,
-    firm_key: str,
-    leaf: str,
-    resolution: str,
-    kept: Row,
-    rows: tuple[Row, ...],
-    note: str,
-) -> FinalCall:
-    return FinalCall(
-        firm=firm,
-        firm_key=firm_key,
-        leaf=leaf,
-        resolution=resolution,
-        unresolved=False,
-        view=kept.view,
-        views=(kept.view,),
-        commentary=kept.commentary,
-        note=note,
-        provenance=rows,
-    )
-
-
-# --------------------------------------------------------------------------- #
-# Task 3 - Stage 2 per-firm page
-# --------------------------------------------------------------------------- #
 
 
 def parse_firm_page(raw_response: str) -> str:

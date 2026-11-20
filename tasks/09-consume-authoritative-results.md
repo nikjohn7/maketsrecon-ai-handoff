@@ -1,6 +1,6 @@
 # Task 09 - Exports and summaries consume authoritative results
 
-Status: READY - Task 08 complete; await the user's instruction to start.
+Status: COMPLETE - 2026-11-20. Live replay passed and the user accepted the recorded narrative limitations.
 Milestone: M2 (authoritative results), step 3 of 4.
 
 ## Objective
@@ -64,6 +64,12 @@ Remove the legacy second decision paths.
 
 ## Boundaries and decisions to ask about
 
+- On 2026-11-19 the user approved narrow digest and firm-page prompt edits.
+  Native documents and rolling memory remain theme inputs. Stances, review
+  status and resolution come from the authoritative results file.
+- On 2026-11-20 the user accepted two narrative attribution errors as
+  run-to-run variation in model-written summaries. The allocation calls
+  matched the authoritative results. The three unused launches stay unused.
 - If the digest or firm-page prompt text must change to describe the new
   input, stop and ask. That is a prompt change, which needs its own approval
   and its own commit.
@@ -93,3 +99,89 @@ Remove the legacy second decision paths.
 
 Analyst decisions, dashboard work, prompt changes without approval, the API
 adapter, and any other model runs.
+
+## Completion evidence
+
+Offline acceptance passed on 2026-11-19 before the live summary run.
+
+| Exact command | Result |
+| --- | --- |
+| `uv venv --seed --no-python-downloads --python /Users/nikhil/.local/share/uv/python/cpython-3.11-macos-aarch64-none/bin/python3.11 .venv` | Created the worktree environment with CPython 3.11.15. The Python pre-tool hook rejected the direct bootstrap command before the environment existed. |
+| `.venv/bin/python -m pip install -e '.[dev]'` and `.venv/bin/python -m pip check` | PASS. The install required sandbox escalation for PyPI resolution. |
+| `.venv/bin/python -B scripts/check_summary_control.py plan --prior-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261119-task09-summaries-v3` | PASS. Replayed 42 upstream attempts and matched 19 saved files, including all corrected-control client CSV and XLSX twins. Nine contract projections match. The file contains 101 results, 99 failures and 30 client failure rows. The plan has four digest and three firm-page requests with zero identical historical requests. No launches. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS. 1,013 unit tests and 584 subtests, 24 qv3 tests, expected failures for missing and altered references, zero tree changes during the gate, and 199 pinned artifacts plus 32 original documents verified. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_summarize.py tests/unit/test_stage_recording.py` | PASS. 51 tests, including unresolved rendering, rejection of mismatched source bytes and Markdown repair. |
+| `.venv/bin/python -B scripts/check_seed_assets.py` and `git diff --check` | PASS. Only the approved summary prompts and the prompt registry have updated asset hashes. |
+
+Independent review identified incomplete unresolved rendering, source-version
+binding, subscription billing evidence, Markdown repair and the full historical
+replay boundary. The lead verified the findings and addressed them. The final
+plan verifies both source hashes for paired Markdown inputs and supplies the
+captured Markdown to the digest. This preserves selective PDF reading. A fake
+runner exercised ten launches including three repairs, rejected the eleventh
+and replayed the seven generated pages. The Task 08 full historical replay
+matched 49 attempts and 27 legacy files before the migration. The current
+corrected-control gate compares the unchanged 42 upstream requests and their
+19 files. The seven historical summary responses are verified and offered for
+exact reuse by the Task 09 harness.
+
+The plan supplies all 101 results to the firm pages. It includes Tikehau's
+reviewed Duration U result with two p.5 passages and Neuberger's separate
+reviewed AI and US Large Cap scopes.
+The final private plan is at `/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261119-task09-summaries-v3`. The earlier
+`20261119-task09-summaries` and `20261119-task09-summaries-v2` directories are
+earlier dry runs. Neither contains live launches.
+
+### Live validation on 2026-11-20
+
+The user confirmed there was no competing model run before live dispatch.
+The fresh preflight verified subscription authentication with extra usage
+disabled.
+
+| Exact command | Result |
+| --- | --- |
+| `.venv/bin/python -B scripts/check_summary_control.py run --prior-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261119-task09-summaries-v3` | PASS for execution and replay. Four digest and three firm-page launches, zero repairs or reuses, seven recorded responses replayed without model calls. Digests, firm pages, version sidecars and the Word binder matched. The corrected control and POC were unchanged. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS on rerun. 1,013 unit tests, 584 subtests and 24 qv3 tests passed. Both negative gates failed as expected. No worktree or POC metadata changes occurred during the gate. The 199 pinned artifacts and 32 original documents matched. |
+| `wc -w /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01/live/firm-pages/*.md /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261119-task09-summaries-v3/live/firm-pages/*.md` | All six pages exceed the roughly 500–800 word target. See the per-firm comparison below. |
+
+Lead and independent read-only reviews found that all 101 firm-page input
+calls match the export, including views and review flags. All four digest
+stance sets match their document lineage. All three page sidecars match the
+page bytes and results version. Tikehau's page presents a single underweight
+Duration stance grounded in both p.5 passages. Neuberger keeps the reviewed
+AI preference within Communication Services and the US Large Cap overweight
+as a separate call. All 11 State Street sector directions match the export.
+This control has no unresolved calls. The synthetic tests cover their
+rendering.
+
+### Known limitations of model-written summaries
+
+Two attribution errors originated in Task 09 digests and carried into the
+firm pages. The allocation calls match the export. On 2026-11-20 the user
+accepted the narrative differences as run-to-run variation and closed
+Task 09 with seven launches used. No further prompt edits were made.
+
+- Neuberger's Asset Allocation Outlook places the committee's concern on
+  the broad global and emerging-equity allocations moving to neutral
+  alongside its continued US Large Cap overweight and AI conviction.
+  The Task 09 page links the concern to the two retained narrower
+  overweights. The earlier Task 04 corrected control correctly says
+  “the neutral stance sits uneasily beside the continued overweight”
+  (`private-controls/task04/20261028-corrected01/live/firm-pages/neuberger-berman.md:27`).
+- State Street describes rising capital intensity and higher rates as
+  pressures on AI infrastructure valuations. The Task 09 page says higher
+  rates caused capital intensity to rise. The earlier Task 04 corrected
+  control correctly says “Higher rates and rising capital intensity have
+  caused a valuation reset”
+  (`private-controls/task04/20261028-corrected01/live/firm-pages/state-street-investment-management.md:17`).
+
+The earlier Task 04 run already exceeded the roughly 500–800 word target
+for all three firms. Counts use `wc -w` on the saved Markdown.
+
+| Firm | Task 04 words | Task 09 words | Change |
+| --- | ---: | ---: | ---: |
+| Neuberger Berman | 999 | 1,024 | +25 |
+| State Street Investment Management | 940 | 926 | −14 |
+| Tikehau Capital | 1,060 | 1,069 | +9 |
+
+The live run and replay are preserved under `/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261119-task09-summaries-v3`.
