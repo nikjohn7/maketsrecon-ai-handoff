@@ -207,7 +207,11 @@ sub_asset_leaf, and each row's view/source_title/date/full_commentary. No
 template vars. Deliberately NOT the v1.2 dual-confidence reconcile (ROADMAP.md
 v1.2 item 1) and does no fuzzy/near-leaf matching (v1.2 item 6).
 
-### `conventions.md` - v1.5 (2026-10-25)
+### `conventions.md` - v1.6 (2026-11-19)
+
+v1.6 applies the client rules for neutral relative tilts, quality-tier and
+absolute-view exceptions, no-stance scenarios and forecasts, stance hierarchy,
+and section and instrument scope.
 
 v1.5 separates forecast eligibility from basis: directional forecast prose
 without an allocation/preference is inferred; a numerical forecast delta needs
@@ -300,7 +304,10 @@ convention, the convention-blind checker failed it as a sign mismatch.
 Checker independence is preserved: it still never sees the source and judges
 only the presented fields; it now judges them under the same law.
 
-### `analyze_chunk.md` - v1.8 (2026-10-25)
+### `analyze_chunk.md` - v1.9 (2026-11-19)
+
+v1.9 distinguishes stated neutral from unsupported direction, keeps caveats
+with adopted stances, and removes requests for forecast deltas.
 
 v1.8 clarifies basis tagging for directional/flat/two-sided forecast prose and
 two-future-date comparisons, preserving eligible inferences when a current
@@ -458,7 +465,10 @@ text snapshot scrambles boxed/multi-column layouts, so the hard verbatim check
 rejected 12 correct pilot calls that were misfiled as `prose`. Visual evidence
 gets the key-token-on-page check instead.
 
-### `check_candidates.md` - v1.9 (2026-10-24)
+### `check_candidates.md` - v1.10 (2026-11-19)
+
+v1.10 checks direction, current positioning, and asset scope under the client
+rules. Supported no-stance `UNCERTAIN` cases can be retained for review.
 
 Review clarification (2026-10-25, same version): an unadopted input with no
 directional reading (a zero or midpoint indicator) is `unclear` on
@@ -636,7 +646,10 @@ Resolver failure degrades to an ungrouped run. Default engine codex/gpt-6-luna/h
 (model revamp 2026-10-23; `--grouper-*` flags). Inputs (appended JSON): sources[] with
 source_id/firm/title/date; `{{group_notes}}` injected.
 
-### `arbitrate_conflict.md` - v1.2 (2026-10-24)
+### `arbitrate_conflict.md` - v1.3 (2026-11-19)
+
+v1.3 applies the client eligibility and stance hierarchy when ranking
+conflicting candidates.
 
 Review clarification (2026-10-25, same version): rules 0 and 1 test a raw
 weight or current allocation against a stated neutral/benchmark, matching the
@@ -677,7 +690,10 @@ reasoning appended to commentary; losers land in `failures.csv` as
 confidence scores (anchoring). `{{brain_examples}}` injected for calibration.
 Default engine claude/claude-haiku-5-5/high (model revamp 2026-10-23; `--arbiter-*` flags).
 
-### `brain.md` - v1.7 (2026-10-24)
+### `brain.md` - v1.8 (2026-11-19)
+
+v1.8 illustrates the client rules with examples of forecasts, relative tilts,
+trigger-only positioning, current positioning with caveats, and scoped leaves.
 
 v1.7 (allocation eligibility, pairs with `conventions.md` v1.4): a new
 synthetic section "Positions vs analytical inputs" (an invented firm's

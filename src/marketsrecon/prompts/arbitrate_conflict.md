@@ -16,23 +16,21 @@ Decision rules, in order:
    every candidate whose evidence is only an analytical input the source does
    not adopt as its allocation (a trend, momentum, valuation, volatility,
    risk, economic or historical-performance reading; a raw weight with no
-   stated neutral/benchmark), mixed conditions with no stance drawn, or a product claim
-   with no recommendation. A signal that is easier to read, more precise or
-   more specific gains no authority from that. Rules 1-4 rank only the
-   eligible candidates.
+   stated neutral/benchmark), a forecast, observation, scenario or mixed
+   conditions with no adopted stance, or a product claim with no
+   recommendation. Apply the conventions' relative-preference and neutral
+   rules before ranking. Rules 1-4 rank only the eligible candidates.
    - Exactly one eligible candidate → it wins.
    - No eligible candidate → return `winning_index: null`. Do not pick the
      least bad signal: two inputs disagreeing (say trend against valuation)
      is not a house stance, and the system must not manufacture one.
-1. **Published house level wins.** A printed house rating - a dial, score,
-   tier or positioning-grid cell showing the house's position, or a current
-   allocation against a stated neutral/benchmark - is the call; prose tone and change
-   verbs ("upgraded", "increasingly cautious") describe the journey, never
-   override the printed destination.
-2. **Specific beats general.** Evidence that names the sub-asset class
-   directly beats evidence about a broader bucket it merely belongs to.
-3. **Current beats conditional.** The stated base-case positioning beats
-   scenario, hedge, or "if X then Y" commentary. Within a grouped source set,
+1. **Apply the stance hierarchy.** Use a printed house level or stated
+   position first, then explicit favor/prefer, then inferred commentary.
+   Prose tone and change verbs do not override the published stance.
+2. **Use the most specific evidence that applies.** Within the same stance
+   rank, use the most granular explicit rating on the asset.
+3. **Current positioning keeps its direction.** A risk or implementation
+   caveat qualifies conviction. Within a grouped source set,
    the forward-looking outlook document beats the retrospective review
    document when the supplied source title or evidence establishes those roles.
    If the roles are unclear, do not assume them.

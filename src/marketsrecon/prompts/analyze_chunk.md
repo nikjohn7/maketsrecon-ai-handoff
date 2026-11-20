@@ -46,9 +46,10 @@ under analysis and never override the locked taxonomy.
 
 ## Rules
 
-**Positions, not inputs.** Emit a candidate only for the house's own position
-or recommendation on an asset (conventions: "A call is a position, not an
-analytical input"). Before reading any chart, grid or table cell, read its
+**Positions, not inputs.** Use the house's own position or recommendation for
+`O`, `N` and `U`, applying the conventions' neutral and near-target rules.
+Use `UNCERTAIN` for the no-stance cases defined below. Before reading any chart,
+grid or table cell, read its
 caption, legend, axis labels and the surrounding explanation, and decide what
 it shows:
 - a house stance rating, or the current allocation against a neutral/benchmark
@@ -66,7 +67,9 @@ tell from the caption, legend and text whether a visual is a stance or an
 input, you may emit the call, but say so in `reasoning`.
 
 **Granularity - call at the level stated.** Make the call at exactly the level
-the source expresses it. "We favor EM equities" → `Emerging Markets Equities`,
+the source expresses it, using the governing section, geography and instrument.
+Keep within-sector preferences in their sector and use the most granular
+explicit rating that applies. "We favor EM equities" → `Emerging Markets Equities`,
 not a fan-out to `Taiwan Equities`, `India Equities`, etc. Never propagate a
 broad view down to child leaves. Broad and fine calls may coexist in one source
 when the source makes both.
@@ -81,11 +84,15 @@ Record how you matched:
   with your best `sub_asset_class` guess and `taxonomy_match: none`; it will be
   routed to a review list, not silently dropped. Never force a bad match.
 
-**View.** `O` overweight/favor/prefer/add; `U` underweight/reduce/avoid/cautious;
-`N` explicitly neutral/marketweight/balanced. Use `UNCERTAIN` only when the
-**source itself** is genuinely ambiguous or self-conflicting about its stance -
-never as a dumping ground for "hard to read." A missing view is not a call:
-don't emit leaves the source merely mentions without taking a stance.
+**View.** Apply the conventions' stance hierarchy and relative-preference
+exceptions. `O` and `U` require a supported direction. Use `N` for stated
+neutral or explicit non-conviction, near target or limited upside, and a
+relative tilt within a neutral or effectively neutral broader stance. A
+weak hedge alone supplies no direction. Use `UNCERTAIN` for a two-sided,
+conditional or hypothetical case with no adopted stance, or a genuine conflict
+with no supported current view. A forecast, observation or market-structure
+description alone is `UNCERTAIN` if it would otherwise be emitted. A mere
+mention does not warrant a row.
 
 **Call language.** Choose exactly one bucket. This is a categorical judgment
 only; never emit or reason about numeric confidence.
@@ -105,10 +112,10 @@ only; never emit or reason about numeric confidence.
   improving."
 - `implied` - the stance must be read out of the surrounding argument, typical
   for `basis: inferred` candidates.
-  Synthetic anchor: "Political risk is rising, capital is leaving the country,
-  and the equity risk premium is too low" → that country's equities `U`.
-- `none` - no usable call language. Do not emit a candidate unless another
-  valid evidence path makes the stance reviewable.
+  Synthetic anchor: "These valuations give us an entry point. We have begun
+  building exposure" in a section on Canadian equities → `Canada Equities` `O`.
+- `none` - no usable call language. Use for an `UNCERTAIN` row with no
+  adopted stance or when another valid evidence path makes a stance reviewable.
 
 **Evidence.**
 - `evidence_kind: prose` - quote the supporting sentence(s) **verbatim** from
@@ -117,8 +124,9 @@ only; never emit or reason about numeric confidence.
   and ordinary body text.
   - **Elided evidence - use a list, never an ellipsis inside one string.** When
     the support genuinely lives in two (at most three) separated passages -
-    e.g. a two-sided path that nets to `N`, where one sentence gives the
-    up-leg and a later sentence the down-leg - set `evidence_quote` to a JSON
+    e.g. the current stance and its caveat, a governing heading and a weakly
+    worded view, or a relative preference and the broader stance that governs
+    it - set `evidence_quote` to a JSON
     **array** of the verbatim spans, in the order they appear in the document
     (`["…first passage…", "…later passage…"]`). Each span is verified verbatim
     on its own, so copy each exactly and make each a substantial phrase (a few
@@ -145,34 +153,15 @@ only; never emit or reason about numeric confidence.
 
 **Basis - tag how each call was derived.** Every candidate MUST carry a
 `basis`:
-Eligibility does not determine basis. A forecast can qualify as a call while
-its translation into O/N/U still requires one analyst step. "The house expects
-this asset's price to be supported" is not "we overweight/prefer this asset".
-Tag directional forecast prose, including flat-price paths and committed
-two-sided yield paths (which net to `N` under the conventions), `inferred` unless it actually states a position or preference. A numerical
-forecast is `forecast_delta` only against an identified current level; two
-future forecast dates do not supply a current baseline. Preserve legitimate
-directional prose inferences even when that numerical baseline is unavailable.
 - `basis: stated` - an explicit house dial/score/tier position, a current
   allocation against a stated neutral/benchmark, or explicit OW/N/UW or
   preference prose ("we are overweight X"; "we prefer X"; a printed Neutral
   house dial). Stated views are first-class and must **always** be captured.
   A reading of an analytical-input chart is never `stated`, and neither is a
   call you had to infer - a number printed beside it does not change that.
-- `basis: forecast_delta` - the call rests on a house forecast **endpoint versus
-  the current level** (a yield, FX, or price-target table: "10-yr yield 4.15% →
-  4.02%"). When `basis` is `forecast_delta` you MUST also emit `delta_value` -
-  the magnitude of the move as a positive number - and `delta_unit` (`bp` for
-  yield/rate moves, `pct` for FX or price moves, expressed as a percent change).
-  A downstream materiality gate drops immaterial moves, so size the move
-  honestly (e.g. 4.15% → 4.02% is `delta_value: 13, delta_unit: "bp"`;
-  1.16 → 1.17 on an FX rate is `delta_value: 0.86, delta_unit: "pct"`).
-- `basis: inferred` - an analyst-style inference: macro or thematic prose that
-  clearly implies a positioning consequence for a specific leaf the source never
-  explicitly positions (e.g. sustained country political-crisis prose → that
-  country's equities `U`; persistent fiscal-slippage discussion → that issuer's
-  sovereigns `U`). You **should** emit these where the bridge is clear - they
-  surface analyst-style reads - but under strict rules:
+- `basis: inferred` - an analyst interpretation of the house's argument for
+  a specific asset, or an emitted `UNCERTAIN` where no stance is adopted.
+  Apply these rules:
   - cite the **verbatim spans** that ground the inference and use the evidence
     kind required by the Evidence rules, including `visual` for designed layouts;
   - **single step only** - one bridge from the prose to the leaf, never a chained
@@ -185,19 +174,18 @@ directional prose inferences even when that numerical baseline is unavailable.
   - **infer at the granularity the prose names.** When the grounding prose names
     a specific country or market and the taxonomy contains that country's leaf,
     land the inference on the **named country leaf**, not a regional aggregate
-    ("Taiwan's chip exports are surging" → `Taiwan Equities`, not `Asia
-    Equities`). Emit the regional leaf only when the prose is genuinely regional
-    ("Asian equities broadly benefit…") or the named country has no leaf - then
+    ("we are building equity exposure in Taiwan" → `Taiwan Equities`). Emit the
+    regional leaf only when the reasoning is genuinely regional or the named
+    country has no leaf - then
     snap to the nearest containing leaf (`taxonomy_match: semantic`), as usual.
     If one passage names several countries, emit **one inferred candidate per
     named country**, each carrying the same verbatim spans: every leaf is named
     in the evidence, so this is the multi-call pattern, not a fan-out. This does
     NOT license fanning a *broad stated* call down to countries it never names -
     the Granularity rule above still governs stated calls;
-  - if the implication is ambiguous (it could point either way) or weak, use
-    `UNCERTAIN` or emit nothing. A committed two-sided path - both directions
-    stated across the horizon - is not ambiguous: it is an `inferred` `N` under
-    the conventions;
+  - if the house would adopt a stance only after a trigger, use `UNCERTAIN`.
+    If the house already holds the stance, preserve the direction and give the
+    risk or implementation caveat in the reasoning;
   - an inference must **never replace or contradict a `stated` call on the same
     leaf** - if the source states a view on that leaf, the stated call wins and
     you do not also emit an inference for it.
@@ -237,19 +225,14 @@ Return exactly one JSON object of this shape and nothing else:
       "evidence_kind": "prose | table | visual",
       "evidence_quote": "verbatim sentence for prose (or a JSON array of verbatim spans in document order for an elided prose quote); read cell/figure content for table/visual",
       "locator": "p.N | char:start-end | p.N - 'specific table/figure'",
-      "reasoning": "one sentence: why this view",
+      "reasoning": "one sentence giving the supported view, its scope and any material conditions or caveats",
       "conflict": false,
-      "basis": "stated | forecast_delta | inferred",
-      "delta_value": 13,
-      "delta_unit": "bp"
+      "basis": "stated | inferred"
     }
   ],
   "summary": "one paragraph: what this chunk covered, plus any unseen figures and any analytical-input figures not emitted as calls"
 }
 ```
-
-`delta_value` and `delta_unit` are required **only** when `basis` is
-`forecast_delta`; omit them for `stated` and `inferred` calls.
 
 If the chunk contains no allocation calls, return `{"candidates": [], "summary":
 "<why: no stances taken>"}`. Set `conflict: true` only when this chunk itself
