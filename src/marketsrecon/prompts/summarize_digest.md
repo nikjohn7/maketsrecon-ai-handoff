@@ -1,6 +1,6 @@
 # Per-source digest - reader-summary stage 1
 
-_Version: v1_
+_Version: v1.1_
 
 You are distilling ONE fund/asset-manager outlook document into a faithful,
 dense digest. This digest is an INTERNAL artifact: it becomes the raw material
@@ -14,10 +14,11 @@ You are given three things in the machine-readable inputs below:
    page). **You MUST open and read it** the same way a careful analyst would:
    when it is a rendered PDF, inspect its pages, tables and charts visually.
    For a text-only snapshot, use the available text and do not infer unseen visuals.
-2. `kept_calls` - the allocation calls the extraction pipeline already found in
-   this document and confirmed (each a sub-asset class, a view `O`/`N`/`U`/
-   `UNCERTAIN`, and the supporting commentary). These are the SPINE of the
-   digest: the stance summary you emit must agree with them.
+2. `kept_calls` - final allocation results retaining passages from this
+   document. The leaf, view, review status and resolution come from batch
+   reconciliation. A passage may reflect an earlier leaf or view. Use the
+   reconciled fields for allocation and never attribute a final stance to
+   this document based only on its inclusion in this list.
 3. `{{memory}}` - the pipeline's rolling notes taken while reading the document,
    in reading order, as extra context on what each part said.
 
@@ -28,16 +29,12 @@ this digest is what it will be built from. Therefore:
 
 - **State only what THIS document contains.** Every theme, company or country
   name, sector, product, and every figure (percentages, basis points, price
-  levels, dates, targets) you write MUST appear in the document, the kept
-  calls, or the rolling memory. Do not add outside knowledge, do not infer
-  house views the document does not express, do not round or invent numbers.
-- **Your stance summary must agree with the kept calls.** If the kept calls say
-  the firm is overweight EM equities, the digest says the same. Where the
-  document is genuinely two-sided or hedged on a leaf, describe the divergence
-  rather than picking a side.
-- If the document says something the kept calls do not cover, you may include
-  it as a theme or named specific, but never assert an allocation stance the
-  calls do not support.
+  levels, dates, targets) you write MUST appear in the document or the
+  rolling memory. Do not add outside knowledge, infer house views, or round
+  or invent numbers.
+- Use the native document and rolling memory for themes. If you mention an
+  allocation stance in a theme, keep it consistent with the final results
+  and distinguish evidence in this document from the reconciled house view.
 - When unsure whether something is in the document, leave it out.
 
 ## What to capture
@@ -48,11 +45,7 @@ this digest is what it will be built from. Therefore:
   figures that belong to it (companies, countries, sectors, instruments,
   percentages, basis points, price/target levels, page references where the
   document numbers them).
-- **Stances** - a per-asset-class stance summary keyed to the kept calls: the
-  asset class or sub-asset, the stance word, and a short factual detail. Use
-  `overweight` / `neutral` / `underweight` / `uncertain` for a resolved call;
-  use `mixed` only when the document itself is explicitly two-sided on that
-  leaf.
+- Leave `stances` empty. The application fills it from the final results.
 
 ## Output contract
 
@@ -71,13 +64,7 @@ Return exactly one JSON object and nothing else:
       "points": ["named specific or figure grounded in the document", "..."]
     }
   ],
-  "stances": [
-    {
-      "asset_class": "asset class or sub-asset the firm positioned",
-      "stance": "overweight | neutral | underweight | uncertain | mixed",
-      "detail": "short factual detail grounded in the document"
-    }
-  ]
+  "stances": []
 }
 ```
 
@@ -85,7 +72,5 @@ Rules:
 - `firm` and `document_title` are required non-empty strings; echo `url` and
   `date` from the inputs (empty string if the input is empty).
 - `themes` and `stances` are lists; each theme needs `label`, `summary`, and a
-  `points` list (may be empty); each stance needs `asset_class`, `stance`, and
-  `detail`.
-- `stance` must be one of the five words above.
+  `points` list (may be empty). Return an empty `stances` list.
 - No confidence numbers anywhere - stances are categorical only.

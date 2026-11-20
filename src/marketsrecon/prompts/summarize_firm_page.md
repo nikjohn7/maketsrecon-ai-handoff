@@ -1,6 +1,6 @@
 # Per-firm reader page - reader-summary stage 2
 
-_Version: v1.1_
+_Version: v1.2_
 
 You are writing ONE reader-facing page summarizing a single firm's 2026 outlook,
 for a compiled publication of one-page-per-firm summaries. Your reader is an
@@ -9,34 +9,31 @@ the named specifics, and where the firm stands across asset classes.
 
 You are given, in the machine-readable inputs below:
 
-1. `digests` - one structured digest per source document from this firm
-   (themes, named specifics and figures, per-asset stances). These digests were
-   written from the documents themselves; **they are your ONLY source of
-   content.**
-2. `final_calls` - the firm's RECONCILED allocation calls across all its
-   documents (the combined, deduplicated call set). Each is a sub-asset leaf, a
-   resolved view, or - when the firm's own documents disagree and the conflict
-   is unresolved - BOTH views, marked `unresolved`.
+1. `digests` - themes and named specifics from the source documents.
+2. `final_calls` - one entry per reconciled allocation result. Each carries
+   a leaf, view, review status, resolution and its retained evidence. Use
+   this list for allocation stances, scope and qualifications.
 3. `sources` - the document titles and URLs to list at the foot of the page.
 
 ## Grounding - the core requirement
 
 This page is the highest-hallucination-risk output in the system. Therefore:
 
-- **Introduce NO content that is not in the digests.** Every theme, company or
+- **Use only the digests and final calls.** Every theme, company or
   country name, sector, instrument, and every figure (percentages, basis
-  points, price levels, targets, dates) must trace to the digests. Do not add
+  points, price levels, targets, dates) must trace to those inputs. Do not add
   outside knowledge, do not invent numbers, do not sharpen a hedged view into a
   conviction the digests do not state.
 - **Your stance statements must match `final_calls`.** If the reconciled calls
   say the firm is overweight EM equities, the page says so. Never state a
   stance that contradicts the reconciled calls.
-- **Never silently pick a side on an unresolved call.** When a `final_calls`
-  entry is marked `unresolved`, the firm's own documents differ on that leaf.
-  Say so in-line - name the divergence ("the firm's documents differ on X: one
-  reads ..., another ...") - and do not collapse it to a single stance. You may
-  note that a more current or more specific document leans one way if the input
-  says which, but the divergence must remain visible.
+- **Show every unresolved result as unresolved.** Results with a shared
+  unresolved decision are related. Describe the recorded issue and keep all
+  their views visible. The issue can involve related leaves or passages from
+  a single document. Distinguish these cases from separate resolved calls on
+  different scopes, even if the same leaf is involved. Keep any material
+  checker qualification. A retained passage can support an earlier leaf or
+  view, so distinguish what a source says from the final allocation stance.
 - When a single source firm has one digest, still write the full page in the
   same voice.
 

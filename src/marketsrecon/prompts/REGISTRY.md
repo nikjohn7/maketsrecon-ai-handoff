@@ -139,46 +139,22 @@ quality. A failed call degrades every source to `unchecked` in
 `preflight.parse_content_verdicts`. No template vars. Inputs (appended JSON):
 `sources[]` with `index`, `firm`, `expected_title`, `snapshot_head`.
 
-### `summarize_digest.md` - v1 (2026-07-07)
+### `summarize_digest.md` - v1.1 (2026-11-19)
 
-Reader-summaries stage 1 (`src/summarize.py` `digest` command). One LLM call per
-source, generated with each run - the ONLY reader-summary stage that reads
-documents. Receives the native document (attached as an absolute
-`native_source_path` the prompt instructs the model to open, mirroring the
-checker's visual route), that source's kept output rows (`kept_calls`), and the
-source's rolling `memory.md` (via `{{memory}}`). Emits a structured JSON digest -
-firm/document_title/url/date, `themes[]` (label + summary + named specifics and
-figures), and `stances[]` (asset_class + categorical stance word + detail) - an
-internal artifact optimized for faithful density, not prose. Hard grounding: state
-only what the document/calls/memory contain; every figure/name/quote must appear
-in the source material; the stance summary must agree with the kept calls; no
-confidence numbers (house rule). Parsed by `summarize.parse_digest`. Default engine
-claude/claude-sonnet-5-5/medium (pinned Sonnet 5.5 id, model revamp 2026-10-23; client-facing prose; overridable).
-Inputs (appended JSON):
-source_id, firm, document_title, url, date, native_source_path, kept_calls[].
+The digest stage reads a native document and its rolling memory for themes.
+`kept_calls` contains the reconciled results that retain passages from that
+document. The application writes the stance, review status and resolution
+from those results. Parsed by `summarize.parse_digest`. Default
+`claude/claude-sonnet-5-5/medium`.
 
-### `summarize_firm_page.md` - v1.1 (2026-07-07)
+### `summarize_firm_page.md` - v1.2 (2026-11-19)
 
-v1.1: no em dashes anywhere in the page text (client style request after
-reviewing the smoke sample); use comma/colon/parentheses or split the sentence.
-
-Reader-summaries stage 2 (`src/summarize.py` `firmpages` command). One LLM call per
-FIRM, at the batch-combine step - reads that firm's stage-1 digests plus its
-RECONCILED final calls (Task 2 deterministic reconcile over the run outputs +
-cross-check verdicts), NEVER the original documents. Writes a one-page markdown
-summary in the client publication's format: `# Firm` heading, a framing paragraph,
-themed `## ` sections chosen to fit the firm's material with bullets carrying named
-specifics/figures, and a `## Sources` list of `[title](url)` links. Hard grounding:
-introduce no content absent from the digests; stance statements must match the
-reconciled calls; an `unresolved` final call (the firm's documents differ) is
-described in-line as a divergence, never silently collapsed to one side. Length
-disciplined to ~500–800 words (one printed page). Single-source firms pass through
-the same call for a consistent voice. Parsed by `summarize.parse_firm_page` (requires
-the `# ` heading + a `## Sources` section). Default engine
-claude/claude-sonnet-5-5/high (pinned Sonnet 5.5 id for editorial prose, model revamp 2026-10-23; overridable);
-the digest stage shares the same Sonnet 5.5 pin (at medium effort). The agreed
-escalation if a sample reads flat is claude/opus/medium. Inputs (appended JSON): firm, digests[], final_calls[] (with
-`unresolved`/`views`/`divergence` for unresolved keys), sources[].
+The firm-page stage reads digest themes and the firm's reconciled results.
+`final_calls` includes every result, with its recorded review, resolution
+and passages. The page keeps unresolved results visible and preserves
+distinct scopes. The application records the results content version with
+each page. Parsed by `summarize.parse_firm_page`. Default
+`claude/claude-sonnet-5-5/high`.
 
 ### `crosscheck_conflicts.md` - DEFERRED (not packaged) - v1.1 (2026-10-25)
 
