@@ -10,7 +10,9 @@ import argparse
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Callable
 
@@ -19,6 +21,7 @@ from marketsrecon import llm, provenance, results as rc
 from marketsrecon.recording import RecordingContext, atomic_json, require_context
 from marketsrecon.normalize import normalize_firm
 from marketsrecon.ingest import slugify
+from marketsrecon.source_records import parse_source_records
 
 from marketsrecon.resources import invocation_root, PROMPTS_DIR
 DIGEST_PROMPT = PROMPTS_DIR / "summarize_digest.md"
@@ -52,6 +55,7 @@ class RunSource:
     memory_path: Path
     chunks_path: Path
     calls: tuple[dict, ...]
+    source_records_path: Path | None = None
 
 
 def _work_dir_for(run_dir: Path) -> Path:
@@ -105,9 +109,9 @@ def load_run_sources(run_dir: Path, data: rc.ResultsFile, *, only: set[str] | No
     if not work_dir.is_dir():
         raise SummarizeError(f"run work directory not found: {work_dir}")
     documents = {d.document_version_id: d for d in data.documents}
-    by_source = {d.source_id: d for d in data.documents}
-    if len(by_source) != len(documents):
-        raise SummarizeError("results contain more than one document version for a source ID")
+    by_source: dict[str, list[rc.DocumentVersion]] = {}
+    for document in data.documents:
+        by_source.setdefault(document.source_id, []).append(document)
     by_document = rc.results_by_document(data)
     passages = {p.passage_id: p for p in data.passages}
     decisions = {d.decision_id: d for d in data.decisions}
@@ -118,43 +122,86 @@ def load_run_sources(run_dir: Path, data: rc.ResultsFile, *, only: set[str] | No
     if missing or not requested:
         raise SummarizeError(f"requested source IDs not available in run: {sorted(missing)}")
 
+    # The selected run records which version it ingested. This resolves
+    # overlapping hashes, for example unchanged Markdown with an added PDF.
+    repeated = {source_id for source_id in requested if len(by_source[source_id]) > 1}
+    sidecar = run_dir / "source_records.json"
+    manifest = run_dir / "manifest.md"
+    recorded_versions: dict[str, list[str]] | None = None
+    if (repeated and not sidecar.is_file() and manifest.is_file()
+            and "- source records: source_records.json" in manifest.read_text(encoding="utf-8").splitlines()):
+        raise SummarizeError("source records are missing for a structured source run")
+    if repeated and sidecar.exists():
+        records = parse_source_records(sidecar.read_text(encoding="utf-8"))
+        recorded_versions = {}
+        for record in records.documents:
+            if record.source_id in repeated:
+                identifier = rc.document_version_id(record.source_id, record.source_sha256, record.pdf_sha256)
+                if identifier != record.document_version_id:
+                    raise SummarizeError(f"run contains an invalid document version for source: {record.source_id}")
+                recorded_versions.setdefault(record.source_id, []).append(identifier)
+
     sources = []
     for source_id in sorted(requested):
-        doc = by_source[source_id]
         source_dir = work_sources[source_id]
         memory_path = source_dir / "memory.md"
         chunks_path = source_dir / "chunks.json"
         if not memory_path.is_file() or not chunks_path.is_file():
-            raise SummarizeError(f"digest context missing for source: {doc.source_id}")
+            raise SummarizeError(f"digest context missing for source: {source_id}")
+        versions = by_source[source_id]
+        source_records_path = None
+        if source_id in repeated and recorded_versions is not None:
+            captured = recorded_versions.get(source_id, [])
+            versions = [doc for doc in versions if doc.document_version_id in captured]
+            if len(captured) != 1 or len(versions) != 1:
+                raise SummarizeError(f"recorded document version does not uniquely match results: {source_id}")
+            source_records_path = sidecar
+        doc, native = _match_native_document(source_dir, versions)
         calls = []
         for result in by_document[doc.document_version_id]:
             local = [passages[key] for key in result.passage_ids
                      if passages[key].document_version_id == doc.document_version_id]
             calls.append(_call_input(result, local, documents, decisions))
-        native = _native_doc_path(source_dir, doc)
-        sources.append(RunSource(doc, native, memory_path, chunks_path, tuple(calls)))
+        sources.append(RunSource(doc, native, memory_path, chunks_path, tuple(calls), source_records_path))
     return sources
 
 
-def _native_doc_path(source_dir: Path, document: rc.DocumentVersion) -> Path:
+def _match_native_document(
+    source_dir: Path, versions: list[rc.DocumentVersion],
+) -> tuple[rc.DocumentVersion, Path]:
     """Resolve the exact captured source and optional PDF by their recorded bytes."""
-    wanted = {document.source_sha256, document.pdf_sha256} - {None}
-    matched: dict[str, Path] = {}
-    for path in sorted(source_dir.iterdir()):
-        if not path.is_file() or path.is_symlink():
-            continue
+    files = sorted(path for path in source_dir.iterdir() if path.is_file() and not path.is_symlink())
+
+    @cache
+    def checksum(path: Path) -> str:
         with path.open("rb") as stream:
-            checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-        if checksum in wanted:
-            matched[checksum] = path
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    matches = []
+    for document in versions:
+        wanted = {document.source_sha256, document.pdf_sha256} - {None}
+        matched: dict[str, Path] = {}
+        for path in files:
+            sha256 = checksum(path)
+            if sha256 in wanted:
+                matched[sha256] = path
             if wanted == matched.keys():
                 # A companion PDF verifies the Markdown version, but full
                 # visual reading is reserved for native PDF and printed HTML.
                 native = document.source_sha256 if document.source_type == "md" else (
                     document.pdf_sha256 or document.source_sha256
                 )
-                return matched[native]
-    raise SummarizeError(f"native document version does not match results: {document.source_id}")
+                matches.append((document, matched[native]))
+                break
+    if not matches:
+        raise SummarizeError(f"native document version does not match results: {source_dir.name}")
+    if len(matches) > 1:
+        raise SummarizeError(f"multiple captured document versions match results: {source_dir.name}")
+    return matches[0]
+
+
+def _versioned_digest_path(out_dir: Path, document: rc.DocumentVersion) -> Path:
+    return out_dir / "document-versions" / f"{document.document_version_id}.json"
 
 
 # --------------------------------------------------------------------------- #
@@ -223,9 +270,12 @@ def digest_source(
         "kept_calls": list(source.calls),
     }
     context = require_context(context)
+    input_files = (*context.input_files, source.native_doc, source.memory_path, source.chunks_path)
+    if source.source_records_path is not None:
+        input_files += (source.source_records_path,)
     context = context.for_stage(
         "digest", source_id=doc.source_id, chunk_id=None,
-        input_files=(*context.input_files, source.native_doc, source.memory_path, source.chunks_path),
+        input_files=input_files,
         upstream_lineage=(doc.document_version_id,),
     )
     result = llm.call_parsed(
@@ -269,11 +319,19 @@ def run_digests(
     input_paths = [results_path]
     for source in sources:
         input_paths.extend([source.memory_path, source.chunks_path, source.native_doc])
+        if source.source_records_path is not None and source.source_records_path not in input_paths:
+            input_paths.append(source.source_records_path)
     captured = provenance.capture_stage(input_paths)
+    source_counts = Counter(d.source_id for d in data.documents)
     written: list[Path] = []
     for source in sources:
         payload = digest_source(source, engine=engine, model=model, effort=effort, runner=runner, context=context)
-        path = out_dir / f"{source.document.source_id}.json"
+        doc = source.document
+        if source_counts[doc.source_id] > 1:
+            path = _versioned_digest_path(out_dir, doc)
+            payload["document_version_id"] = doc.document_version_id
+        else:
+            path = out_dir / f"{doc.source_id}.json"
         atomic_json(path, {**payload, "results_content_sha256": version})
         written.append(path)
     _write_provenance(out_dir, "digest", input_paths, context, captured)
@@ -345,6 +403,7 @@ def run_firmpages(
     data = rc.load_results(results_path.read_text(encoding="utf-8"))
     version = data.content_sha256
     documents = {d.document_version_id: d for d in data.documents}
+    source_counts = Counter(d.source_id for d in data.documents)
     paths = {p.stem: p for p in digests_dir.glob("*.json")}
     passages = {p.passage_id: p for p in data.passages}
     decisions = {d.decision_id: d for d in data.decisions}
@@ -364,7 +423,8 @@ def run_firmpages(
         raise SummarizeError(f"requested firms not found in batch: {sorted(wanted - docs_by_firm.keys())}")
     batches = []
     for firm_key in sorted(wanted):
-        docs = sorted(docs_by_firm[firm_key].values(), key=lambda doc: (doc.title, doc.source_id))
+        docs = sorted(docs_by_firm[firm_key].values(),
+                      key=lambda doc: (doc.title, doc.source_id, doc.document_version_id))
         results = finals_by_firm.get(firm_key, [])
         firm = results[0].firm if results else docs[0].firm
         calls = [
@@ -374,12 +434,16 @@ def run_firmpages(
         digests = []
         inputs = [results_path]
         for doc in docs:
-            if doc.source_id not in paths:
-                raise SummarizeError(f"digest missing for source: {doc.source_id}")
-            digest_path = paths[doc.source_id]
+            versioned = source_counts[doc.source_id] > 1
+            digest_path = _versioned_digest_path(digests_dir, doc) if versioned else paths.get(doc.source_id)
+            if digest_path is None or not digest_path.is_file():
+                reference = doc.document_version_id if versioned else doc.source_id
+                raise SummarizeError(f"digest missing for source: {reference}")
             digest = parse_digest(digest_path.read_text(encoding="utf-8"))
             if digest.get("results_content_sha256") != version:
                 raise SummarizeError(f"digest was generated from different results: {digest_path}")
+            if versioned and digest.get("document_version_id") != doc.document_version_id:
+                raise SummarizeError(f"digest was generated from a different document version: {digest_path}")
             inputs.append(digest_path)
             digests.append({"document_title": doc.title, "date": doc.date_iso or "", "themes": digest["themes"]})
         sources = [{"title": title, "url": url} for title, url in dict.fromkeys((d.title, d.url) for d in docs)]

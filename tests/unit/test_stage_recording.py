@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from marketsrecon import preflight, reconcile, results as rc, run, sharedevidence, summarize
+from marketsrecon import llm, preflight, reconcile, results as rc, run, sharedevidence, summarize
 from marketsrecon.csvio import write_csv
 from marketsrecon.recording import RecordingContext, RecordingError, jsonable
 from marketsrecon.schemas import CandidateCall, SourceInfo
@@ -111,6 +111,23 @@ def test_every_stage_records_every_attempt(stage, mode, tmp_path):
         module, name = records[-1]["parser"].rsplit(".", 1)
         parser = getattr(importlib.import_module(module), name)
         assert jsonable(parser(records[-1]["response_text"])) == records[-1]["parsed_payload"]
+
+
+def test_firm_page_reports_markdown_error_when_repairs_are_exhausted(tmp_path):
+    context = RecordingContext("stages", tmp_path / "records", "firm_page")
+    responses = iter(["missing heading", "still missing heading", "# Synthetic"])
+
+    def runner(command, prompt):
+        return subprocess.CompletedProcess(command, 0, next(responses), "")
+
+    with pytest.raises(llm.LLMParseError) as error:
+        _invoke("firm_page", tmp_path, runner, context)
+
+    records = [json.loads(path.read_text()) for path in error.value.record_paths]
+    assert [record["attempt"] for record in records] == [1, 2, 3]
+    assert all(record["status"] == "parse_error" for record in records)
+    detail = "firm page must contain a `## Sources` section"
+    assert str(error.value) == f"invalid LLM Markdown after repair attempts: {detail}"
 
 
 def test_multisource_grouping_shared_gate_index_and_source_artifacts(tmp_path):

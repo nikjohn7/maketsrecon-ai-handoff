@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,9 @@ from docx import Document
 
 from marketsrecon import results as rc, summarize
 from marketsrecon.recording import RecordingContext
+from marketsrecon.source_records import SourceRecords, source_records_json
 from marketsrecon.summarize import bind_pages, parse_firm_page
-from tests.results_support import synthetic_results
+from tests.results_support import SyntheticBuilder, synthetic_results
 
 
 def test_summaries_preserve_authoritative_calls_and_document_lineage(tmp_path):
@@ -107,6 +109,105 @@ def test_summaries_preserve_authoritative_calls_and_document_lineage(tmp_path):
     path.write_text(json.dumps(stale))
     with pytest.raises(summarize.SummarizeError, match="different results"):
         summarize.run_firmpages(digests, results_path, pages, runner=lambda *_: pytest.fail("dispatched"))
+
+
+def test_summaries_bind_each_run_and_digest_to_its_document_version(tmp_path):
+    builder = SyntheticBuilder()
+    firm = "Alpha Asset Management"
+    original = builder.document("original", firm, pdf=False)
+    paired = builder.document("paired", firm)
+    paired = replace(
+        paired, source_id=original.source_id, source_sha256=original.source_sha256,
+        document_version_id=rc.document_version_id(original.source_id, original.source_sha256, paired.pdf_sha256),
+    )
+    builder.documents["paired"] = paired
+    original_call = builder.call(
+        original, "US Large Cap", "O", "Original passage",
+        match_basis="unverified", outcome="no_pdf", found=(),
+    )
+    paired_call = builder.call(paired, "Duration", "U", "Paired passage")
+    builder.result(firm, "US Large Cap", "O", [original_call])
+    builder.result(firm, "Duration", "U", [paired_call])
+    data = builder.finish()
+    results_path = tmp_path / "results.json"
+    results_path.write_text(rc.dumps(data), encoding="utf-8")
+    by_title = {
+        original.title: ("US Large Cap", "O", "Original passage"),
+        paired.title: ("Duration", "U", "Paired passage"),
+    }
+
+    def make_run(name):
+        run = tmp_path / name
+        run.mkdir()
+        directory = tmp_path / "work" / name / original.source_id
+        directory.mkdir(parents=True)
+        (directory / "native.md").write_text("original source")
+        (directory / "chunks.json").write_text("[]")
+        (directory / "memory.md").write_text(name)
+        return run, directory
+
+    def runner(command, prompt):
+        inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
+        if "native_source_path" in inputs:
+            title = inputs["document_title"]
+            leaf, view, passage = by_title[title]
+            assert Path(inputs["native_source_path"]).name == "native.md"
+            (call,) = inputs["kept_calls"]
+            assert (call["sub_asset_leaf"], call["view"]) == (leaf, view)
+            assert [p["evidence"] for p in call["passages"]] == [[passage]]
+            stdout = json.dumps({"firm": firm, "document_title": title,
+                                 "themes": [{"label": title, "summary": passage}], "stances": []})
+        else:
+            assert {
+                d["document_title"]: d["themes"][0]["summary"] for d in inputs["digests"]
+            } == {title: facts[2] for title, facts in by_title.items()}
+            assert {(c["sub_asset_leaf"], c["view"]) for c in inputs["final_calls"]} == {
+                facts[:2] for facts in by_title.values()
+            }
+            stdout = f"# {firm}\n\n## Sources\n- Synthetic\n"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    original_run, _ = make_run("original-run")
+    paired_run, paired_dir = make_run("paired-run")
+    pdf = paired_dir / "paired.pdf"
+    pdf.write_text("paired pdf")
+    digests = tmp_path / "digests"
+    pages = tmp_path / "pages"
+    only = {original.source_id}
+
+    def no_dispatch(*_):
+        pytest.fail("dispatched with unverified digest inputs")
+
+    (first_path,) = summarize.run_digests(original_run, results_path, digests, only=only, runner=runner)
+    with pytest.raises(summarize.SummarizeError, match=paired.document_version_id):
+        summarize.run_firmpages(digests, results_path, pages, runner=no_dispatch)
+    with pytest.raises(summarize.SummarizeError, match="multiple captured document versions"):
+        summarize.run_digests(paired_run, results_path, digests, only=only, runner=no_dispatch)
+
+    sidecar = paired_run / "source_records.json"
+    sidecar.write_text(source_records_json(SourceRecords((), (paired,), (), (), (), (), (), ())))
+    (paired_run / "manifest.md").write_text("- source records: source_records.json\n")
+    (second_path,) = summarize.run_digests(paired_run, results_path, digests, only=only, runner=runner)
+    assert first_path != second_path
+    assert json.loads(first_path.read_text())["document_version_id"] == original.document_version_id
+    assert json.loads(second_path.read_text())["document_version_id"] == paired.document_version_id
+    sidecar_hash = hashlib.sha256(sidecar.read_bytes()).hexdigest()
+    assert f"-source_records.json: {sidecar_hash}" in (digests / "provenance" / "digest.md").read_text()
+    record_dir = paired_dir.parent / "model-records"
+    (attempt,) = json.loads((record_dir / "index.json").read_text())["attempts"]
+    record = json.loads((record_dir / attempt["file"]).read_text())
+    assert record["input_file_hashes"][str(sidecar.resolve())] == sidecar_hash
+    assert len(summarize.run_firmpages(digests, results_path, pages, runner=runner)) == 1
+
+    pdf.write_text("wrong PDF bytes")
+    with pytest.raises(summarize.SummarizeError, match="native document version does not match"):
+        summarize.run_digests(paired_run, results_path, digests, only=only, runner=no_dispatch)
+    sidecar.unlink()
+    with pytest.raises(summarize.SummarizeError, match="source records are missing"):
+        summarize.run_digests(paired_run, results_path, digests, only=only, runner=no_dispatch)
+    second_path.write_bytes(first_path.read_bytes())
+    with pytest.raises(summarize.SummarizeError, match="different document version"):
+        summarize.run_firmpages(digests, results_path, pages, runner=no_dispatch)
 
 
 def test_firm_page_parser_requires_heading_and_sources():

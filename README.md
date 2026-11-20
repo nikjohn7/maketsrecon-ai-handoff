@@ -63,7 +63,11 @@ write it as text. The CSV encoding also prefixes a leading apostrophe with
 another apostrophe so reading the known format restores the original value.
 The pipeline's internal `output.csv` and reconciliation
 audits preserve raw evidence for machine interchange; do not open those files
-in a spreadsheet. Use the client exports for spreadsheet review.
+in a spreadsheet. Use the client exports for spreadsheet review. When
+`marketsrecon.pagecheck` re-exports a `failures-client.csv` written in the
+current spreadsheet-safe format, pass `--failures-spreadsheet-escaped` to
+restore the original cell text before writing the new CSV and XLSX. Leave the
+flag off for legacy or raw failures CSVs, where leading apostrophes are literal.
 
 ```sh
 .venv/bin/python -m marketsrecon.export --results <results.json> --out-dir <client>
@@ -71,8 +75,11 @@ in a spreadsheet. Use the client exports for spreadsheet review.
 .venv/bin/python -m marketsrecon.summarize firmpages --digests <digests> --results <results.json> --out-dir <pages>
 ```
 
-Digests read native documents and rolling memory for themes. Each firm page
-has a `.results.json` sidecar with its results content version and page hash.
+Digests read native documents and rolling memory for themes. If a batch
+contains several versions of one source, run `digest` against each captured
+run with that `--sources` ID and the same digest output directory. Then run
+`firmpages` to read each document version's digest. Each firm page has a
+`.results.json` sidecar with its results content version and page hash.
 
 Read-only CLI discovery, without invoking a model:
 

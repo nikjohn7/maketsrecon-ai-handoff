@@ -18,6 +18,7 @@ import sys
 from unittest.mock import patch
 
 from marketsrecon import export, ingest, llm, reconcile, summarize
+from marketsrecon.normalize import normalize_firm
 from marketsrecon.recording import RecordingContext, RecordingError, atomic_json, jsonable
 
 REPO = Path(__file__).resolve().parents[1]
@@ -247,9 +248,12 @@ def verify_inputs(root):
 
 
 def pipeline(root: Path, sources_csv: Path, runner):
+    expected_sources = ingest.load_sources(sources_csv)
     run_dir, results_path = run_control_reconciliation(root, sources_csv, runner)
     context = RecordingContext("control", root / "model-records", "run")
-    run_control_summaries(run_dir, results_path, root, runner, context)
+    run_control_summaries(
+        run_dir, results_path, root, runner, context, expected_sources=expected_sources,
+    )
 
 
 def run_control_reconciliation(root: Path, sources_csv: Path, runner):
@@ -277,13 +281,25 @@ def _run_control_reconciliation(root: Path, sources_csv: Path, runner):
     return run_dir, results_path
 
 
-def run_control_summaries(run_dir, results_path, out, runner, context):
+def run_control_summaries(
+    run_dir, results_path, out, runner, context, *,
+    expected_sources: list[ingest.SourceRecord] | None = None,
+):
     digests = summarize.run_digests(
         run_dir, results_path, out / "digests", runner=runner, context=context,
     )
+    if expected_sources is not None:
+        digest_count = len(set(digests))
+        if digest_count != len(expected_sources):
+            raise RecordingError(f"missing source digests: expected {len(expected_sources)}, got {digest_count}")
     pages = summarize.run_firmpages(
         out / "digests", results_path, out / "firm-pages", runner=runner, context=context,
     )
+    if expected_sources is not None:
+        expected_firm_count = len({normalize_firm(source.firm) for source in expected_sources})
+        page_count = len(set(pages))
+        if page_count != expected_firm_count:
+            raise RecordingError(f"missing firm pages: expected {expected_firm_count}, got {page_count}")
     summarize.bind_pages(out / "firm-pages", out / "deliverables/firm-summaries.docx")
     return digests, pages
 

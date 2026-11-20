@@ -179,8 +179,8 @@ def call_parsed(
 ) -> ParsedCallResult:
     """Like ``call`` but with a step-specific response parser (checker/arbiter).
 
-    The parser receives the raw stdout and must raise on contract violations;
-    the same JSON repair-retry loop applies.
+    The parser receives the response text and must raise on contract violations.
+    The repair prompt and final parse error name the expected ``repair_format``.
     """
     config = ENGINE_CONFIGS.get(engine)
     if config is None:
@@ -324,7 +324,7 @@ def call_parsed(
             persist("success")
             return ParsedCallResult(payload, raw_response, engine, attempt, tuple(record_paths))
 
-    exc = LLMParseError(f"invalid LLM JSON after repair attempts: {last_error}")
+    exc = LLMParseError(f"invalid LLM {repair_format} after repair attempts: {last_error}")
     _attach_record_paths(exc, record_paths)
     raise exc
 

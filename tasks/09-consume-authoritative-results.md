@@ -1,6 +1,6 @@
 # Task 09 - Exports and summaries consume authoritative results
 
-Status: COMPLETE - 2026-11-20. Live replay passed and the user accepted the recorded narrative limitations.
+Status: COMPLETE - 2026-11-20. Live replay passed and the user directed closeout after the firm-page length comparison.
 Milestone: M2 (authoritative results), step 3 of 4.
 
 ## Objective
@@ -69,7 +69,12 @@ Remove the legacy second decision paths.
   status and resolution come from the authoritative results file.
 - On 2026-11-20 the user accepted two narrative attribution errors as
   run-to-run variation in model-written summaries. The allocation calls
-  matched the authoritative results. The three unused launches stay unused.
+  matched the authoritative results.
+- In the same closeout, the user separately directed that the three
+  remaining launches stay unused and that Task 09 be finished after
+  comparing the saved firm-page lengths with Task 04 and recording whether
+  the overrun already existed. The user directed that no further prompt
+  edits be made.
 - If the digest or firm-page prompt text must change to describe the new
   input, stop and ask. That is a prompt change, which needs its own approval
   and its own commit.
@@ -158,8 +163,7 @@ rendering.
 
 Two attribution errors originated in Task 09 digests and carried into the
 firm pages. The allocation calls match the export. On 2026-11-20 the user
-accepted the narrative differences as run-to-run variation and closed
-Task 09 with seven launches used. No further prompt edits were made.
+accepted those attribution differences as run-to-run variation.
 
 - Neuberger's Asset Allocation Outlook places the committee's concern on
   the broad global and emerging-equity allocations moving to neutral
@@ -175,8 +179,11 @@ Task 09 with seven launches used. No further prompt edits were made.
   caused a valuation reset”
   (`private-controls/task04/20261028-corrected01/live/firm-pages/state-street-investment-management.md:17`).
 
-The earlier Task 04 run already exceeded the roughly 500–800 word target
-for all three firms. Counts use `wc -w` on the saved Markdown.
+### Firm-page length at closeout
+
+All three Task 09 firm pages remain above the prompt's roughly 500–800 word
+target. All three Task 04 pages already exceeded the target. Counts use
+`wc -w` on the saved Markdown.
 
 | Firm | Task 04 words | Task 09 words | Change |
 | --- | ---: | ---: | ---: |
@@ -184,4 +191,28 @@ for all three firms. Counts use `wc -w` on the saved Markdown.
 | State Street Investment Management | 940 | 926 | −14 |
 | Tikehau Capital | 1,060 | 1,069 | +9 |
 
+The comparison requested for closeout confirmed that the overrun predated
+Task 09. The saved pages were retained with seven launches used and no
+further prompt edits.
+
 The live run and replay are preserved under `/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261119-task09-summaries-v3`.
+
+### Pull request review verification on 2026-11-20
+
+The review restored control coverage checks before binding, corrected the
+exhausted Markdown repair diagnostic and restored the current-format pagecheck
+CSV guidance. Summary generation now verifies the captured document version
+and keeps separate digests when a stable source ID has multiple versions.
+Independent review verified rejection of a missing declared run sidecar and
+of a firm-page filename collision in the control.
+
+| Exact command | Result |
+| --- | --- |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS. 1,018 unit tests, 584 subtests, and 24 qv3 tests. Missing and altered references failed as expected. The gate verified 199 pinned artifacts and 32 original documents with zero tree changes. |
+| `.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS. Matched 42 recorded upstream attempts, 19 legacy files and nine contract projections. The results contain 101 calls, 99 failures and 30 client failure rows. |
+| `.venv/bin/python -B scripts/check_seed_assets.py` and `git diff --check` | PASS. Seed and current asset hashes match. |
+
+A separate no-model replay used the Task 09 live journal with `ReplayRunner`
+and `run_control_summaries` in a temporary directory. All four digests, three
+firm pages, three version sidecars and the Word binder matched across seven
+saved responses. The POC and both private control directories were unchanged.
