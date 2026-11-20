@@ -216,3 +216,38 @@ A separate no-model replay used the Task 09 live journal with `ReplayRunner`
 and `run_control_summaries` in a temporary directory. All four digests, three
 firm pages, three version sidecars and the Word binder matched across seven
 saved responses. The POC and both private control directories were unchanged.
+
+### Prompt follow-up on 2026-11-20
+
+**Offline preparation completed.** The user requested a hold before the
+first live launch. Zero launches have been used.
+
+The user approved edits to the digest and firm-page prompts, with registry
+and current asset hashes in the same dedicated commit. The firm pages must
+match the export's calls and contain 500–800 words by `wc -w`. An independent
+reviewer checks each explanatory sentence against its source, including the
+two attribution errors identified above. Unit, qv3 and replay checks apply.
+
+The user approved one summary-only run at
+`private-controls/task04/20261120-task09-summaries-v4`, capped at 10 launches
+including repairs and using subscription authentication only. Live dispatch
+requires the user's go-ahead before the first launch. Record any
+failed acceptance check from this run without using more launches. One run
+can show improvement for this control.
+
+Commit `d43e769` reduced the digest prompt from 542 to 243 words and the
+firm-page prompt from 540 to 264 words. The digest checks each relationship
+in the native source. The firm page uses digest themes and retained source
+quotes for explanations and applies the 500–800-word range to the full
+Markdown. Independent prompt review led to explicit requirements to show
+every final call and mark every unresolved call.
+
+| Exact command | Result |
+| --- | --- |
+| `.venv/bin/python -B scripts/check_seed_assets.py` and `git diff --check` | PASS. Both new prompt hashes and the registry hash match. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | PASS. 1,018 unit tests, 584 subtests and 24 qv3 tests. Missing and altered references failed as expected. Zero product or POC directory metadata changes during the final gate. The 199 pinned artifacts and 32 intake documents matched. |
+| `.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | PASS. Matched 42 upstream attempts, 19 legacy files and nine contract projections without model calls. The corrected control and POC were unchanged. |
+| `.venv/bin/python -B scripts/check_summary_control.py plan --prior-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261120-task09-summaries-v4` | PASS. Four digest and three firm-page requests, with zero exact historical reuses and zero launches. All 101 planned firm-page input calls match the export by firm, leaf, view and review flag. |
+
+Generated page lengths, rendered call coverage, independent sentence review
+and replay of the new summary responses await the live run.
