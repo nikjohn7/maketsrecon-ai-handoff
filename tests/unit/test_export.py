@@ -10,10 +10,11 @@ from marketsrecon.export import (
     annotate_nearleaf_winners,
     client_rows,
     export,
+    export_saved_csv,
     merge_failure_rows,
-    normalize_row,
     recompute_review_flags,
     resolve_shared_keys,
+    normalize_row,
 )
 
 
@@ -143,7 +144,7 @@ class ClientRowsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write_csv(root / "output.csv", tuple(rows[0]), rows)
-            export(root / "output.csv", root / "client")
+            export_saved_csv(root / "output.csv", root / "client")
             result = read_csv(root / "client" / "output-client.csv")[1]
         self.assertEqual([("O", "strong_review"), ("U", "review")], [(r["View"], r["review_flag"]) for r in result])
 
@@ -154,7 +155,7 @@ class ClientRowsTest(unittest.TestCase):
             root = Path(directory)
             write_csv(root / "output.csv", tuple(_legacy_row()), [_legacy_row()])
             write_csv(root / "failures.csv", CLIENT_FAILURE_COLUMNS, [{"Evidence / notes": "=example"}, {"Evidence / notes": "'=literal"}])
-            export(root / "output.csv", root / "client", failures_csv=root / "failures.csv", failures_spreadsheet_escaped=True)
+            export_saved_csv(root / "output.csv", root / "client", failures_csv=root / "failures.csv", failures_spreadsheet_escaped=True)
             sheet = load_workbook(root / "client" / "failures-client.xlsx").active
             self.assertEqual("=example", sheet.cell(2, 7).value)
             self.assertEqual("s", sheet.cell(2, 7).data_type)
@@ -192,8 +193,8 @@ class ClientRowsTest(unittest.TestCase):
             write_csv(fail, ("Firm", "Source", "Sub-Asset Class", "View (proposed)", "What happened", "Explanation", "Evidence / notes"),
                       [{"Firm": "F", "Source": "S", "Sub-Asset Class": "X", "View (proposed)": "O", "What happened": "Duplicate - already covered", "Explanation": "e", "Evidence / notes": "n\nm"}])
             out = Path(temp_dir) / "client"
-            report = export(src, out, failures_csv=fail)
-            self.assertEqual((2, 2, 0), (report["rows_in"], report["rows_out"], report["shared_key_failure_rows"]))
+            report = export_saved_csv(src, out, failures_csv=fail)
+            self.assertEqual((2, 2), (report["rows_in"], report["rows_out"]))
             for name in ("output-client.csv", "output-client.xlsx", "failures-client.csv", "failures-client.xlsx", "export-report.md"):
                 self.assertTrue((out / name).is_file(), name)
             columns, rows = read_csv(out / "output-client.csv")
@@ -203,6 +204,36 @@ class ClientRowsTest(unittest.TestCase):
             _, failure_rows = read_csv(out / "failures-client.csv")
             self.assertEqual(1, len(failure_rows))
             self.assertEqual("n m", failure_rows[0]["Evidence / notes"])
+
+
+class AuthoritativeExportTest(unittest.TestCase):
+    def test_validated_results_are_the_only_input(self) -> None:
+        from marketsrecon import results
+        from tests.results_support import synthetic_results
+
+        data = synthetic_results()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "results.json"
+            path.write_text(results.dumps(data), encoding="utf-8")
+            report = export(path, root / "client")
+            _, rows = read_csv(report["output_csv"], spreadsheet_escaped=True)
+            self.assertEqual(
+                [(r.sub_asset_class, r.view, r.review_status) for r in results.results_by_call(data)],
+                [(row["Sub-Asset Class"], row["View"], row["review_flag"]) for row in rows],
+            )
+            self.assertTrue(Path(report["failures_xlsx"]).is_file())
+
+    def test_invalid_results_fail_before_writing(self) -> None:
+        from marketsrecon import results
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "results.json"
+            path.write_text("{}", encoding="utf-8")
+            with self.assertRaises(results.ResultsValidationError):
+                export(path, root / "client")
+            self.assertFalse((root / "client").exists())
 
 
 if __name__ == "__main__":

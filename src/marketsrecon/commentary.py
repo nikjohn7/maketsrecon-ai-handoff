@@ -17,7 +17,7 @@ so every stage that writes or merges a row works on the SAME four fields:
 A row carries one or more *segments* (one per supporting source passage);
 merged rows keep every segment, labeled by source title, joined by
 `SEGMENT_SEP` in each column. `Full Commentary` is still written for internal
-consumers (reconcile scope gate, digests, eval) and is RENDERED from these
+consumers (reconcile scope gate, eval) and is RENDERED from these
 fields, never edited on its own. `parse_full_commentary` recovers the fields
 from a legacy row (the July master) so an old file can be exported in the new
 shape without re-running any model.

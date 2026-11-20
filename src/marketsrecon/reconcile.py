@@ -1939,11 +1939,12 @@ def write_outputs(result: ReconcileResult, out_dir: Path, paths: list[Path]) -> 
         spreadsheet_safe=True,
     )
 
-    # The client-facing twin (structured commentary, no diagnostics, BOM + xlsx).
-    # Late import: export reads the column constants above.
-    from marketsrecon.export import write_client_files
+    from marketsrecon.export import export, write_client_files
 
-    write_client_files(out_dir, result.output_rows, all_failure_rows)
+    if result.results_tracker is not None:
+        export(projected_artifacts["results"], out_dir)
+    else:
+        write_client_files(out_dir, result.output_rows, all_failure_rows)
 
     written = {
         **projected_artifacts,

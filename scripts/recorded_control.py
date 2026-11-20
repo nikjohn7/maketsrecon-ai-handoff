@@ -17,8 +17,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from marketsrecon import csvio, export, ingest, llm, reconcile, summarize
-from marketsrecon.assemble import CLIENT_FAILURE_COLUMNS
+from marketsrecon import export, ingest, llm, reconcile, summarize
 from marketsrecon.recording import RecordingContext, RecordingError, atomic_json, jsonable
 
 REPO = Path(__file__).resolve().parents[1]
@@ -248,11 +247,17 @@ def verify_inputs(root):
 
 
 def pipeline(root: Path, sources_csv: Path, runner):
+    run_dir, results_path = run_control_reconciliation(root, sources_csv, runner)
+    context = RecordingContext("control", root / "model-records", "run")
+    run_control_summaries(run_dir, results_path, root, runner, context)
+
+
+def run_control_reconciliation(root: Path, sources_csv: Path, runner):
     with patch.object(llm, "CODEX_MODELS", (*llm.CODEX_MODELS, RECORDED_EXTRACTION_MODEL)):
-        return _pipeline(root, sources_csv, runner)
+        return _run_control_reconciliation(root, sources_csv, runner)
 
 
-def _pipeline(root: Path, sources_csv: Path, runner):
+def _run_control_reconciliation(root: Path, sources_csv: Path, runner):
     from marketsrecon.run import run_pipeline
     context = RecordingContext("control", root / "model-records", "run")
     _, _, run_dir = run_pipeline(sources=ingest.load_sources(sources_csv), run_id="control",
@@ -267,35 +272,20 @@ def _pipeline(root: Path, sources_csv: Path, runner):
         runner=runner, context=context.for_stage("reconcile"))
     reconciled = root / "reconciled"
     reconcile.write_outputs(result, reconciled, [run_dir / "output.csv"])
-    if result.results_tracker is None:
-        _, source_failures = csvio.read_csv(run_dir / "failures-client.csv", spreadsheet_escaped=True)
-        folded = export.merge_failure_rows(source_failures, [failure.client_row() for failure in result.failures])
-        csvio.write_csv(reconciled / "all-failures.csv", CLIENT_FAILURE_COLUMNS, folded, spreadsheet_safe=False)
-    export.export(reconciled / "output.csv", root / "deliverables",
-                  failures_csv=reconciled / "all-failures.csv",
-                  nearleaf_audit=reconciled / "reconcile-nearleaf-audit.csv")
-    # A real reconciliation audit is supplied as the compatibility input. It
-    # carries no legacy agent_verdict, so conflicts remain unresolved. Assert
-    # consumers cannot collapse any remaining duplicate key before calling.
-    outputs = [reconciled / "output.csv"]
-    rows = summarize.load_rows(outputs)
-    keys = [(r.firm_key, r.leaf) for r in rows]
-    if len(set(keys)) != len(keys):
-        raise RecordingError("summary boundary unsupported: reconciled duplicate keys remain")
-    digests = summarize.run_digests(run_dir, root / "digests", engine="claude", model="claude-sonnet-5-5",
-        effort="medium", runner=runner, context=context.for_stage("digest"))
-    expected_sources = ingest.load_sources(sources_csv)
-    if len(digests) != len(expected_sources):
-        raise RecordingError("missing source digests")
-    pages = summarize.run_firmpages(root / "digests", outputs, root / "firm-pages",
-        crosscheck_path=reconciled / "reconcile-audit.csv", runner=runner,
-        engine="claude", model="claude-sonnet-5-5", effort="high",
-        context=context.for_stage("firm_page",
-            input_files=tuple(outputs + digests + [reconciled / "reconcile-audit.csv"]),
-            upstream_lineage=tuple(str(p) for p in outputs + digests + [reconciled / "reconcile-audit.csv"])))
-    if len(pages) != len({s.firm for s in expected_sources}):
-        raise RecordingError("missing firm pages")
-    summarize.bind_pages(root / "firm-pages", root / "deliverables/firm-summaries.docx")
+    results_path = reconciled / "results.json"
+    export.export(results_path, root / "deliverables")
+    return run_dir, results_path
+
+
+def run_control_summaries(run_dir, results_path, out, runner, context):
+    digests = summarize.run_digests(
+        run_dir, results_path, out / "digests", runner=runner, context=context,
+    )
+    pages = summarize.run_firmpages(
+        out / "digests", results_path, out / "firm-pages", runner=runner, context=context,
+    )
+    summarize.bind_pages(out / "firm-pages", out / "deliverables/firm-summaries.docx")
+    return digests, pages
 
 
 def verify_records(root, *, allow_incomplete=False):

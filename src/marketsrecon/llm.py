@@ -171,6 +171,7 @@ def call_parsed(
     model: str | None = None,
     effort: str | None = None,
     max_repair_attempts: int = 2,
+    repair_format: str = "JSON",
     runner: Runner | None = None,
     template_vars: dict[str, Any] | None = None,
     parser: Callable[[str], Any],
@@ -305,7 +306,7 @@ def call_parsed(
             last_error = str(exc)
             record["parse_error"] = {"type": type(exc).__name__, "message": last_error}
             persist("parse_error")
-            prompt = _repair_prompt(base_prompt, inputs, raw_response, last_error)
+            prompt = _repair_prompt(base_prompt, inputs, raw_response, last_error, repair_format=repair_format)
         except Exception as exc:
             record["parse_error"] = {"type": type(exc).__name__, "message": str(exc)}
             persist("parser_error")
@@ -537,6 +538,8 @@ def _repair_prompt(
     inputs: dict[str, Any],
     raw_response: str,
     error: str,
+    *,
+    repair_format: str = "JSON",
 ) -> str:
     repair_inputs = {
         "original_inputs": inputs,
@@ -545,7 +548,7 @@ def _repair_prompt(
     }
     return (
         f"{base_prompt.rstrip()}\n\n"
-        "The previous response did not satisfy the JSON contract. "
-        "Return only corrected JSON.\n\n"
+        f"The previous response did not satisfy the {repair_format} contract. "
+        f"Return only corrected {repair_format}.\n\n"
         f"{json.dumps(repair_inputs, ensure_ascii=False, indent=2, sort_keys=True)}\n"
     )

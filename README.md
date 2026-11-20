@@ -45,8 +45,8 @@ and reconciliation failures, page and reconciliation audits, coverage and the
 client CSV/XLSX twins are projections of those authoritative records. The source
 run's files remain intermediate diagnostics. Standalone saved-CSV compatibility
 does not invent a results file when candidates and checker verdicts are absent.
-See [the results contract](docs/RESULTS_CONTRACT.md); direct export and summary
-consumption of `results.json` is Task 09.
+See [the results contract](docs/RESULTS_CONTRACT.md). Use the same results
+file for export, digests and firm pages.
 
 ## Package and resources
 
@@ -63,10 +63,16 @@ write it as text. The CSV encoding also prefixes a leading apostrophe with
 another apostrophe so reading the known format restores the original value.
 The pipeline's internal `output.csv` and reconciliation
 audits preserve raw evidence for machine interchange; do not open those files
-in a spreadsheet. Use the client exports for spreadsheet review. When
-re-exporting a client failure CSV written by this version, pass
-`--failures-spreadsheet-escaped` to restore the original cell text before
-writing the new CSV and XLSX. Do not use that option for arbitrary older CSVs.
+in a spreadsheet. Use the client exports for spreadsheet review.
+
+```sh
+.venv/bin/python -m marketsrecon.export --results <results.json> --out-dir <client>
+.venv/bin/python -m marketsrecon.summarize digest --run <run-dir> --results <results.json> --out-dir <digests>
+.venv/bin/python -m marketsrecon.summarize firmpages --digests <digests> --results <results.json> --out-dir <pages>
+```
+
+Digests read native documents and rolling memory for themes. Each firm page
+has a `.results.json` sidecar with its results content version and page hash.
 
 Read-only CLI discovery, without invoking a model:
 

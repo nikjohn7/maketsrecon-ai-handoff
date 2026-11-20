@@ -15,7 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from marketsrecon import llm, sharedevidence
 from marketsrecon.recording import RecordingError, atomic_json, content_hash
-from scripts.recorded_control import (ReplayRunner, check_destination, forbidden_runner,
+from scripts.recorded_control import (ReplayRunner, check_destination, digest, forbidden_runner,
                                      pipeline, read_json, verify_inputs, verify_records)
 
 
@@ -104,6 +104,17 @@ def main():
     args=p.parse_args()
     root,poc=args.root.resolve(strict=True),args.poc_root.resolve(strict=True)
     check_destination(root,poc);verify_inputs(root);verify_records(root/'live')
+    index = read_json(root / "live/model-records/index.json")
+    from marketsrecon.summarize import DIGEST_PROMPT, FIRM_PAGE_PROMPT
+    prompts = {"digest": DIGEST_PROMPT, "firm_page": FIRM_PAGE_PROMPT}
+    for entry in index["attempts"]:
+        if entry["stage"] in prompts:
+            record = read_json(root / "live/model-records" / entry["file"])
+            if digest(prompts[entry["stage"]]) != record["prompt_file_hash"]:
+                raise RecordingError(
+                    "historical summary prompts differ; use the recorded revision for full replay "
+                    "or check_authoritative_replay.py for the corrected-control upstream gate"
+                )
     target=replay_path(root,args.replay_name);target.mkdir(exist_ok=False)
     runner=ReplayRunner(read_json(root/'live/runner-journal.json'),root/'live',target)
     adapter=SharedEvidenceReplay(runner,target/'shared-evidence-id-map.json')

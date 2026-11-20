@@ -1,8 +1,6 @@
-"""Client export: turn any output.csv into the client-facing files.
+"""Client export from authoritative results, with saved-CSV compatibility.
 
-This is the last step before anything is sent, and it is deterministic (no
-model calls), so it can be re-run over the July master as easily as over a new
-run. It exists so the problems the client reported can never reach them again:
+This deterministic projection keeps the client-facing format:
 
 - the four structured commentary columns replace `Full Commentary` (parsed
   from the blob for legacy rows, taken directly from new rows);
@@ -15,16 +13,13 @@ run. It exists so the problems the client reported can never reach them again:
   native .xlsx twin (see src/csvio.py).
 
 Usage:
-    python -m marketsrecon.export --output <output.csv> --out-dir <dir>
-        [--failures <failures-client.csv>] [--nearleaf-audit <reconcile-nearleaf-audit.csv>]
+    python -m marketsrecon.export --results <results.json> --out-dir <dir>
 """
 
 from __future__ import annotations
 
 import argparse
-import re
 import sys
-from collections import Counter
 from pathlib import Path
 
 from marketsrecon.commentary import append_note, commentary_from_row, row_columns
@@ -280,28 +275,31 @@ def merge_failure_rows(existing: list[dict[str, str]], added: list[dict[str, str
     return sorted(rows, key=lambda r: ranks.get(r.get("What happened", ""), -1))
 
 
-def client_rows(
-    rows: list[dict[str, str]], *, nearleaf_audit: str | Path | None = None
-) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, int]]:
-    """Normalize and project rows without changing reconciliation decisions."""
-    normalized = [normalize_row(row) for row in rows]
-    annotated = annotate_nearleaf_winners(normalized, nearleaf_audit) if nearleaf_audit else 0
-    resolved = normalized
-    failures = []
-    reflagged = 0
-    stats = Counter(
-        rows_in=len(normalized),
-        rows_out=len(resolved),
-        shared_key_rows_removed=len(normalized) - len(resolved),
-        shared_key_failure_rows=len(failures),
-        nearleaf_rows_annotated=annotated,
-        review_flags_changed=reflagged,
-        review_rows=sum(1 for r in resolved if r.get("review_flag") in {"review", "strong_review"}),
-        blank_locators=sum(1 for r in resolved if not r.get("Locator")),
-        merged_rows=sum(1 for r in resolved if "||||" in (r.get("Verbatim Evidence") or "")),
-    )
-    projected = [{column: row.get(column, "") for column in CLIENT_COLUMNS} for row in resolved]
-    return projected, failures, dict(stats)
+def _project_client_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], dict[str, int]]:
+    projected = [{column: row.get(column, "") for column in CLIENT_COLUMNS} for row in rows]
+    stats = {
+        "rows_in": len(rows),
+        "rows_out": len(projected),
+        "review_rows": sum(row["review_flag"] in {"review", "strong_review"} for row in projected),
+        "blank_locators": sum(not row["Locator"] for row in projected),
+        "merged_rows": sum("||||" in row["Verbatim Evidence"] for row in projected),
+    }
+    return projected, stats
+
+
+def client_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, int]]:
+    """Project saved rows and source-stage diagnostics."""
+    projected, stats = _project_client_rows([normalize_row(row) for row in rows])
+    return projected, [], stats
+
+
+def _write_client_files(out: Path, rows, stats, failures, stem: str) -> dict[str, object]:
+    csv_path, xlsx_path = write_csv_and_xlsx(out / f"{stem}.csv", CLIENT_COLUMNS, rows)
+    report = {**stats, "output_csv": str(csv_path), "output_xlsx": str(xlsx_path)}
+    if failures is not None:
+        f_csv, f_xlsx = write_csv_and_xlsx(out / "failures-client.csv", CLIENT_FAILURE_COLUMNS, failures)
+        report.update(failure_rows=len(failures), failures_csv=str(f_csv), failures_xlsx=str(f_xlsx))
+    return report
 
 
 def write_client_files(
@@ -310,44 +308,52 @@ def write_client_files(
     failure_rows: list[dict[str, str]] | None = None,
     *,
     stem: str = "output-client",
-    nearleaf_audit: str | Path | None = None,
 ) -> dict[str, object]:
-    """Write the client files from in-memory rows (used by every stage that
-    writes an output.csv, so the client twin always exists next to it)."""
-    projected, new_failures, stats = client_rows(output_rows, nearleaf_audit=nearleaf_audit)
-    out = Path(out_dir)
-    csv_path, xlsx_path = write_csv_and_xlsx(out / f"{stem}.csv", CLIENT_COLUMNS, projected)
-    report: dict[str, object] = {**stats, "output_csv": str(csv_path), "output_xlsx": str(xlsx_path)}
-    if failure_rows is not None:
-        merged = merge_failure_rows(failure_rows, new_failures)
-        f_csv, f_xlsx = write_csv_and_xlsx(out / "failures-client.csv", CLIENT_FAILURE_COLUMNS, merged)
-        report.update(failure_rows=len(merged), failures_csv=str(f_csv), failures_xlsx=str(f_xlsx))
+    """Write the client twin of intermediate diagnostic rows or saved CSVs."""
+    projected, _, stats = client_rows(output_rows)
+    failures = merge_failure_rows(failure_rows, []) if failure_rows is not None else None
+    return _write_client_files(Path(out_dir), projected, stats, failures, stem)
+
+
+def _write_report(out_dir: Path, report: dict[str, object], inputs: list[Path], captured: dict) -> None:
+    from marketsrecon import provenance
+
+    lines = provenance.stage_lines("export", inputs, captured=captured)
+    (out_dir / "export-report.md").write_text(render_report(report) + "\n" + "\n".join(lines), encoding="utf-8")
+
+
+def export(results_path: str | Path, out_dir: str | Path, *, stem: str = "output-client") -> dict[str, object]:
+    """Write client CSV/XLSX and failures from a validated results file."""
+    from marketsrecon import provenance, result_projection, results
+
+    path, out = Path(results_path), Path(out_dir)
+    captured = provenance.capture_stage([path])
+    data = results.load_results(path.read_text(encoding="utf-8"))
+    rows, stats = _project_client_rows(result_projection.output_rows(data))
+    failures, _ = result_projection.failure_client_rows(data)
+    report = _write_client_files(out, rows, stats, failures, stem)
+    _write_report(out, report, [path], captured)
     return report
 
 
-def export(
+def export_saved_csv(
     output_csv: str | Path,
     out_dir: str | Path,
     *,
     failures_csv: str | Path | None = None,
     failures_spreadsheet_escaped: bool = False,
-    nearleaf_audit: str | Path | None = None,
-    stem: str = "output-client",
 ) -> dict[str, object]:
-    """Write `<out_dir>/<stem>.csv` + `.xlsx` (and the failures file as CSV +
-    XLSX when given). Returns a small report."""
+    """Re-export saved CSVs for historical comparisons with no result contract."""
     from marketsrecon import provenance
 
-    input_paths = [Path(output_csv)]
-    input_paths += [Path(path) for path in (failures_csv, nearleaf_audit) if path is not None]
-    captured = provenance.capture_stage(input_paths)
+    inputs = [Path(output_csv)]
+    if failures_csv is not None:
+        inputs.append(Path(failures_csv))
+    captured = provenance.capture_stage(inputs)
     _, rows = read_csv(output_csv)
-    failure_rows = read_csv(failures_csv, spreadsheet_escaped=failures_spreadsheet_escaped)[1] if failures_csv is not None else None
-    report = write_client_files(out_dir, rows, failure_rows, stem=stem, nearleaf_audit=nearleaf_audit)
-    report_provenance = provenance.stage_lines("export", input_paths, captured=captured)
-    (Path(out_dir) / "export-report.md").write_text(
-        render_report(report) + "\n" + "\n".join(report_provenance), encoding="utf-8",
-    )
+    failures = read_csv(failures_csv, spreadsheet_escaped=failures_spreadsheet_escaped)[1] if failures_csv is not None else None
+    report = write_client_files(out_dir, rows, failures)
+    _write_report(Path(out_dir), report, inputs, captured)
     return report
 
 
@@ -362,22 +368,17 @@ def render_report(report: dict[str, object]) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m marketsrecon.export",
-        description="Write the client-facing CSV + XLSX from an output.csv (deterministic).",
+        description="Write the client-facing CSV and XLSX from authoritative results.",
     )
-    parser.add_argument("--output", required=True, type=Path, help="output.csv (any version)")
+    parser.add_argument("--results", required=True, type=Path, help="validated reconciled results.json")
     parser.add_argument("--out-dir", required=True, type=Path)
-    parser.add_argument("--failures", type=Path, help="failures-client.csv to re-write alongside (BOM + xlsx)")
-    parser.add_argument("--failures-spreadsheet-escaped", action="store_true", help="decode a failures CSV written using the current spreadsheet-safe encoding")
-    parser.add_argument("--nearleaf-audit", type=Path, help="reconcile-nearleaf-audit.csv of a pre-2026-10 reconcile, to annotate its near-leaf survivors")
     parser.add_argument("--stem", default="output-client", help="file stem for the client output (default output-client)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    report = export(
-        args.output, args.out_dir, failures_csv=args.failures, failures_spreadsheet_escaped=args.failures_spreadsheet_escaped, nearleaf_audit=args.nearleaf_audit, stem=args.stem
-    )
+    report = export(args.results, args.out_dir, stem=args.stem)
     print(render_report(report))
     return 0
 
