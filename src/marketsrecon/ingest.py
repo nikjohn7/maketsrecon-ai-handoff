@@ -10,11 +10,14 @@ import shutil
 import subprocess
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import pdfplumber
+import pypdfium2
 import requests
 import trafilatura
 from htmldate import find_date
@@ -120,6 +123,8 @@ _MD_STRONG_BETWEEN_WORDS = re.compile(r"(?<=\w)(?:\*\*|__)(?=\w)")  # "**Title**
 _MD_STRONG = re.compile(r"\*\*|__")
 _MD_EMPHASIS = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!<>|$~])")
+
+_PDFIUM_LOCK = Lock()  # PDFium cannot validate simultaneous renders in multiple threads.
 
 PRINTED_PDF_NAME = "printed.pdf"
 PRINT_NAVIGATION_TIMEOUT_MS = 60_000
@@ -607,8 +612,10 @@ def print_url_to_pdf(
     load, and the network-idle wait is best-effort (analytics beacons keep
     some pages from ever going idle).
 
-    For a saved capture, resolve assets against its source URL, allow only
-    image requests, and return the URLs of images that failed to load.
+    For a saved capture, prevent captured scripts from navigating away,
+    resolve assets against its source URL, allow only image requests, and
+    return the URLs of images that failed to load. A blank saved render
+    raises before publishing an output PDF.
     """
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -649,9 +656,12 @@ def print_url_to_pdf(
                     markup, re.IGNORECASE | re.DOTALL,
                 )
                 offset = opening.end()
-                base = f'<base href="{html_lib.escape(url, quote=True)}">'
+                head = (
+                    """<meta http-equiv="Content-Security-Policy" content="script-src 'none'">"""
+                    f'<base href="{html_lib.escape(url, quote=True)}">'
+                )
                 page.set_content(
-                    markup[:offset] + base + markup[offset:],
+                    markup[:offset] + head + markup[offset:],
                     wait_until="domcontentloaded",
                     timeout=PRINT_NAVIGATION_TIMEOUT_MS,
                 )
@@ -661,15 +671,19 @@ def print_url_to_pdf(
                 )
             except PlaywrightTimeoutError:
                 pass
-            dismiss_consent_dialogs(page, playwright_error=PlaywrightError)
-            if saved_html is not None:
-                # Saved consent overlays can depend on external scripts for dismissal.
+            if saved_html is None:
+                dismiss_consent_dialogs(page, playwright_error=PlaywrightError)
+            else:
+                # A saved consent button can submit a form and navigate away.
                 page.add_style_tag(content="""
                     #onetrust-consent-sdk, #__tealiumGDPRecModal, .cti-cookie-bar,
+                    #modalCookies, #gateway-modal, body > .modal-backdrop,
+                    body > .fsi-modal-mask[data-modal-mask],
                     #geo-snippet:has([aria-modal="true"]),
                     #default-snippet:has([aria-modal="true"]) {
                         display: none !important;
                     }
+                    body.modal-open { overflow: visible !important; padding-right: 0 !important; }
                     img, svg, canvas { max-width: min(100%, 190mm) !important; height: auto; }
                     /* Fit the captured allocation matrix without horizontal scrolling. */
                     .cti-market-table .elementor-widget-container:has(> table) {
@@ -710,8 +724,20 @@ def print_url_to_pdf(
                         .map(img => img.currentSrc || img.src)
                         .filter(Boolean)"""
                 ))
-            page.pdf(path=str(output_path), format="A4", print_background=True)
+            pdf_bytes = page.pdf(
+                path=str(output_path) if saved_html is None else None,
+                format="A4",
+                print_background=True,
+            )
             if saved_html is not None:
+                with _PDFIUM_LOCK, pypdfium2.PdfDocument(pdf_bytes) as document:
+                    for pdf_page in document:
+                        with closing(pdf_page), closing(pdf_page.render()) as bitmap:
+                            if any(low < 255 for low, _ in bitmap.to_pil().getextrema()):
+                                break
+                    else:
+                        raise ValueError("Saved HTML rendered a blank PDF")
+                output_path.write_bytes(pdf_bytes)
                 return tuple(sorted(failed_images))
         finally:
             browser.close()

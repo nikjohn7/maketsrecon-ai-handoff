@@ -88,9 +88,12 @@ class IngestTest(unittest.TestCase):
             markup = (
                 '<!-- <head> --><!DOCTYPE html><html><head>'
                 '<base href="https://capture.test/"></head>'
-                '<body><div id="onetrust-consent-sdk">Consent overlay</div>'
+                '<body><div id="onetrust-consent-sdk">Consent overlay'
+                '<form action="https://capture.test/consent">'
+                '<button>Accept</button></form></div>'
                 '<h1>Saved report</h1><a href="notes.html">Notes</a>'
-                f'<img loading="lazy" src="{svg}"><img src="{broken}"></body></html>'
+                f'<img loading="lazy" src="{svg}"><img src="{broken}">'
+                "<script>document.querySelector('h1').remove()</script></body></html>"
             )
             html.write_text(markup, encoding="utf-8")
 
@@ -114,6 +117,27 @@ class IngestTest(unittest.TestCase):
                     ["https://source.test/research/notes.html"],
                     [link["uri"] for link in page.hyperlinks],
                 )
+
+    def test_print_saved_html_rejects_a_blank_pdf(self) -> None:
+        from playwright.sync_api import Error as PlaywrightError
+
+        with tempfile.TemporaryDirectory() as directory:
+            html = Path(directory) / "capture.html"
+            pdf = Path(directory) / "capture.pdf"
+            html.write_text(
+                '<html><body style="color:white;background:white">Invisible text</body></html>',
+                encoding="utf-8",
+            )
+
+            try:
+                with self.assertRaisesRegex(ValueError, "rendered a blank PDF"):
+                    print_url_to_pdf("https://source.test/report.html", pdf, saved_html=html)
+            except PlaywrightError as exc:
+                if "Executable doesn't exist at" in str(exc):
+                    self.skipTest("Chromium is absent; run python -m playwright install chromium")
+                raise
+
+            self.assertFalse(pdf.exists())
 
     def test_read_url_unwraps_to_target_url(self) -> None:
         raw = "read://https_www.example.com/?url=https%3A%2F%2Fexample.com%2Foutlook.html"

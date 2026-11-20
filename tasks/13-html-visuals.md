@@ -1,6 +1,6 @@
 # Task 13 - Visual evidence for HTML-original sources
 
-Status: COMPLETE. All Task 13 acceptance checks passed on 2026-11-19.
+Status: COMPLETE. Follow-up checks passed on 2026-11-20.
 Milestone: preparation for the 105-source run.
 
 **Working rule:** do the smallest change that meets "Done when". Reuse
@@ -39,8 +39,8 @@ with a headless browser.
 2. **Render the 51 sources.**
    - Render every `HTML` row with status `FIRST_PASS_CANDIDATE` in
      `outputs/prebuild-intake-2026-11-14/source-readiness.csv`.
-   - Write the PDFs to `../pre-build/Q4_2026_rendered/` (private; never
-     committed).
+   - Write PDFs to the private `marketsRecon/pre-build/Q4_2026_rendered/`
+     directory outside the repository.
    - Record per source: render time, PDF SHA-256, page count, and images that
      failed to load.
 3. **105 source list.**
@@ -87,14 +87,15 @@ manifest SHA-256 values. The actual source URL came from each saved HTML
 header. For HSBC the manifest URL was a tracking wrapper, so its rendered
 base uses the publisher URL recorded in the capture.
 
-The private deliverables are in `../pre-build/Q4_2026_rendered/` relative to
+The initial private deliverables were in `../pre-build/Q4_2026_rendered/` relative to
 the Task 13 worktree. `render-audit.json` records the render timestamp,
 elapsed time, SHA-256, page count and unloaded image URLs per HTML source
 and the inventory result for every pair. `sources.csv` pairs the 105 supplied
 Markdown files with the original or rendered PDFs. HTML notes record the
 Melbourne render date and the possibility of changes since the capture.
-All 51 PDFs rendered. The audit logs 86 unloaded image references across
-23 of them.
+The initial pass wrote 51 PDFs. The follow-up below corrected three blank
+files that had been counted as success. The initial audit logged 86 unloaded
+image references across 23 files.
 
 | Original format | Markdown+PDF pairs | PDF pages | Flagged pages |
 | --- | ---: | ---: | ---: |
@@ -148,3 +149,74 @@ were visible without covering overlays in the reviewed sections.
 
 Completion evidence is recorded in this brief under the user's parallel
 work rule. No product model calls were made.
+
+## Follow-up evidence (2026-11-20)
+
+The private output directory moved to
+`/Users/nikhil/Documents/nik-coding/marketsRecon/pre-build/Q4_2026_rendered/`.
+`sources.csv` and `render-audit.json` now point to that location. All 105
+referenced PDF hashes matched across the move. Only the three blank PDFs
+were then regenerated. The other 102 referenced PDF hashes still match.
+
+Each of the three 661-byte PDFs was reproduced offline. Amundi and First
+Sentier consent clicks submitted captured forms and Chromium replaced the
+article with an error page. VanEck's captured CDN redirect navigated away
+before printing. The saved renderer now blocks page scripts, hides the
+observed consent overlays without clicking and verifies the printed pixels
+before writing a PDF. A wholly white render raises an explicit error. For
+a failed retry, the private source list retains the row with empty
+`pdf_file` and a Markdown-only note, and the audit records `render_error`.
+All three retries succeeded. The audit records the previous blank hash
+alongside each replacement's metadata.
+
+| Source | Rendered pages | Flagged pages | Visual check |
+| --- | ---: | ---: | --- |
+| Amundi (16) | 8 | 4 | IMF growth bars and the weekly market dashboard are visible on physical pages 4 and 5. Those pages are outside the current inventory shortlist. |
+| VanEck (106) | 40 | 11 | Article heading and investment commentary verified on pages 22 and 25. The capture has a video thumbnail and no article chart. Two image requests failed and are in the audit. |
+| First Sentier (114) | 10 | 1 | Article heading and commentary visible on pages 5 and 6. The three performance panels hold text and no figures. The two inactive panels stay hidden in the PDF, and their substantive text is in the supplied Markdown. |
+
+Spot-checks of the existing PDFs against the saved HTML found no missing
+content figures that required rerendering.
+
+- **Morgan Stanley (71, 10 pages).** Page 4 shows a failed inline
+  `GHC.png` image. Of 29 audit strings, six repeat a relative URL in
+  absolute form. The other failures concern navigation, related items,
+  consent, branding or the hero. A direct HTTP/1.1 request to the exact
+  saved image URL returned PNG bytes. Opening it confirmed a conference
+  panel photo with no chart or data table.
+- **UBS (125, 57 pages).** The featured photo and summary are visible on
+  pages 36–37. Navigation, preferences and footer account for most of the
+  length. The saved article links separately to English and German PDFs on
+  pages 38–39. The supplied HTML contains no content chart or table.
+- **Triodos (104 and 105, 47 pages each).** Both saved articles show the
+  article text and scenic images. The related-outlook images are visible
+  on pages 8 and 10. Sharing links, menus and footer account for most of the
+  length. The supplied captures contain no content charts or tables.
+
+### Commands and results
+
+- The Python hook required the offline `uv --offline venv --python
+  /Users/nikhil/.local/share/uv/python/cpython-3.11-macos-aarch64-none/bin/python3.11
+  --seed .venv` setup. The cached dev dependency install and the offline
+  editable pip install succeeded. `.venv/bin/python -m pip check` found no
+  broken requirements.
+- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/relocate.py`
+  moved 51 generated PDFs, rewrote both metadata files and verified all 105
+  referenced hashes before and after the move.
+- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/retry_blank.py`
+  rerendered only rows 16, 106 and 114, then ran
+  `pdfinventory.flagged_pages` for each. It verified all 102 unaffected
+  PDF hashes. The updated audit lists 687 flagged pages across 1,605
+  physical pages, with 387 flagged pages from HTML renders and 300 from
+  originals. It lists 75 failed image references.
+- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/followup_verify.py`
+  loaded all 105 rows with `marketsrecon.run.load_sources`, verified all
+  PDF hashes and checked that every one of the 51 rendered PDFs has
+  visible content. The three recovered articles and the spot-checked
+  sources were also inspected using `pdftotext -layout`, pypdfium2 and
+  opened page images.
+- `.venv/bin/python -m pytest` passed 1,033 tests with no skips, including
+  rejection of a synthetic white-on-white page before output is written.
+  Independent code review and `git diff --check` passed.
+
+The product model call count was zero.
