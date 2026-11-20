@@ -139,21 +139,23 @@ quality. A failed call degrades every source to `unchecked` in
 `preflight.parse_content_verdicts`. No template vars. Inputs (appended JSON):
 `sources[]` with `index`, `firm`, `expected_title`, `snapshot_head`.
 
-### `summarize_digest.md` - v1.1 (2026-11-19)
+### `summarize_digest.md` - v1.2 (2026-11-20)
 
-The digest stage reads a native document and its rolling memory for themes.
+The digest stage uses rolling memory to locate themes and verifies claims
+and their relationships in the native document.
 `kept_calls` contains the reconciled results that retain passages from that
 document. The application writes the stance, review status and resolution
 from those results. Parsed by `summarize.parse_digest`. Default
 `claude/claude-sonnet-5-5/medium`.
 
-### `summarize_firm_page.md` - v1.2 (2026-11-19)
+### `summarize_firm_page.md` - v1.3 (2026-11-20)
 
 The firm-page stage reads digest themes and the firm's reconciled results.
 `final_calls` includes every result, with its recorded review, resolution
-and passages. The page keeps unresolved results visible and preserves
-distinct scopes. The application records the results content version with
-each page. Parsed by `summarize.parse_firm_page`. Default
+and passages. The 500–800-word page keeps unresolved results visible, preserves
+distinct scopes and uses only source-stated relationships. The application
+records the results content version with each page. Parsed by
+`summarize.parse_firm_page`. Default
 `claude/claude-sonnet-5-5/high`.
 
 ### `crosscheck_conflicts.md` - DEFERRED (not packaged) - v1.1 (2026-10-25)

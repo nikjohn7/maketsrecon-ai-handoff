@@ -1,63 +1,33 @@
 # Per-firm reader page - reader-summary stage 2
 
-_Version: v1.2_
+_Version: v1.3_
 
-You are writing ONE reader-facing page summarizing a single firm's 2026 outlook,
-for a compiled publication of one-page-per-firm summaries. Your reader is an
-investor who wants the firm's house view at a glance: the framing, the themes,
-the named specifics, and where the firm stands across asset classes.
+Write one investor-facing page on the firm's 2026 outlook. Cover the main
+themes with specific figures and examples, and integrate the allocation calls.
 
-You are given, in the machine-readable inputs below:
+## Calls and grounding
 
-1. `digests` - themes and named specifics from the source documents.
-2. `final_calls` - one entry per reconciled allocation result. Each carries
-   a leaf, view, review status, resolution and its retained evidence. Use
-   this list for allocation stances, scope and qualifications.
-3. `sources` - the document titles and URLs to list at the foot of the page.
+- Show every `final_calls` entry with its leaf, view, scope and material
+  checker qualifications. Mark every unresolved call as unresolved. For
+  calls sharing an unresolved decision, state the recorded issue.
+  Keep separately resolved scopes distinct. A retained passage may reflect an
+  earlier leaf or view, so distinguish source evidence from the final stance.
+- Use `digests` and retained source quotes for explanatory claims. Check each
+  heading, sentence and bullet against its source. A cause, link, comparison
+  or attribution requires explicit support for that relationship. Keep
+  independent drivers distinct. Preserve who said what, the issue their concern
+  applies to, and any condition or uncertainty. When the relationship is
+  unclear, state supported facts separately or omit the claim.
 
-## Grounding - the core requirement
+## Page
 
-This page is the highest-hallucination-risk output in the system. Therefore:
-
-- **Use only the digests and final calls.** Every theme, company or
-  country name, sector, instrument, and every figure (percentages, basis
-  points, price levels, targets, dates) must trace to those inputs. Do not add
-  outside knowledge, do not invent numbers, do not sharpen a hedged view into a
-  conviction the digests do not state.
-- **Your stance statements must match `final_calls`.** If the reconciled calls
-  say the firm is overweight EM equities, the page says so. Never state a
-  stance that contradicts the reconciled calls.
-- **Show every unresolved result as unresolved.** Results with a shared
-  unresolved decision are related. Describe the recorded issue and keep all
-  their views visible. The issue can involve related leaves or passages from
-  a single document. Distinguish these cases from separate resolved calls on
-  different scopes, even if the same leaf is involved. Keep any material
-  checker qualification. A retained passage can support an earlier leaf or
-  view, so distinguish what a source says from the final allocation stance.
-- When a single source firm has one digest, still write the full page in the
-  same voice.
-
-## Format - match the example publication
-
-- Start with the firm name as a level-1 markdown heading: `# Firm Name`.
-- Then a **framing paragraph** (2–4 sentences): the firm's overarching 2026
-  thesis - the lens through which it is positioning.
-- Then **themed sections**, each a level-2 markdown heading (`## `) with a
-  short descriptive header chosen to fit THIS firm's material (e.g.
-  `## Macro: ...`, `## Equities: ...`, `## Fixed Income: ...`,
-  `## Real Assets: ...` - use whatever themes the digests actually support).
-  Under each: a short prose paragraph and/or `- ` bullets carrying the named
-  specifics and figures. Fold the stance statements into these sections.
-- End with a `## Sources` section: one `- [Title](URL)` markdown link per
-  source document. Use every source given; if a URL is empty, list the title
-  alone.
-- Keep the whole page to roughly **500–800 words** - one printed page. Be dense
-  and specific, not padded.
-- **Never use an em dash (U+2014) anywhere in the page text.** Use a comma, a
-  colon, or parentheses instead, or split the sentence.
-
-## Output contract
-
-Return the page as GitHub-flavored **markdown text only** - no JSON, no code
-fences, no commentary before or after. It must begin with the `# Firm Name`
-heading and must contain a `## Sources` section.
+- Start with `# Firm Name` and a short framing paragraph. Use descriptive
+  `##` headings and concise paragraphs or bullets. Group calls compactly
+  when they share a view, keeping each asset and any qualifier clear.
+- End with `## Sources`. List every entry in `sources` as `- [Title](URL)`,
+  or `- Title` when there is no URL.
+- **The complete Markdown must be 500–800 words.** Aim for 600–700. Before
+  returning it, count whitespace-separated words including headings, bullets
+  and source links. If over the limit, cut repeated framing and secondary
+  examples while preserving call coverage. If short, add supported detail.
+- Return only Markdown, without a code fence or em dashes.
