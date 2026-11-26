@@ -205,3 +205,63 @@ Independent review covered the prompts, run and replay, source-based
 dispositions and report. Findings were resolved. The user's final
 approval is pending before the 105-source run. The user will update
 `STATE.md` and `PRODUCT_PLAN.md` at merge.
+
+## Task 14b - follow-up comparison
+
+The user approved one six-source rerun on 2026-11-27 after the plan-only
+pass. The authorization covers the pinned inputs, the existing model
+settings and checker context off, and ends at reconciled export. The
+runner allows at most 70 launches and two repairs per logical request.
+The policy under test is commit `4468ec0`.
+
+The comparison protects the 21 matched decisions, five fixed anchors
+and 12 forecast controls from the first run, as well as the four
+specified uncertain calls. The recovery gate requires at least four
+of five targeted decisions to match and roughly 20 or fewer uncertain
+results. Record all six decision outcomes, explained stated differences,
+uncertain dispositions, review flags, launches and checks in the
+completion evidence. Stop and report if a gate fails.
+
+**Outcome (2026-11-27): acceptance failed.** The one approved rerun
+completed within the limit, and the lower uncertain count met the volume
+target. Two of five required recoveries passed. The sixth diagnostic
+decision also recovered. Five of 21 prior decisions regressed, with one
+additional exact-leaf change that preserves the assessment at a
+source-supported scope. Three of 12 forecast controls failed. Three of five
+protected anchors matched exactly and a fourth held in substance. Two of
+four specified uncertain decisions held in substance.
+
+| Measure | First comparison | Task 14b |
+| --- | ---: | ---: |
+| Reconciled rows | 141 | 125 |
+| Uncertain rows | 37 | 11 |
+| Review flags | 69 (48.9%) | 48 (38.4%) |
+| Model launches | 62 | 61 |
+| Repairs | 0 | 0 |
+
+Of the 37 former uncertain rows, nine stayed uncertain and two recovered a
+supported view. Five changed to unsupported directions and 21 ceased to
+appear as standalone propositions. Two additional rows entered the uncertain
+set. Of the 90 first-run stated rows, 83 kept the same source, leaf and view.
+The private audit covers all 90 and explains the seven scope or view changes.
+
+The six edited runtime prompts were 8.2% shorter. Independent review found
+and resolved wording issues in the prompts and final report. Both runs used
+the same six pinned source pairs, 12 input hashes, engine code, model
+settings, 49 extraction chunks, and checker context off. The private report,
+exact-source crosswalk and replay artifacts are under
+`../private-controls/task14/2026-11-27-v2/` relative to the product directory.
+
+| Command or check | Result |
+| --- | --- |
+| `.venv/bin/python -B scripts/check_seed_assets.py` | All 15 assets checked. |
+| `.venv/bin/python -B -m pytest -p no:cacheprovider -q` | 1,031 tests and 584 subtests passed. |
+| `MR_POC_ROOT=../../poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | All 24 qv3 checks passed. |
+| `.venv/bin/python -B -m marketsrecon.run --sources /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-27-v2/sources.csv --run-id task14 --out-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-27-v2/plan --ingest-only` | Confirmed 49 chunks and all 12 source pins. The separate plan-only request capture recorded the first-request hash and confirmed dispatch 71 blocks. Zero model launches. |
+| `.venv/bin/python -B -u /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-27-v2/operator.py live` | Fresh subscription billing preflight passed. Reconciled export completed with 61 successful attempts, 129 typed failure records, zero repairs, and reported usage for all 61. Wall duration 54m 54s. Actual expenditure is unknown. |
+| `.venv/bin/python -B -u /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-27-v2/operator.py replay` | 61 saved attempts and 21 artifacts matched with zero launches. A read-only follow-up confirmed four workbook cell-type and value comparisons and the authoritative content hash. |
+| `.venv/bin/python -B /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-27-v2/compare.py` | Both result files matched the six source identities and hashes. The private report and audit accounted for the comparison outcomes. |
+| `git diff --check` | Passed. |
+
+Task 14b stopped at this result under the one-pass instruction. The policy and
+trial evidence stay on the Task 14 branch for review.
