@@ -32,15 +32,16 @@ with a headless browser.
 
 1. **Render function.**
    - Reuse the steps of `ingest.print_url_to_pdf` for a local file: open the
-     saved HTML with a `<base href>` set to its source URL so relative images
-     load, scroll, and print to PDF.
+     saved HTML with a `<base href>` set to its source URL so relative images,
+     stylesheets and fonts can load, then scroll and print to PDF.
    - Add only one small function, or one parameter on the existing function.
    - Unit-test it with a synthetic local HTML file. Tests use no network.
 2. **Render the 51 sources.**
    - Render every `HTML` row with status `FIRST_PASS_CANDIDATE` in
      `outputs/prebuild-intake-2026-11-14/source-readiness.csv`.
-   - Write PDFs to the private `marketsRecon/pre-build/Q4_2026_rendered/`
-     directory outside the repository.
+   - Write PDFs to the private `../pre-build/Q4_2026_rendered/` directory,
+     relative to the primary product checkout root. Use that same root when
+     working from a task worktree.
    - Record per source: render time, PDF SHA-256, page count, and images that
      failed to load.
 3. **105 source list.**
@@ -156,7 +157,7 @@ work rule. No product model calls were made.
 ## Follow-up evidence (2026-11-20)
 
 The private output directory moved to
-`../pre-build/Q4_2026_rendered/` relative to the product repository.
+`../pre-build/Q4_2026_rendered/` relative to the primary product checkout root.
 `sources.csv` and `render-audit.json` now point to that location. All 105
 referenced PDF hashes matched across the move. Only the three blank PDFs
 were then regenerated. The other 102 referenced PDF hashes still match.
@@ -223,3 +224,18 @@ content figures that required rerendering.
   Independent code review and `git diff --check` passed.
 
 The product model call count was zero.
+
+## PR review follow-up (2026-11-27)
+
+- The render instructions now use the same private sibling directory as the
+  completed run, resolved from the primary product checkout root.
+- The saved HTML renderer allows linked stylesheets and fonts alongside
+  images. The offline Chromium test verifies that linked CSS affects the
+  printed PDF, the font request is allowed, and captured scripts and iframe
+  navigation are blocked. The blank-PDF check still passes. The private PDFs
+  were not rerendered.
+- `PYTHONPATH=src MR_POC_ROOT="$poc_root" "$project_python" -B scripts/check_qv3_acceptance.py`
+  used the primary checkout's virtual environment and the unchanged POC path.
+  All 1,033 unit tests, 584 subtests and 24 qv3 checks passed. The missing and
+  altered fixture checks failed as expected. The filesystem integrity check,
+  independent review and `git diff --check` passed.

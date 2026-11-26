@@ -613,9 +613,9 @@ def print_url_to_pdf(
     some pages from ever going idle).
 
     For a saved capture, prevent captured scripts from navigating away,
-    resolve assets against its source URL, allow only image requests, and
-    return the URLs of images that failed to load. A blank saved render
-    raises before publishing an output PDF.
+    resolve assets against its source URL, and allow only images,
+    stylesheets, and fonts. Return the URLs of images that failed to load.
+    A blank saved render raises before publishing an output PDF.
     """
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -633,7 +633,7 @@ def print_url_to_pdf(
                 context.route(
                     "**/*",
                     lambda route: route.continue_()
-                    if route.request.resource_type == "image"
+                    if route.request.resource_type in {"image", "stylesheet", "font"}
                     else route.abort(),
                 )
                 context.route_web_socket("**/*", lambda socket: socket.close())

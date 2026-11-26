@@ -74,9 +74,25 @@ def _synthetic_source_records() -> list[SourceRecord]:
 class IngestTest(unittest.TestCase):
     def test_print_saved_html_to_pdf(self) -> None:
         from playwright.sync_api import Error as PlaywrightError
+        from playwright.sync_api import Route
 
-        # Both image loads stay in the browser. The link tests the remote base
-        # URL without visiting it, including precedence over a saved base tag.
+        # Serve allowed requests in memory to exercise the browser route offline.
+        css_url = "https://source.test/research/report.css"
+        font_url = "https://source.test/research/fonts/capture.woff2"
+        allowed_requests: list[tuple[str, str]] = []
+
+        def serve_asset(route: Route) -> None:
+            request = route.request
+            allowed_requests.append((request.resource_type, request.url))
+            if request.url == css_url:
+                route.fulfill(content_type="text/css", body="""
+                    @font-face { font-family: Capture; src: url('fonts/capture.woff2'); }
+                    h1 { font-family: Capture, sans-serif; }
+                    figure::before { content: "Chart from stylesheet"; }
+                """)
+            else:
+                route.fulfill(status=404, headers={"access-control-allow-origin": "*"})
+
         svg = (
             "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
             "width='100' height='60'%3E%3Crect width='100' height='60'/%3E%3C/svg%3E"
@@ -87,30 +103,35 @@ class IngestTest(unittest.TestCase):
             pdf = Path(directory) / "capture.pdf"
             markup = (
                 '<!-- <head> --><!DOCTYPE html><html><head>'
-                '<base href="https://capture.test/"></head>'
+                '<base href="https://capture.test/">'
+                '<link rel="stylesheet" href="report.css"></head>'
                 '<body><div id="onetrust-consent-sdk">Consent overlay'
                 '<form action="https://capture.test/consent">'
                 '<button>Accept</button></form></div>'
                 '<h1>Saved report</h1><a href="notes.html">Notes</a>'
-                f'<img loading="lazy" src="{svg}"><img src="{broken}">'
+                f'<figure><img loading="lazy" src="{svg}"></figure><img src="{broken}">'
+                '<iframe src="away.html" style="display:none"></iframe>'
                 "<script>document.querySelector('h1').remove()</script></body></html>"
             )
             html.write_text(markup, encoding="utf-8")
 
             try:
-                failures = print_url_to_pdf(
-                    "https://source.test/research/report.html", pdf, saved_html=html
-                )
+                with patch.object(Route, "continue_", serve_asset):
+                    failures = print_url_to_pdf(
+                        "https://source.test/research/report.html", pdf, saved_html=html
+                    )
             except PlaywrightError as exc:
                 if "Executable doesn't exist at" in str(exc):
                     self.skipTest("Chromium is absent; run python -m playwright install chromium")
                 raise
 
             self.assertEqual((broken,), failures)
+            self.assertEqual([("stylesheet", css_url), ("font", font_url)], allowed_requests)
             self.assertEqual(markup, html.read_text(encoding="utf-8"))
             with pdfplumber.open(pdf) as document:
                 [page] = document.pages
                 self.assertIn("Saved report", page.extract_text())
+                self.assertIn("Chart from stylesheet", page.extract_text())
                 self.assertNotIn("Consent overlay", page.extract_text())
                 self.assertTrue(page.rects or page.images)
                 self.assertEqual(
