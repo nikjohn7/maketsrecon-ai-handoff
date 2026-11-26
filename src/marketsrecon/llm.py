@@ -171,6 +171,7 @@ def call_parsed(
     model: str | None = None,
     effort: str | None = None,
     max_repair_attempts: int = 2,
+    repair_format: str = "JSON",
     runner: Runner | None = None,
     template_vars: dict[str, Any] | None = None,
     parser: Callable[[str], Any],
@@ -178,8 +179,8 @@ def call_parsed(
 ) -> ParsedCallResult:
     """Like ``call`` but with a step-specific response parser (checker/arbiter).
 
-    The parser receives the raw stdout and must raise on contract violations;
-    the same JSON repair-retry loop applies.
+    The parser receives the response text and must raise on contract violations.
+    The repair prompt and final parse error name the expected ``repair_format``.
     """
     config = ENGINE_CONFIGS.get(engine)
     if config is None:
@@ -305,7 +306,7 @@ def call_parsed(
             last_error = str(exc)
             record["parse_error"] = {"type": type(exc).__name__, "message": last_error}
             persist("parse_error")
-            prompt = _repair_prompt(base_prompt, inputs, raw_response, last_error)
+            prompt = _repair_prompt(base_prompt, inputs, raw_response, last_error, repair_format=repair_format)
         except Exception as exc:
             record["parse_error"] = {"type": type(exc).__name__, "message": str(exc)}
             persist("parser_error")
@@ -323,7 +324,7 @@ def call_parsed(
             persist("success")
             return ParsedCallResult(payload, raw_response, engine, attempt, tuple(record_paths))
 
-    exc = LLMParseError(f"invalid LLM JSON after repair attempts: {last_error}")
+    exc = LLMParseError(f"invalid LLM {repair_format} after repair attempts: {last_error}")
     _attach_record_paths(exc, record_paths)
     raise exc
 
@@ -537,6 +538,8 @@ def _repair_prompt(
     inputs: dict[str, Any],
     raw_response: str,
     error: str,
+    *,
+    repair_format: str = "JSON",
 ) -> str:
     repair_inputs = {
         "original_inputs": inputs,
@@ -545,7 +548,7 @@ def _repair_prompt(
     }
     return (
         f"{base_prompt.rstrip()}\n\n"
-        "The previous response did not satisfy the JSON contract. "
-        "Return only corrected JSON.\n\n"
+        f"The previous response did not satisfy the {repair_format} contract. "
+        f"Return only corrected {repair_format}.\n\n"
         f"{json.dumps(repair_inputs, ensure_ascii=False, indent=2, sort_keys=True)}\n"
     )

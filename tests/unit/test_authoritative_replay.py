@@ -57,8 +57,8 @@ def test_recorded_judgment_and_named_input_drift_are_rejected(tmp_path, tamper):
 def test_only_the_two_expected_new_record_files_are_allowed(tmp_path, monkeypatch):
     old = {name: "same" for name in replay.EXPECTED_LEGACY_FILES}
     new = {**old, **{name: {} for name in replay.NEW_FILES}}
-    monkeypatch.setattr(replay, "comparison_files", lambda root: old if root.name == "old" else new)
-    assert replay.compare_outputs(tmp_path / "old", tmp_path / "new") == 27
+    monkeypatch.setattr(replay, "comparison_files", lambda root, directories: old if root.name == "old" else new)
+    assert replay.compare_outputs(tmp_path / "old", tmp_path / "new") == 19
     new["deliverables/unexpected.csv"] = "new content"
     with pytest.raises(RecordingError, match="file set"):
         replay.compare_outputs(tmp_path / "old", tmp_path / "new")
@@ -67,14 +67,14 @@ def test_only_the_two_expected_new_record_files_are_allowed(tmp_path, monkeypatc
 def test_any_legacy_output_delta_fails(tmp_path, monkeypatch):
     old = {name: "saved" for name in replay.EXPECTED_LEGACY_FILES}
     new = {**old, "control/output.csv": "changed", **{name: {} for name in replay.NEW_FILES}}
-    monkeypatch.setattr(replay, "comparison_files", lambda root: old if root.name == "old" else new)
+    monkeypatch.setattr(replay, "comparison_files", lambda root, directories: old if root.name == "old" else new)
     with pytest.raises(RecordingError, match="legacy output mismatch"):
         replay.compare_outputs(tmp_path / "old", tmp_path / "new")
 
 
 def patch_attempt_count():
     from unittest.mock import patch
-    return patch.object(replay, "EXPECTED_ATTEMPTS", 1)
+    return patch.multiple(replay, EXPECTED_ATTEMPTS=1, EXPECTED_SUMMARY_ATTEMPTS=0)
 
 
 def test_equally_incomplete_attempt_sets_are_rejected(tmp_path):
@@ -87,7 +87,7 @@ def test_equally_incomplete_attempt_sets_are_rejected(tmp_path):
 
 def test_equally_incomplete_output_sets_are_rejected(tmp_path, monkeypatch):
     files = {"control/output.csv": "same"}
-    monkeypatch.setattr(replay, "comparison_files", lambda root: files if root.name == "old"
+    monkeypatch.setattr(replay, "comparison_files", lambda root, directories: files if root.name == "old"
                         else {**files, **{name: {} for name in replay.NEW_FILES}})
     with pytest.raises(RecordingError, match="file set"):
         replay.compare_outputs(tmp_path / "old", tmp_path / "new")

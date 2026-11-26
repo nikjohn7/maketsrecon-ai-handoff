@@ -9,11 +9,12 @@ from unittest.mock import patch
 
 import pytest
 
-from marketsrecon import preflight, reconcile, run, sharedevidence, summarize
+from marketsrecon import llm, preflight, reconcile, results as rc, run, sharedevidence, summarize
 from marketsrecon.csvio import write_csv
 from marketsrecon.recording import RecordingContext, RecordingError, jsonable
 from marketsrecon.schemas import CandidateCall, SourceInfo
 from marketsrecon.taxonomy import load_taxonomy
+from tests.results_support import SyntheticBuilder
 from tests.unit.test_run import _echoed_candidate, _ingested_md, _md_source, _passing_verdicts
 from tests.unit.test_reconcile import _row, _nl_row
 
@@ -52,9 +53,14 @@ def _invoke(stage, root, runner, context):
         clusters = reconcile.build_clusters(rows, reconcile.generate_candidates(rows, taxonomy), taxonomy)
         return reconcile.nearleaf_verdicts(clusters, **kwargs)
     if stage == "digest":
-        return summarize.digest_source(summarize.RunSource("s1", "Synthetic", "Synthetic outlook", "", "", ingested.native_source_path, "ledger", ()), **kwargs)
+        doc = SyntheticBuilder().document("test", "Synthetic", pdf=False)
+        memory = root / "memory.md"
+        chunks = root / "chunks.json"
+        memory.write_text("ledger")
+        chunks.write_text("[]")
+        return summarize.digest_source(summarize.RunSource(doc, ingested.native_source_path, memory, chunks, ()), **kwargs)
     if stage == "firm_page":
-        return summarize.write_firm_page("Synthetic", [], [], **kwargs)
+        return summarize.write_firm_page("Synthetic", [], [], [], **kwargs)
     raise AssertionError(stage)
 
 
@@ -105,6 +111,23 @@ def test_every_stage_records_every_attempt(stage, mode, tmp_path):
         module, name = records[-1]["parser"].rsplit(".", 1)
         parser = getattr(importlib.import_module(module), name)
         assert jsonable(parser(records[-1]["response_text"])) == records[-1]["parsed_payload"]
+
+
+def test_firm_page_reports_markdown_error_when_repairs_are_exhausted(tmp_path):
+    context = RecordingContext("stages", tmp_path / "records", "firm_page")
+    responses = iter(["missing heading", "still missing heading", "# Synthetic"])
+
+    def runner(command, prompt):
+        return subprocess.CompletedProcess(command, 0, next(responses), "")
+
+    with pytest.raises(llm.LLMParseError) as error:
+        _invoke("firm_page", tmp_path, runner, context)
+
+    records = [json.loads(path.read_text()) for path in error.value.record_paths]
+    assert [record["attempt"] for record in records] == [1, 2, 3]
+    assert all(record["status"] == "parse_error" for record in records)
+    detail = "firm page must contain a `## Sources` section"
+    assert str(error.value) == f"invalid LLM Markdown after repair attempts: {detail}"
 
 
 def test_multisource_grouping_shared_gate_index_and_source_artifacts(tmp_path):
@@ -173,16 +196,22 @@ def test_independent_reconcile_recording_and_provenance(tmp_path):
 @pytest.mark.parametrize("current_directory", [False, True])
 def test_independent_summarize_records_and_stage_provenance(tmp_path, monkeypatch, current_directory):
     run_dir = tmp_path / "synthetic"
-    source_dir = tmp_path / "work" / "synthetic" / "s1"
+    build = SyntheticBuilder()
+    doc = build.document("test", "Synthetic", pdf=False)
+    build.result(doc.firm, "US Equities", "O", [build.call(doc, "US Equities", "O", QUOTE,
+        match_basis="unverified", outcome="no_pdf", found=())])
+    results_path = tmp_path / "results.json"
+    results_path.write_text(rc.dumps(build.finish()))
+    run_dir.mkdir()
+    source_dir = tmp_path / "work" / "synthetic" / doc.source_id
     source_dir.mkdir(parents=True)
     native = source_dir / "native.md"
-    native.write_text(QUOTE)
+    native.write_text("test source")
     memory = source_dir / "memory.md"
     chunks = source_dir / "chunks.json"
     memory.write_text("# Synthetic - Synthetic outlook  (s1)\n")
     chunks.write_text(json.dumps([{"source_path": str(native)}]))
-    source_csv = write_csv(run_dir / "output.csv", reconcile.OUTPUT_COLUMNS, [_row(firm="Synthetic", source="Synthetic outlook").raw], spreadsheet_safe=False)
-    digest_hashes = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (source_csv, memory, chunks, native)}
+    digest_hashes = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (results_path, memory, chunks, native)}
     stages = []
 
     def runner(command, prompt):
@@ -198,11 +227,11 @@ def test_independent_summarize_records_and_stage_provenance(tmp_path, monkeypatc
     pages = tmp_path / "pages"
     if current_directory:
         monkeypatch.chdir(run_dir)
-    summarize.run_digests(Path(".") if current_directory else run_dir, digests, runner=runner)
+    summarize.run_digests(Path(".") if current_directory else run_dir, results_path, digests, runner=runner)
     if current_directory:
         pages.mkdir()
         monkeypatch.chdir(pages)
-    summarize.run_firmpages(digests, [source_csv], Path(".") if current_directory else pages, runner=runner)
+    summarize.run_firmpages(digests, results_path, Path(".") if current_directory else pages, runner=runner)
     assert stages == ["digest", "firm_page"]
     for stage, directory in [("digest", digests), ("firm_page", pages)]:
         report = (directory / "provenance" / f"{stage}.md").read_text()

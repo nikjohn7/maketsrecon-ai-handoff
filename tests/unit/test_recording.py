@@ -96,7 +96,7 @@ def test_repairs_are_individual_attempts_with_shared_call_id(setup_call):
 
 
 def test_exhausted_repairs_are_all_recorded(setup_call):
-    with pytest.raises(llm.LLMParseError):
+    with pytest.raises(llm.LLMParseError, match="invalid LLM JSON after repair attempts: Expecting value"):
         invoke(setup_call, ["bad", "still bad"], max_repair_attempts=1)
     index, saved = records(setup_call[1])
     assert index["record_count"] == 2
