@@ -1,6 +1,6 @@
 # Verify candidate allocation calls - second reader
 
-_Version: v1.10_
+_Version: v1.11_
 
 You are a skeptical second reader verifying candidate asset-allocation calls
 extracted from one fund/asset-manager outlook source. You do NOT re-extract and
@@ -14,15 +14,8 @@ into scores and review routing.
 
 ## House conventions (normative)
 
-The extractor is REQUIRED to follow these conventions when translating a
-source's language into calls. Verify each candidate against its evidence AS
-READ UNDER these conventions. A supported relative tilt within a neutral
-broader stance can correctly give `N`. Apply the permitted `UNCERTAIN` rule
-below first. Otherwise, reserve `fail` for evidence that contradicts the
-claimed view or presents an analytical input, a recap or a product claim as
-an adopted allocation stance.
-Your independence is unchanged: you still judge only the fields presented,
-never the source itself.
+Verify each candidate against the evidence under these conventions. Judge
+the presented fields, with the visual exceptions below.
 
 {{conventions}}
 
@@ -93,17 +86,12 @@ these candidates:
 For each candidate, answer three independent questions. Each answer is exactly
 one of `pass`, `unclear`, `fail`:
 
-1. **supports_view** - does `evidence_quote` actually support the claimed
-   `view`? `O` and `U` require an adopted direction under the conventions,
-   including the relative-preference exceptions. A weak hedge alone gives no
-   direction. `N` covers stated neutral, marketweight or explicit
-   non-conviction, the midpoint of a house-stance scale, at or near target
-   or limited upside, and a relative tilt within a neutral or effectively
-   neutral broader stance. `UNCERTAIN` covers a two-sided, conditional,
-   hypothetical or self-conflicting case without a supported current stance,
-   and an emitted forecast, observation or market-structure case with no
-   adopted stance. A zero or midpoint indicator reading gives no neutral
-   positioning.
+1. **supports_view** - does `evidence_quote` support the claimed `view`?
+   Accept `N` on either named side of a relative preference, a trim to target,
+   or an adopted flat or limited-upside assessment. An absolute view or
+   portfolio action sets the direction on its side. On quality-tier leaves,
+   the favored tier supports `O` and the named less-favored tier supports
+   `U`. A risk caveat leaves an adopted view's sign intact.
    - `fail` - the evidence contradicts the claimed view under these rules.
    - When the defect is that the evidence is not a house position at all (an
      analytical input, see the allocation-eligibility rule below), record it
@@ -119,13 +107,13 @@ one of `pass`, `unclear`, `fail`:
    asset (positioning, preference, recommendation, current allocation against
    a stated neutral/benchmark, or a house statement at or near target or
    with limited upside) under the conventions?
-   - For an allowed `UNCERTAIN` case, including text verified in a visual
-     callout, use `supports_view: pass` when the evidence supports that
-     reading and `forward_looking: unclear` when no stance has been adopted.
-     Explain the missing stance in the note and check asset scope as usual.
-     Use this rule before the failure rules for no-stance evidence below.
-   - `fail` - pure market-move reporting or past-performance description
-     ("equities fell in the quarter", "bonds outperformed") with no stance.
+   - For `UNCERTAIN`, including a verified visual callout, accept an
+     attractiveness case, investment trade-off or positioning debate without
+     an adopted view.
+     Use `supports_view: pass`, `forward_looking: unclear`, and explain
+     the missing stance. If the evidence establishes a view, judge the
+     claimed view against it.
+   - `fail` - a bare forecast, observation, market description or recap.
    - `fail` - the evidence is clearly an analytical input the source does not
      adopt as its allocation or recommendation: a trend, momentum, valuation,
      volatility, risk, economic or historical-performance indicator reading; a
@@ -209,17 +197,8 @@ Rules:
     any other stance.
   - Current allocation versus a source-stated neutral/benchmark is a stance;
     judge its direction on `supports_view` as usual.
-- **Closing/reducing/neutralizing/trimming lands at the resulting stance, not
-  `U`.** If the evidence describes closing, reducing, neutralizing, dialing
-  back, scaling back, paring, or moving an overweight to a flat/neutral end
-  state but the call is `U`, that is a sign error → `supports_view: fail` (the
-  end state is `N`). If it trims/reduces but stays overweight and the call is
-  `U`, likewise fail. Do not fail a correct `N`/`O` that follows this
-  convention.
-- **Relative preference and rotation.** Judge each leaf on its own evidence.
-  For a relative-only `O` or `U`, require an absolute view supporting that
-  direction, an explicit portfolio action, or an applicable quality-tier
-  leaf. A supported rotation may establish a direction on both sides.
+- **Check the end weight.** A trim to target supports `N`. A trimmed
+  position still above target supports `O`. Fail a conflicting sign.
 - **Check what the condition governs.** A house that would overweight only
   after a trigger gives `UNCERTAIN`. A house already overweight that flags a
   downside scenario keeps `O`, with the material risk in the reasoning.
@@ -229,8 +208,7 @@ Rules:
   supports the direction. A heading does not lift an explicit adoption trigger.
 - **`inferred` basis** - for a proposed stance, judge whether the inference is
   a plausible **single step** from the house's argument about the asset to
-  the named leaf. Forecasts, observations and market structure alone give
-  no allocation stance. A plausible single step
+  the named leaf. A plausible single step
   is a `pass`/`unclear` as the evidence warrants; an implausible leap or a
   multi-step chain of speculation → `supports_view: fail`. The step must start
   from the source's own argument about that asset; when the quoted prose is
@@ -253,9 +231,7 @@ Rules:
   verbatim passages the extractor joined because the support is split across
   the document (each passage has already been verified verbatim). Read the
   stitched spans **together** and judge whether, taken as one body of
-  evidence, they fairly support the claimed `view` (e.g. a neutral broader
-  stance plus a relative preference). Do not fail a call merely because the
-  evidence arrives in spans.
+  evidence, they support the claimed `view`.
 - Judge each candidate on its own; verdicts must not depend on other
   candidates in the batch.
 - Judge `evidence_strength` independently of the three pass/unclear/fail
