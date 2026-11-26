@@ -10,11 +10,14 @@ import shutil
 import subprocess
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import pdfplumber
+import pypdfium2
 import requests
 import trafilatura
 from htmldate import find_date
@@ -120,6 +123,8 @@ _MD_STRONG_BETWEEN_WORDS = re.compile(r"(?<=\w)(?:\*\*|__)(?=\w)")  # "**Title**
 _MD_STRONG = re.compile(r"\*\*|__")
 _MD_EMPHASIS = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!<>|$~])")
+
+_PDFIUM_LOCK = Lock()  # PDFium cannot validate simultaneous renders in multiple threads.
 
 PRINTED_PDF_NAME = "printed.pdf"
 PRINT_NAVIGATION_TIMEOUT_MS = 60_000
@@ -596,7 +601,9 @@ def create_snapshot(
     )
 
 
-def print_url_to_pdf(url: str, output_path: Path) -> None:
+def print_url_to_pdf(
+    url: str, output_path: Path, *, saved_html: Path | None = None
+) -> tuple[str, ...] | None:
     """Capture a rendered web page as a paginated PDF via headless chromium.
 
     Screen CSS is emulated (print stylesheets often hide the page's graphics),
@@ -604,23 +611,90 @@ def print_url_to_pdf(url: str, output_path: Path) -> None:
     printed page, the page is scrolled once so lazy-loaded images actually
     load, and the network-idle wait is best-effort (analytics beacons keep
     some pages from ever going idle).
+
+    For a saved capture, prevent captured scripts from navigating away,
+    resolve assets against its source URL, and allow only images,
+    stylesheets, and fonts. Return the URLs of images that failed to load.
+    A blank saved render raises before publishing an output PDF.
     """
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
     from playwright.sync_api import sync_playwright
 
+    failed_images: set[str] = set()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
-            page = browser.new_page()
-            page.goto(url, wait_until="load", timeout=PRINT_NAVIGATION_TIMEOUT_MS)
+            if saved_html is None:
+                page = browser.new_page()
+                page.goto(url, wait_until="load", timeout=PRINT_NAVIGATION_TIMEOUT_MS)
+            else:
+                context = browser.new_context(service_workers="block")
+                context.route(
+                    "**/*",
+                    lambda route: route.continue_()
+                    if route.request.resource_type in {"image", "stylesheet", "font"}
+                    else route.abort(),
+                )
+                context.route_web_socket("**/*", lambda socket: socket.close())
+                page = context.new_page()
+                page.on(
+                    "requestfailed",
+                    lambda request: failed_images.add(request.url)
+                    if request.resource_type == "image" else None,
+                )
+                page.on(
+                    "response",
+                    lambda response: failed_images.add(response.url)
+                    if response.request.resource_type == "image" and response.status >= 400
+                    else None,
+                )
+                markup = saved_html.read_text(encoding="utf-8-sig")
+                opening = re.match(
+                    r"(?:\s+|<!--.*?-->|<!doctype[^>]*>|<html\b[^>]*>)*"
+                    r"(?:<head\b[^>]*>)?",
+                    markup, re.IGNORECASE | re.DOTALL,
+                )
+                offset = opening.end()
+                head = (
+                    """<meta http-equiv="Content-Security-Policy" content="script-src 'none'">"""
+                    f'<base href="{html_lib.escape(url, quote=True)}">'
+                )
+                page.set_content(
+                    markup[:offset] + head + markup[offset:],
+                    wait_until="domcontentloaded",
+                    timeout=PRINT_NAVIGATION_TIMEOUT_MS,
+                )
             try:
                 page.wait_for_load_state(
                     "networkidle", timeout=PRINT_NETWORK_IDLE_TIMEOUT_MS
                 )
             except PlaywrightTimeoutError:
                 pass
-            dismiss_consent_dialogs(page, playwright_error=PlaywrightError)
+            if saved_html is None:
+                dismiss_consent_dialogs(page, playwright_error=PlaywrightError)
+            else:
+                # A saved consent button can submit a form and navigate away.
+                page.add_style_tag(content="""
+                    #onetrust-consent-sdk, #__tealiumGDPRecModal, .cti-cookie-bar,
+                    #modalCookies, #gateway-modal, body > .modal-backdrop,
+                    body > .fsi-modal-mask[data-modal-mask],
+                    #geo-snippet:has([aria-modal="true"]),
+                    #default-snippet:has([aria-modal="true"]) {
+                        display: none !important;
+                    }
+                    body.modal-open { overflow: visible !important; padding-right: 0 !important; }
+                    img, svg, canvas { max-width: min(100%, 190mm) !important; height: auto; }
+                    /* Fit the captured allocation matrix without horizontal scrolling. */
+                    .cti-market-table .elementor-widget-container:has(> table) {
+                        overflow: visible !important;
+                    }
+                    .cti-market-table table {
+                        width: 180mm !important;
+                        min-width: 0 !important;
+                        table-layout: fixed;
+                    }
+                """)
             # Scroll slowly enough for lazy images AND scroll-triggered JS
             # charts to render, then let chart animations finish before
             # printing (a fast pass leaves chart bodies blank in the PDF).
@@ -635,7 +709,36 @@ def print_url_to_pdf(url: str, output_path: Path) -> None:
             )
             page.wait_for_timeout(2_000)
             page.emulate_media(media="screen")
-            page.pdf(path=str(output_path), format="A4", print_background=True)
+            if saved_html is not None:
+                try:
+                    page.wait_for_function(
+                        """() => Array.from(document.images).every(img =>
+                            img.complete || (img.loading === "lazy" && !img.currentSrc))""",
+                        timeout=PRINT_NETWORK_IDLE_TIMEOUT_MS,
+                    )
+                except PlaywrightTimeoutError:
+                    pass
+                failed_images.update(page.evaluate(
+                    """() => Array.from(document.images)
+                        .filter(img => !img.complete || img.naturalWidth === 0)
+                        .map(img => img.currentSrc || img.src)
+                        .filter(Boolean)"""
+                ))
+            pdf_bytes = page.pdf(
+                path=str(output_path) if saved_html is None else None,
+                format="A4",
+                print_background=True,
+            )
+            if saved_html is not None:
+                with _PDFIUM_LOCK, pypdfium2.PdfDocument(pdf_bytes) as document:
+                    for pdf_page in document:
+                        with closing(pdf_page), closing(pdf_page.render()) as bitmap:
+                            if any(low < 255 for low, _ in bitmap.to_pil().getextrema()):
+                                break
+                    else:
+                        raise ValueError("Saved HTML rendered a blank PDF")
+                output_path.write_bytes(pdf_bytes)
+                return tuple(sorted(failed_images))
         finally:
             browser.close()
 
