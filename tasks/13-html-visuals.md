@@ -118,8 +118,11 @@ were visible without covering overlays in the reviewed sections.
 
 ### Commands and results
 
+`<cached-python-3.11>` and `<temporary-directory>` stand for local paths
+used during these checks.
+
 - The repository's Python hook rejected the interpreter bootstrap command.
-  `uv --offline venv --python /Users/nikhil/.local/share/uv/python/cpython-3.11-macos-aarch64-none/bin/python3.11 --seed .venv`
+  `uv --offline venv --python <cached-python-3.11> --seed .venv`
   created the worktree environment with Python 3.11.15. The editable package
   and dev dependencies were installed from local caches with
   `uv --offline pip install --python .venv/bin/python -e '.[dev]'` and the
@@ -128,14 +131,14 @@ were visible without covering overlays in the reviewed sections.
   succeeded. `.venv/bin/python -m pip check` reported no broken requirements.
   `.venv/bin/python -m playwright install --list` confirmed cached Chromium
   build 1228, which ran the synthetic and private renders.
-- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/render.py`
+- `.venv/bin/python <temporary-directory>/render.py`
   invoked `print_url_to_pdf` on all 51 saved HTML files and
   `pdfinventory.flagged_pages` on all 105 pairs. A final run of the same
   command with argument `33` regenerated the Columbia Threadneedle PDF and
   inventory after the matrix fit fix. The matrix selector appears only in
   that capture. Both final invocations loaded all 105 rows with
   `ingest.load_sources` and reported zero PDF or inventory failures.
-- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/verify.py`
+- `.venv/bin/python <temporary-directory>/verify.py`
   loaded the CSV with `marketsrecon.run.load_sources`, verified all 105
   pairings and PDF hashes against the private audit, and checked the
   recorded page counts and render-date notes. Visual inspection used
@@ -153,7 +156,7 @@ work rule. No product model calls were made.
 ## Follow-up evidence (2026-11-20)
 
 The private output directory moved to
-`/Users/nikhil/Documents/nik-coding/marketsRecon/pre-build/Q4_2026_rendered/`.
+`../pre-build/Q4_2026_rendered/` relative to the product repository.
 `sources.csv` and `render-audit.json` now point to that location. All 105
 referenced PDF hashes matched across the move. Only the three blank PDFs
 were then regenerated. The other 102 referenced PDF hashes still match.
@@ -196,20 +199,20 @@ content figures that required rerendering.
 ### Commands and results
 
 - The Python hook required the offline `uv --offline venv --python
-  /Users/nikhil/.local/share/uv/python/cpython-3.11-macos-aarch64-none/bin/python3.11
+  <cached-python-3.11>
   --seed .venv` setup. The cached dev dependency install and the offline
   editable pip install succeeded. `.venv/bin/python -m pip check` found no
   broken requirements.
-- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/relocate.py`
+- `.venv/bin/python <temporary-directory>/relocate.py`
   moved 51 generated PDFs, rewrote both metadata files and verified all 105
   referenced hashes before and after the move.
-- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/retry_blank.py`
+- `.venv/bin/python <temporary-directory>/retry_blank.py`
   rerendered only rows 16, 106 and 114, then ran
   `pdfinventory.flagged_pages` for each. It verified all 102 unaffected
   PDF hashes. The updated audit lists 687 flagged pages across 1,605
   physical pages, with 387 flagged pages from HTML renders and 300 from
   originals. It lists 75 failed image references.
-- `.venv/bin/python /private/tmp/marketsrecon-task13-wheels.jHOYhY/followup_verify.py`
+- `.venv/bin/python <temporary-directory>/followup_verify.py`
   loaded all 105 rows with `marketsrecon.run.load_sources`, verified all
   PDF hashes and checked that every one of the 51 rendered PDFs has
   visible content. The three recovered articles and the spot-checked
