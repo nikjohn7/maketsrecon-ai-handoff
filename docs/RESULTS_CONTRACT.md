@@ -511,7 +511,15 @@ Failure reason codes are today's, unchanged, and equal `assemble.ALL_REASON_CODE
 
 ## 8. Review reason registry
 
-Status rule: `review_status` is the strongest severity among a result's reasons. `info`
+For new results, a review flag means the checker or a gate doubts the result.
+Gates can require review for low confidence or a reconciliation judgment.
+The `UNCERTAIN` view alone is informational. When the checker passes
+`supports_view` and `asset_match` on an `UNCERTAIN` result, an unclear
+`forward_looking` answer is expected and adds no review flag. An unclear
+answer on either direction or scope raises a flag. For `O`, `N` and `U`,
+any unclear checker answer still raises a flag.
+
+The strongest severity among a result's reasons determines `review_status`. `info`
 never raises it. A reason on a retained passage uses the same code at scope `passage`.
 Page-check reasons stay information-only, as now. A confidence cap is not a review reason:
 the band carries it.

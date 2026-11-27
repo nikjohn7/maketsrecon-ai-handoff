@@ -118,22 +118,33 @@ def test_call_fact_reasons_come_from_source_stage(tmp_path, changes, verdict, co
     assert code in {reason.code for reason in final.results[0].review_reasons}
 
 
-@pytest.mark.parametrize("view,answers,status", [
-    ("UNCERTAIN", ("pass", "pass", "pass"), "none"),
-    ("UNCERTAIN", ("pass", "unclear", "pass"), "none"),
-    ("UNCERTAIN", ("unclear", "unclear", "pass"), "review"),
-    ("UNCERTAIN", ("pass", "unclear", "unclear"), "review"),
-    ("O", ("pass", "unclear", "pass"), "review"),
+@pytest.mark.parametrize("view,checker_overrides,status", [
+    pytest.param("UNCERTAIN", {}, "none", id="uncertain-all-pass"),
+    pytest.param("UNCERTAIN", {"forward_looking": "unclear"}, "none", id="uncertain-stance-only"),
+    pytest.param("UNCERTAIN", {"supports_view": "unclear"}, "review", id="uncertain-direction-doubt"),
+    pytest.param("UNCERTAIN", {"asset_match": "unclear"}, "review", id="uncertain-scope-doubt"),
+    pytest.param("O", {"forward_looking": "unclear"}, "review", id="directional-stance-doubt"),
+    pytest.param("O", {"supports_view": "unclear"}, "review", id="directional-direction-doubt"),
+    pytest.param("O", {"asset_match": "unclear"}, "review", id="directional-scope-doubt"),
 ])
-def test_uncertain_review_uses_direction_and_scope(tmp_path, view, answers, status):
-    _, final = build(tmp_path, [candidate(view=view)], verdicts={0: CheckVerdict(0, *answers, "adequate")})
+def test_checker_review_policy(tmp_path, view, checker_overrides, status):
+    quote = "Duration could offer protection if growth slows." if view == "UNCERTAIN" else QUOTE
+    snapshot = (quote + " Additional synthetic context. ") * 4
+    verdict = replace(
+        CheckVerdict(0, "pass", "pass", "pass", "adequate"),
+        **checker_overrides,
+    )
+    _, final = build(
+        tmp_path, [candidate(view=view, evidence_spans=(quote,))],
+        verdicts={0: verdict}, snapshot=snapshot,
+    )
     result, = final.results
     call, = final.validated_calls
     reasons = {reason.code: reason.severity for reason in result.review_reasons}
     assert result.review_status == call.review_status == status
     assert reasons.get("uncertain_view") == ("info" if view == "UNCERTAIN" else None)
-    assert ("checker_unclear" in reasons) == (status == "review")
-    if "unclear" in answers:
+    assert reasons.get("checker_unclear") == ("review" if status == "review" else None)
+    if checker_overrides:
         assert result.band == "Medium"
         assert "checker_unconfirmed" in call.score_caps
 
