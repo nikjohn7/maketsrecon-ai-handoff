@@ -177,12 +177,16 @@ class SyntheticBuilder:
             band=score_band(confidence), review_status="none", effective_call_language=effective_call_language(candidate)[0],
             read_quality_ok=True, evidence_degraded=degraded, visual_unverified_by_text=visual, score_caps=(),
             processing_id=self.processing.processing_id,
+            review_policy=rc.UNCERTAIN_REVIEW_POLICY if view == "UNCERTAIN" else None,
         )
         caps = rc.derive_score_caps(candidate=candidate, call=draft, checker=checker)
         score = min(confidence, 74) if caps else confidence
         call = replace(
             draft, confidence=score, band=score_band(score), score_caps=tuple(sorted(caps)),
-            review_status=rc.derive_call_review_status(confidence=score, conflict=candidate.conflict, view=view, checker_status=checker_status),
+            review_status=rc.derive_call_review_status(
+                confidence=score, conflict=candidate.conflict, view=view, checker_status=checker_status,
+                checker_unclear_fields=checker.unclear_fields,
+            ),
         )
         self.calls.append(call)
         self.passages.append(rc.Passage(
