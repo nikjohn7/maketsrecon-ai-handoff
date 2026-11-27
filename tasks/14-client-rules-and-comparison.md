@@ -316,3 +316,15 @@ passed. The qv3 reference pins were retained.
 Zero model launches. The report and replay evidence are under
 `../private-controls/task14/2026-11-27-review-policy/`, relative to the
 main product directory.
+
+## Review fix: senior debt scope (2026-11-28)
+
+Review found that the `conventions.md` example could send corporate
+senior debt to `Infra Debt`. The prompt had shortened rule e's "a debt
+leaf such as `Infra Debt`" example into a direct mapping. It now selects
+that leaf for infrastructure financing, including senior debt that
+finances infrastructure. The `brain.md` example was already scoped.
+
+This changes one rule in the selected `b351976` prompts. The live
+comparison and saved replays used the earlier wording. The new wording
+has not been run live, and those results do not measure its effect.

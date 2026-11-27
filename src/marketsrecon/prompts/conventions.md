@@ -140,9 +140,9 @@ input however precisely it can be read.
 - A generic instrument takes the **house's stated scope**: a global team's
   unqualified "high yield" → `Global HY`; "U.S. high yield" → `US HY`.
 - Map by governing section, geography and instrument. Use the qualified leaf
-  when one exists (infrastructure financing or senior debt → `Infra Debt`;
-  unqualified US Treasuries → `US Treasuries`). A preference within a sector
-  stays in that sector.
+  when one exists (infrastructure financing, including senior debt that
+  finances infrastructure → `Infra Debt`; unqualified US Treasuries →
+  `US Treasuries`). A preference within a sector stays in that sector.
 - A whole-asset-class "fixed income / duration" stance with no geography →
   `Duration`.
 - A country with no country leaf snaps up to the nearest regional leaf

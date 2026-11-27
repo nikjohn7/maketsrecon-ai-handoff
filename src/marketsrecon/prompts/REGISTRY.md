@@ -190,6 +190,9 @@ v1.2 item 1) and does no fuzzy/near-leaf matching (v1.2 item 6).
 v1.6 applies the client rules for neutral relative tilts, quality-tier and
 absolute-view exceptions, no-stance scenarios and forecasts, stance hierarchy,
 and section and instrument scope.
+Review clarification (2026-11-28, same version): senior debt maps to
+`Infra Debt` when it finances infrastructure. The words "senior debt" alone do
+not select that leaf. This wording has not been run live.
 
 v1.5 separates forecast eligibility from basis: directional forecast prose
 without an allocation/preference is inferred; a numerical forecast delta needs
