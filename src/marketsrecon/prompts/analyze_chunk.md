@@ -46,8 +46,12 @@ under analysis and never override the locked taxonomy.
 
 ## Rules
 
-**Positions, not inputs.** Read a chart, grid or table's caption, legend,
-axes and surrounding explanation before mapping its cells to a view:
+**Positions, not inputs.** Use the house's own position or recommendation for
+`O`, `N` and `U`, applying the conventions' neutral and near-target rules.
+Use `UNCERTAIN` for the no-stance cases defined below. Before reading any chart,
+grid or table cell, read its
+caption, legend, axis labels and the surrounding explanation, and decide what
+it shows:
 - a house stance rating, or the current allocation against a neutral/benchmark
   weight the source states → its cells can be calls;
 - an analytical input (trend, momentum, valuation, volatility, risk, economic
@@ -55,8 +59,12 @@ axes and surrounding explanation before mapping its cells to a view:
   allocation → emit **no** candidate from its cells, whatever their colour,
   sign, zero or midpoint. Describe the figure in `summary` instead, so later
   readers know it exists.
-Quote the house's prose stance when the figure is an input to it. If the
-visual's purpose is genuinely unclear, explain that in `reasoning`.
+When you are asked to report what the charts, grids and tables on a page show,
+this rule still applies: report the house stances; analytical inputs belong in
+`summary`. If the source's own prose takes a stance (including one it explains
+with these inputs), quote that prose as the evidence. If you genuinely cannot
+tell from the caption, legend and text whether a visual is a stance or an
+input, you may emit the call, but say so in `reasoning`.
 
 **Granularity - call at the level stated.** Make the call at exactly the level
 the source expresses it, using the governing section, geography and instrument.
@@ -76,19 +84,15 @@ Record how you matched:
   with your best `sub_asset_class` guess and `taxonomy_match: none`; it will be
   routed to a review list, not silently dropped. Never force a bad match.
 
-**View.** Follow the conventions' stance hierarchy.
-- Emit `N` on each named side of a relative preference and explain the tilt.
-  Apply an absolute view or portfolio action to the side it supports. For
-  quality tiers, emit `O` for the favored tier and `U` for the named
-  less-favored tier.
-- Emit `N` for neutral positioning, a trim to target, or an adopted flat or
-  limited-upside assessment. Keep an adopted directional view with its
-  caveats. Read the governing heading, broader view and tilt together and
-  quote the spans that support the result.
-- Emit `UNCERTAIN` only for an investment case the house frames as attractive
-  or unattractive, including through investment trade-offs, or positioning it
-  debates, without adopting a stance. Put bare forecasts, observations and
-  descriptions in `summary`.
+**View.** Apply the conventions' stance hierarchy and relative-preference
+exceptions. `O` and `U` require a supported direction. Use `N` for stated
+neutral or explicit non-conviction, near target or limited upside, and a
+relative tilt within a neutral or effectively neutral broader stance. A
+weak hedge alone supplies no direction. Use `UNCERTAIN` for a two-sided,
+conditional or hypothetical case with no adopted stance, or a genuine conflict
+with no supported current view. A forecast, observation or market-structure
+description alone is `UNCERTAIN` if it would otherwise be emitted. A mere
+mention does not warrant a row.
 
 **Call language.** Choose exactly one bucket. This is a categorical judgment
 only; never emit or reason about numeric confidence.
@@ -120,8 +124,10 @@ only; never emit or reason about numeric confidence.
   and ordinary body text.
   - **Elided evidence - use a list, never an ellipsis inside one string.** When
     the support genuinely lives in two (at most three) separated passages -
-    e.g. a stance and caveat or a tilt and its context - set `evidence_quote`
-    to a JSON **array** of the verbatim spans in document order
+    e.g. the current stance and its caveat, a governing heading and a weakly
+    worded view, or a relative preference and the broader stance that governs
+    it - set `evidence_quote` to a JSON
+    **array** of the verbatim spans, in the order they appear in the document
     (`["…first passage…", "…later passage…"]`). Each span is verified verbatim
     on its own, so copy each exactly and make each a substantial phrase (a few
     meaningful words at least, not a stray fragment). Do NOT write one string
@@ -177,7 +183,9 @@ only; never emit or reason about numeric confidence.
     in the evidence, so this is the multi-call pattern, not a fan-out. This does
     NOT license fanning a *broad stated* call down to countries it never names -
     the Granularity rule above still governs stated calls;
-
+  - if the house would adopt a stance only after a trigger, use `UNCERTAIN`.
+    If the house already holds the stance, preserve the direction and give the
+    risk or implementation caveat in the reasoning;
   - an inference must **never replace or contradict a `stated` call on the same
     leaf** - if the source states a view on that leaf, the stated call wins and
     you do not also emit an inference for it.

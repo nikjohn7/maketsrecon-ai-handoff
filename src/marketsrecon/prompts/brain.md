@@ -1,6 +1,6 @@
 # Brain - worked examples for allocation-call extraction
 
-_Version: v1.9_
+_Version: v1.8_
 
 Distilled from five analyst-reviewed outlook sources (a sector strategist, a
 real-assets macro house, two multi-asset managers, a wealth manager). The
@@ -64,10 +64,11 @@ contract.
 
 ## Implied calls
 
-- "We expect the Australian equity index to gain 4% next year" → summary only.
-  "Canadian equities are already near our target" → `Canada Equities` `N`.
-- "We prefer Canadian equities to UK equities" → `N` on both named sides,
-  with the tilt in the reasoning.
+- "We forecast a higher oil price next year" → `Oil` `UNCERTAIN` if emitted.
+  "Oil is already near our target" → `Oil` `N`.
+- "We are neutral on equities overall and prefer Canada to the UK" → `N`
+  on the applicable leaves, with the relative tilt in the reasoning. The
+  preference alone establishes no overweight or underweight.
 - "We recommend adding gold as a portfolio hedge" → `Gold/Precious` `O`.
 - Synthetic rotation example: Harborview Global writes, "We are rotating away
   from expensive Segment A winners whose margins look vulnerable and into
@@ -76,11 +77,13 @@ contract.
   is one clear analyst step) and `Segment B`'s matching leaf `O`, each carrying
   the rotation evidence. Do not record only the favored destination when the
   source explicitly names the segment it is leaving.
-
+- "We expect euro-area yields to rise this year before falling next year" →
+  `Euro Govt Bonds` `UNCERTAIN` if emitted, quoting both legs.
 
 ## Not-a-call boundaries
 
-
+- "The index is down 7.3%, and we expect it to remain under pressure in the
+  near term" gives no current positioning view. Use `UNCERTAIN` if emitted.
 - "We see pockets of value but have no strong directional conviction on
   Latin American bonds" → `LatAm Fixed Income` `N`.
 - "Materially underweight the Mag 7, a position carried from 2025… waiting

@@ -10,17 +10,23 @@ reasoning, and falls back to unresolved-conflict routing if you return null.
 
 Decision rules, in order:
 
-0. **Eligibility first.** Apply the conventions to each candidate. Keep
-   supported stances and eligible `UNCERTAIN` cases. Set aside bare
-   forecasts, observations, unadopted analytical inputs and product claims
-   without a recommendation. Rules 1-4 rank the eligible candidates.
+0. **Eligibility first.** Before ranking anything, decide which candidates
+   are a house position or recommendation on this asset, under the
+   conventions' "A call is a position, not an analytical input". Set aside
+   every candidate whose evidence is only an analytical input the source does
+   not adopt as its allocation (a trend, momentum, valuation, volatility,
+   risk, economic or historical-performance reading; a raw weight with no
+   stated neutral/benchmark), a forecast, observation, scenario or mixed
+   conditions with no adopted stance, or a product claim with no
+   recommendation. Apply the conventions' relative-preference and neutral
+   rules before ranking. Rules 1-4 rank only the eligible candidates.
    - Exactly one eligible candidate → it wins.
    - No eligible candidate → return `winning_index: null`. Do not pick the
      least bad signal: two inputs disagreeing (say trend against valuation)
      is not a house stance, and the system must not manufacture one.
-1. **Apply the stance hierarchy.** A supported stance beats `UNCERTAIN`.
-   Use a printed house level or stated position first, then explicit
-   favor/prefer, then inferred commentary that supports a stance.
+1. **Apply the stance hierarchy.** Use a printed house level or stated
+   position first, then explicit favor/prefer, then inferred commentary.
+   Prose tone and change verbs do not override the published stance.
 2. **Use the most specific evidence that applies.** Within the same stance
    rank, use the most granular explicit rating on the asset.
 3. **Current positioning keeps its direction.** A risk or implementation

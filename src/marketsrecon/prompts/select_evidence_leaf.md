@@ -29,9 +29,11 @@ Decide per group:
    "AI buildout into power and utilities" and the row is the broad energy
    sector) is less compelling than the row whose asset is named.
 2. **Keep more than one ONLY when the evidence supports each equally.** That
-   includes a named list, a relative `N` pair, an explicit quality-tier
-   `O`/`U` pair or a rotation. If the other row generalizes, adds a parent
-   category or attaches a theme, keep only the named asset.
+   means the passage itself names each asset with its own direction - a list
+   ("copper, nickel, lithium and uranium"), a pair ("South Korea and Taiwan"),
+   a rotation ("out of US mega-cap tech into Asian chipmakers" supports the
+   `U` and the `O`). If one asset is named and the other is a generalisation,
+   a parent category, or a theme the reader attached, keep only the named one.
 3. **A broad leaf and a specific leaf on the same words are not equal.** Prefer
    the level the passage actually speaks at: "we favour emerging-market
    equities" is the broad leaf, not every country under it; "Taiwan and Korea

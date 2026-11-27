@@ -1,6 +1,6 @@
 # House conventions - normative extraction rules
 
-_Version: v1.7_
+_Version: v1.6_
 
 These rules bind every reader of an outlook source: the extractor when making
 a call, and any second reader when judging one. A call that follows these
@@ -42,26 +42,38 @@ input however precisely it can be read.
   that is a call: quote the prose, with the basis it deserves, instead of the
   signal cell. A sentence that only reports what an indicator reads ("the
   trend signal on X turned positive") is still an indicator reading.
-- **Bare forecasts and descriptions belong in the summary.** A forecast may
-  support an adopted stance or an investment case the house weighs.
+- **A forecast, observation or market-structure description alone gives no
+  allocation stance.** Where this evidence would otherwise be read as a call,
+  use `UNCERTAIN` if a row is emitted. A house statement that an asset is at or
+  near its target or has limited upside gives `N`. A house forecast can
+  support a stated preference when it supplies an absolute view.
 
 ## Translating the house's dialect into O / N / U
 
 - Map by **sign, not intensity**: "slightly bullish" is still `O`.
-- `O` and `U` are adopted positive and negative stances. `N` covers neutral
-  or benchmark positioning, explicit non-conviction, at or near the house
-  target, and a flat or limited-upside assessment in an investment discussion.
+- `O` and `U` are adopted positive and negative stances. Interpret favor,
+  prefer, constructive, or cautious in context, applying the relative and
+  conditional rules below. `N` covers stated neutral, marketweight, balanced
+  positioning, explicit non-conviction, the midpoint of a house-stance scale,
+  the near-target case above and a relative tilt within a neutral or
+  effectively neutral broader stance.
 - **Stance hierarchy.** Use the printed stance grid, score or stated position
   first, then explicit favor/prefer on the same leaf, then inferred commentary.
   An indicator is still an input. Use the most granular explicit rating that
   applies and preserve a separately stated broader call at its own scope.
   An upgrade that lands at neutral is `N`.
-- **Caveats qualify conviction.** Keep an adopted view's direction and
-  explain its material risks or implementation conditions. Read the
-  recommendation with its heading and surrounding argument.
-- **Use the resulting position after a trim.** A trim back to target or
-  closing an overweight gives `N`. A trimmed position still above target
-  gives `O`. An unspecified end weight does not establish a sign.
+- **Risk and implementation caveats qualify conviction.** Keep the direction
+  of a current stance and include any material caveat in the reasoning.
+  Apply `UNCERTAIN` when the house would only adopt a stance after a trigger.
+- **Closing, reducing, neutralizing, or trimming a position lands at its
+  resulting stance, not the direction of travel.** "We are closing our
+  overweight in X" → `N` (the end state is flat/neutral), **not** `U`.
+  "Reducing", "neutralizing", "dialing back", "scaling back", "paring", or
+  "moving back to neutral" all follow the same rule: the call is the stance the
+  firm ends at, unless the text says the final position is still over- or
+  underweight. Trimming but staying overweight → still `O`; reducing an
+  underweight toward neutral → `N`. The direction-of-travel verb never
+  overrides the stated end state.
 - Ranked house scales collapse by tier: top tiers → `O`, middle → `N`,
   bottom → `U`. This applies to a ranking of the house's preferences, not to
   a ranking of indicator readings (cheapest to dearest, strongest to weakest
@@ -76,20 +88,21 @@ input however precisely it can be read.
   reductions follow the resulting stance above;
   deliberately maintained as an active positive case → `O`. A bare "we hold
   X" with no case attached is not a call.
-- **Relative preference gives `N` on each named side.** Record the tilt in
-  the reasoning. A comparative investment assessment can express a tilt
-  without saying "prefer". An absolute view or explicit portfolio action
-  sets the view on the side it supports. On issuer quality tiers (`High
-  Quality Issuers`, `Low Quality Issuers`), emit `O` for the favored tier
-  and `U` for the named less-favored tier.
+- **Relative preference alone gives no `O` or `U`.** Within a neutral or
+  effectively neutral broader stance, use `N` on the applicable leaf and
+  explain the tilt. Direction requires a supporting absolute view, an explicit
+  portfolio action, or a preference on a quality-tier leaf (`High Quality
+  Issuers` or `Low Quality Issuers`). Judge each side on its own support and
+  keep paired leaves consistent. If none of these cases applies, describe the
+  preference in the summary for review.
 - **Recommended or adopted hedge/ballast allocations are calls** (`O`).
 - **Rotation and diversification can support both sides.** Record the
   assets the house explicitly moves out of or into and any resulting stance.
   A relative rationale alone does not establish an opposite call.
-- **Use `UNCERTAIN` for an investment case the house weighs without adopting.**
-  The house can weigh the asset's attractiveness through investment
-  trade-offs or debate positioning. Quote the competing cases or the trigger
-  for a position the house would only take conditionally.
+- **Two-sided, conditional or hypothetical commentary without an adopted
+  stance gives `UNCERTAIN`.** Quote both sides or the trigger when they
+  matter. Mixed views on individual markets do not establish a neutral
+  regional stance. Use each supported leaf at its own scope.
 - **Broad and narrower calls are judged separately.** A broad leaf and a
   country or sub-market leaf inside it may legitimately carry different views;
   each stands on its own evidence.
@@ -102,8 +115,7 @@ input however precisely it can be read.
 
 ## What is NOT a call
 
-- Bare forecasts, market moves and market descriptions. Mention them in the
-  summary.
+- Reporting a market move or a forward expectation alone.
 - An analytical input reading (trend, momentum, valuation, volatility, risk,
   economic or historical-performance indicator) the source does not adopt as
   its allocation or recommendation - see the first section.
@@ -115,7 +127,8 @@ input however precisely it can be read.
   asset class. An actual recommendation to allocate - to the asset class, or
   to a product that is a clear instance of it - can be a call.
 - Absence of mention - never infer `U` from silence.
-
+- Scenarios, forecasts and observations may have `UNCERTAIN` rows under the
+  rules above. A statement of explicit non-conviction gives `N`.
 - Backward performance attribution counts only when the exposure is retained
   or reaffirmed.
 
