@@ -46,8 +46,7 @@ CHECKER_FAIL_REASONS = {
 
 # Without full checker confirmation a call cannot reach the High band: the
 # rubric arithmetic is unchanged (scores stay comparable across runs), but the
-# score is capped just under the High threshold; an unconfirmed or missing
-# verdict is a review item. "High" therefore means "a second model confirmed the evidence
+# score is capped just under the High threshold. "High" therefore means "a second model confirmed the evidence
 # supports the call".
 CHECKER_UNCONFIRMED_CAP = 74
 
@@ -580,12 +579,13 @@ def score_candidate(
         )
 
     band = score_band(score)
-    review_flag = review_flag_for(score, candidate)
-    # The second reader did not confirm (or did not grade) this call: that is a
-    # judgment gap, so a human looks. Caps (degraded quote, inferred basis,
-    # forecast delta, thin) are carried by the band only.
-    if checker_enabled and checker_status != "confirmed" and review_flag == "none":
-        review_flag = "review"
+    checker_unclear_fields = tuple(
+        field for field in CHECKER_FAIL_REASONS
+        if checker_enabled and verdict is not None and getattr(verdict, field) == "unclear"
+    )
+    review_flag = review_flag_for(
+        score, candidate, checker_status=checker_status, checker_unclear_fields=checker_unclear_fields,
+    )
     from marketsrecon.results import call_id
     return ConfidenceResult(
         candidate=candidate,
@@ -599,10 +599,7 @@ def score_candidate(
         cap_reason=cap_reason,
         call_language_note=call_language_note,
         call_language=effective_call,
-        checker_unclear_fields=tuple(
-            field for field in CHECKER_FAIL_REASONS
-            if checker_enabled and verdict is not None and getattr(verdict, field) == "unclear"
-        ),
+        checker_unclear_fields=checker_unclear_fields,
         call_id=call_id(candidate.candidate_id) if candidate.candidate_id else None,
     )
 
@@ -650,22 +647,20 @@ def score_band(score: int) -> str:
     return "Low"
 
 
-def review_flag_for(score: int, candidate: CandidateCall) -> str:
-    """The review flag means "a judgment was made or dodged here - look at it".
+def review_flag_for(
+    score: int,
+    candidate: CandidateCall,
+    *,
+    checker_status: str = "off",
+    checker_unclear_fields: tuple[str, ...] = (),
+) -> str:
+    """Derive the flag from validation facts before assembly or reconciliation."""
+    from marketsrecon.results import derive_call_review_status
 
-    Review-flag policy (2026-10, after the client found 54% of rows flagged):
-    a confidence CAP is not a review reason - `band` already carries it
-    (Medium = capped/inferred/degraded) - so a Medium score alone no longer
-    flags. What flags: a Low score (strong_review), a within-source conflict,
-    an UNCERTAIN view, an unconfirmed/missing checker verdict (set by the
-    caller), and the judgment notes assemble/reconcile append (arbiter, sibling
-    tripwire, implied challenge, shared evidence kept together, same-firm
-    same-asset pair)."""
-    if score < 50:
-        return "strong_review"
-    if candidate.conflict or candidate.view == "UNCERTAIN":
-        return "review"
-    return "none"
+    return derive_call_review_status(
+        confidence=score, conflict=candidate.conflict, view=candidate.view,
+        checker_status=checker_status, checker_unclear_fields=checker_unclear_fields,
+    )
 
 
 def _prose_evidence_passes(candidate: CandidateCall, snapshot_text: str) -> EvidenceCheck:

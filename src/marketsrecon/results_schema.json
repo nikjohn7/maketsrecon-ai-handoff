@@ -1659,6 +1659,19 @@
         "read_quality_ok": {
           "type": "boolean"
         },
+        "review_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "checker_doubt"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "review_status": {
           "enum": [
             "none",

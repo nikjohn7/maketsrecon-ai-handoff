@@ -1,6 +1,6 @@
 # House conventions - normative extraction rules
 
-_Version: v1.5_
+_Version: v1.6_
 
 These rules bind every reader of an outlook source: the extractor when making
 a call, and any second reader when judging one. A call that follows these
@@ -42,44 +42,29 @@ input however precisely it can be read.
   that is a call: quote the prose, with the basis it deserves, instead of the
   signal cell. A sentence that only reports what an indicator reads ("the
   trend signal on X turned positive") is still an indicator reading.
-- **A house forecast is the house's view, not an input** - a published
-  yield/FX/price forecast follows the forecast rules below (and their
-  materiality gate). A third-party or model forecast the house does not
-  endorse is not a house forecast and is not subject to the forecast rules.
-- **Eligibility and basis are separate.** Owning a forecast does not make its
-  allocation consequence `stated`. Prose predicting price support, weaker
-  prices, currency moves or yield pressure without explicitly positioning or
-  preferring the asset requires an allocation bridge: use `inferred`. This
-  includes a forecast that an index stays flat and a two-sided yield path.
-  Use `forecast_delta` only for a numerical endpoint versus an identified
-  current level, with its magnitude and unit. Use `stated` for actual house
-  positions/ratings/allocations or explicit preference language. Keep an
-  eligible inference; do not suppress it to avoid tagging its basis.
+- **A forecast, observation or market-structure description alone gives no
+  allocation stance.** Where this evidence would otherwise be read as a call,
+  use `UNCERTAIN` if a row is emitted. A house statement that an asset is at or
+  near its target or has limited upside gives `N`. A house forecast can
+  support a stated preference when it supplies an absolute view.
 
 ## Translating the house's dialect into O / N / U
 
 - Map by **sign, not intensity**: "slightly bullish" is still `O`.
-- `O` - overweight; favor/prefer/like; bullish; constructive; Most/More
-  Favored; attractive entry point; upgraded to positive. `U` - underweight;
-  bearish; cautious; Less/Least Favored; avoid/exited. Reductions and trims
-  follow the resulting-stance rule below. `N` -
-  neutral; marketweight; balanced; a "0" on the house's own rating scale; the
-  middle tier of a ranked house-preference scale.
-- **The published house level wins over prose tone.** A printed house rating -
-  a dial, score, grid cell or tier label that shows the house's position, per
-  the section above - *is* the call; surrounding prose adds color but never
-  overrides it. This authority belongs to house stances only: an indicator
-  chart that is clearer or more precise than the prose gains no authority over
-  the prose. Change verbs describe the journey, not the destination: an
-  upgrade that lands at neutral is `N`; "caution has increased" beside a
-  printed Neutral dial is `N`.
-- **A clear house-stance dial/table/chart call stands regardless of
-  surrounding commentary tone - unless the commentary explicitly addresses the
-  same leaf.** Commentary about a *narrower* sub-asset does not override a
-  chart's call on the broader leaf: cautious prose about gold *mining* does not
-  turn a positioning grid's `Gold/Precious` overweight into a `U`. Only
-  commentary on the *same* leaf the visual charts can override or refine that
-  visual call.
+- `O` and `U` are adopted positive and negative stances. Interpret favor,
+  prefer, constructive, or cautious in context, applying the relative and
+  conditional rules below. `N` covers stated neutral, marketweight, balanced
+  positioning, explicit non-conviction, the midpoint of a house-stance scale,
+  the near-target case above and a relative tilt within a neutral or
+  effectively neutral broader stance.
+- **Stance hierarchy.** Use the printed stance grid, score or stated position
+  first, then explicit favor/prefer on the same leaf, then inferred commentary.
+  An indicator is still an input. Use the most granular explicit rating that
+  applies and preserve a separately stated broader call at its own scope.
+  An upgrade that lands at neutral is `N`.
+- **Risk and implementation caveats qualify conviction.** Keep the direction
+  of a current stance and include any material caveat in the reasoning.
+  Apply `UNCERTAIN` when the house would only adopt a stance after a trigger.
 - **Closing, reducing, neutralizing, or trimming a position lands at its
   resulting stance, not the direction of travel.** "We are closing our
   overweight in X" → `N` (the end state is flat/neutral), **not** `U`.
@@ -93,7 +78,9 @@ input however precisely it can be read.
   bottom → `U`. This applies to a ranking of the house's preferences, not to
   a ranking of indicator readings (cheapest to dearest, strongest to weakest
   trend).
-- When the house's own rating and its hedging prose diverge, the rating wins.
+- A weak hedge ("may", "could", "could potentially") alone gives no `O` or
+  `U`. A governing heading that states conviction can establish a stance
+  when it applies to the quoted asset and the direction is supported.
 
 ## Implied calls (no "overweight" label required)
 
@@ -101,31 +88,21 @@ input however precisely it can be read.
   reductions follow the resulting stance above;
   deliberately maintained as an active positive case → `O`. A bare "we hold
   X" with no case attached is not a call.
-- **A directional forecast revision on a priced asset is a call on its leaf**;
-  a sovereign **yield** forecast revised up is `U` on that bond leaf.
-- **Explicit cross-market rankings cut both ways** when both leaves exist
-  ("prefer US over Europe" → US `O` and Europe `U`).
+- **Relative preference alone gives no `O` or `U`.** Within a neutral or
+  effectively neutral broader stance, use `N` on the applicable leaf and
+  explain the tilt. Direction requires a supporting absolute view, an explicit
+  portfolio action, or a preference on a quality-tier leaf (`High Quality
+  Issuers` or `Low Quality Issuers`). Judge each side on its own support and
+  keep paired leaves consistent. If none of these cases applies, describe the
+  preference in the summary for review.
 - **Recommended or adopted hedge/ballast allocations are calls** (`O`).
-- **Stated risk posture is a two-sided call** ("high cash, low risk" → cash
-  `O`, equities `U`).
-- **Rotation and diversification stances cut both ways.** When the source
-  favors one segment because it is cautious on another ("rotate away from X
-  into Y", "diversify out of expensive X toward cheaper Y"), emit both sides
-  where both leaves exist: the beneficiary gets its positive call and the source
-  of the rotation gets its cautionary/negative call. The cautionary side is a
-  legitimate call when the caution is explicit; use `basis: inferred` only when
-  it requires one clear analyst step.
-- **A two-sided path nets to `N`**: when the source commits to both directions
-  across its horizon for the asset itself or the driver it prices (hikes then
-  cuts; a currency weak near-term but appreciating medium-term), the net call
-  is `N` with both sides quoted - the evidence for such an `N` legitimately
-  shows both directions, not explicit "neutral" language. This needs a
-  supported path or view on the relevant asset; a list of economic pros and
-  cons is not a two-sided path.
-- **Mixed views inside one region** with no finer leaf → the region leaf at
-  `N` with both sides in the evidence; sub-markets with their own leaf and a
-  clear view are also called at their level. The mixed views must be stances
-  on the region's markets, not mixed macro conditions.
+- **Rotation and diversification can support both sides.** Record the
+  assets the house explicitly moves out of or into and any resulting stance.
+  A relative rationale alone does not establish an opposite call.
+- **Two-sided, conditional or hypothetical commentary without an adopted
+  stance gives `UNCERTAIN`.** Quote both sides or the trigger when they
+  matter. Mixed views on individual markets do not establish a neutral
+  regional stance. Use each supported leaf at its own scope.
 - **Broad and narrower calls are judged separately.** A broad leaf and a
   country or sub-market leaf inside it may legitimately carry different views;
   each stands on its own evidence.
@@ -138,7 +115,7 @@ input however precisely it can be read.
 
 ## What is NOT a call
 
-- Reporting a market move with no forward expectation attached.
+- Reporting a market move or a forward expectation alone.
 - An analytical input reading (trend, momentum, valuation, volatility, risk,
   economic or historical-performance indicator) the source does not adopt as
   its allocation or recommendation - see the first section.
@@ -150,15 +127,8 @@ input however precisely it can be read.
   asset class. An actual recommendation to allocate - to the asset class, or
   to a product that is a clear instance of it - can be a call.
 - Absence of mention - never infer `U` from silence.
-- **Explicit non-conviction is `N`, not `UNCERTAIN`** ("no strong directional
-  conviction" → `N`). `UNCERTAIN` is reserved for a source that contradicts
-  itself or raises a stance it does not take.
-- **A hedged risk note with no position taken is `UNCERTAIN`, not `U`.**
-  Scenario/risk language the house flags without committing to a side - "there
-  is a risk that X sells off if scenario Y plays out", stated as a caveat rather
-  than a stance - is `UNCERTAIN`, never a `U`. A flagged downside risk is not a
-  taken position; only map to `U` when the house actually adopts the cautious
-  stance.
+- Scenarios, forecasts and observations may have `UNCERTAIN` rows under the
+  rules above. A statement of explicit non-conviction gives `N`.
 - Backward performance attribution counts only when the exposure is retained
   or reaffirmed.
 
@@ -169,6 +139,10 @@ input however precisely it can be read.
   Energy → `Energy Sector`).
 - A generic instrument takes the **house's stated scope**: a global team's
   unqualified "high yield" → `Global HY`; "U.S. high yield" → `US HY`.
+- Map by governing section, geography and instrument. Use the qualified leaf
+  when one exists (infrastructure financing, including senior debt that
+  finances infrastructure → `Infra Debt`; unqualified US Treasuries →
+  `US Treasuries`). A preference within a sector stays in that sector.
 - A whole-asset-class "fixed income / duration" stance with no geography →
   `Duration`.
 - A country with no country leaf snaps up to the nearest regional leaf

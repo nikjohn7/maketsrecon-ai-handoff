@@ -106,7 +106,8 @@ def validated_record(candidate: rc.Candidate, document: rc.DocumentVersion,
         scored.checker_strength or None, verdict.note if verdict else "", checker_record,
     )
     review = rc.derive_call_review_status(confidence=scored.confidence, conflict=candidate.conflict,
-                                          view=candidate.view, checker_status=status)
+                                          view=candidate.view, checker_status=status,
+                                          checker_unclear_fields=checker.unclear_fields)
     if review != scored.review_flag:
         raise ValueError("source score review status disagrees with contract")
     call = rc.ValidatedCall(
@@ -114,6 +115,7 @@ def validated_record(candidate: rc.Candidate, document: rc.DocumentVersion,
         review, scored.call_language, snapshot_read_quality(snapshot, page_count=page_count),
         scored.evidence_check.degraded, scored.evidence_check.visual_unverified_by_text,
         (), processing_id or candidate.processing_id,
+        review_policy=rc.UNCERTAIN_REVIEW_POLICY if candidate.view == "UNCERTAIN" else None,
     )
     caps = rc.derive_score_caps(candidate=candidate, call=call, checker=checker)
     call = replace(call, score_caps=tuple(sorted(caps)))

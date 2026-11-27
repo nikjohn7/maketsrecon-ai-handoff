@@ -10,6 +10,7 @@ from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
 from marketsrecon.source_producer import source_records_from_assembly
 from marketsrecon.source_records import parse_source_records, source_records_json
 from marketsrecon.taxonomy import load_taxonomy
+from tests.results_support import refreshed
 
 
 QUOTE = "Duration and Long-Dated Bonds are attractive for the coming year."
@@ -115,6 +116,66 @@ def test_call_fact_reasons_come_from_source_stage(tmp_path, changes, verdict, co
     source, final = build(tmp_path, [candidate(**changes)], verdicts={0: verdict} if verdict else {})
     assert code in {reason.code for reason in source.rows[0].review_reasons}
     assert code in {reason.code for reason in final.results[0].review_reasons}
+
+
+@pytest.mark.parametrize("view,checker_overrides,status", [
+    pytest.param("UNCERTAIN", {}, "none", id="uncertain-all-pass"),
+    pytest.param("UNCERTAIN", {"forward_looking": "unclear"}, "none", id="uncertain-stance-only"),
+    pytest.param("UNCERTAIN", {"supports_view": "unclear"}, "review", id="uncertain-direction-doubt"),
+    pytest.param("UNCERTAIN", {"asset_match": "unclear"}, "review", id="uncertain-scope-doubt"),
+    pytest.param("O", {"forward_looking": "unclear"}, "review", id="directional-stance-doubt"),
+    pytest.param("O", {"supports_view": "unclear"}, "review", id="directional-direction-doubt"),
+    pytest.param("O", {"asset_match": "unclear"}, "review", id="directional-scope-doubt"),
+])
+def test_checker_review_policy(tmp_path, view, checker_overrides, status):
+    quote = "Duration could offer protection if growth slows." if view == "UNCERTAIN" else QUOTE
+    snapshot = (quote + " Additional synthetic context. ") * 4
+    verdict = replace(
+        CheckVerdict(0, "pass", "pass", "pass", "adequate"),
+        **checker_overrides,
+    )
+    _, final = build(
+        tmp_path, [candidate(view=view, evidence_spans=(quote,))],
+        verdicts={0: verdict}, snapshot=snapshot,
+    )
+    result, = final.results
+    call, = final.validated_calls
+    reasons = {reason.code: reason.severity for reason in result.review_reasons}
+    assert result.review_status == call.review_status == status
+    assert reasons.get("uncertain_view") == ("info" if view == "UNCERTAIN" else None)
+    assert reasons.get("checker_unclear") == ("review" if status == "review" else None)
+    if checker_overrides:
+        assert result.band == "Medium"
+        assert "checker_unconfirmed" in call.score_caps
+
+
+def test_historical_uncertain_review_is_still_valid(tmp_path):
+    _, final = build(tmp_path, [candidate(view="UNCERTAIN")])
+    call, = final.validated_calls
+    result, = final.results
+    old_result = replace(result, review_status="review", review_reasons=tuple(
+        replace(reason, severity="review") if reason.code == "uncertain_view" else reason
+        for reason in result.review_reasons
+    ))
+    old_call = replace(call, review_status="review", review_policy=None)
+    historical = refreshed(replace(final, validated_calls=(old_call,), results=(old_result,)))
+    assert "review_policy" not in rc.to_plain(historical)["validated_calls"][0]
+    assert rc.load_results(rc.dumps(historical)) == historical
+    current = refreshed(replace(historical, validated_calls=(replace(old_call, review_policy=call.review_policy),)))
+    with pytest.raises(rc.ResultsValidationError, match="review status does not follow the review rule"):
+        rc.load_results(rc.dumps(current))
+
+
+def test_uncertain_retained_evidence_can_raise_review(tmp_path):
+    _, final = build(tmp_path, [candidate(view="UNCERTAIN"), candidate(view="UNCERTAIN", basis="inferred")],
+        verdicts={0: CheckVerdict(0, "pass", "unclear", "pass", "adequate"),
+                  1: CheckVerdict(1, "pass", "unclear", "unclear", "adequate")})
+    result, = final.results
+    assert result.review_status == "review"
+    assert len(result.passage_ids) == 2
+    reason, = [reason for reason in result.review_reasons if reason.code == "checker_unclear"]
+    assert reason.passage_id == final.validated_calls[1].passage_id
+    assert "Uncertain view; review required." not in result.display.reviewer_notes
 
 
 def test_low_confidence_drives_strong_review(tmp_path):
