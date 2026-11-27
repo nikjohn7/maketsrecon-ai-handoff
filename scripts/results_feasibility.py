@@ -1553,6 +1553,7 @@ FIELD_COVERAGE: dict[str, tuple[str, str, str, str]] = {
     "ValidatedCall.confidence": _coverage(PARTIAL, DERIVED, "validation", "qv3: primary rows only, not rescorable (D9); control: rescored and compared"),
     "ValidatedCall.band": _coverage(PARTIAL, DERIVED, "validation", "qv3: primary rows only"),
     "ValidatedCall.review_status": _coverage(UNRECOVERABLE, DERIVED, "validation", "qv3 keeps the row's merged flag only"),
+    "ValidatedCall.review_policy": _coverage(UNRECOVERABLE, RESERVED, "validation", "historical calls omit the policy marker"),
     "ValidatedCall.effective_call_language": _coverage(PARTIAL, DERIVED, "validation", "qv3: primary rows and failure rows only"),
     "ValidatedCall.read_quality_ok": _coverage(PARTIAL, DERIVED, "validation", "no artifact stores it; computable from the saved snapshot only where the chunk is known"),
     "ValidatedCall.evidence_degraded": _coverage(WORDING, DERIVED, "validation", "qv3: only the Evidence check note"),

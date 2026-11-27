@@ -20,7 +20,8 @@ follow in Task 10. The gate decisions are recorded in
    pages are structured fields, never read back from wording.
 3. **Display strings are for people.** A field marked `display` only reproduces today's
    cells. No logic may read it. A unit test checks that `results.py` never does.
-4. **Absence is explicit.** Every field is required; a missing value is `null`. Unknown
+4. **Absence is explicit.** Required fields use `null` for missing values. The
+   optional validated-call policy marker can be omitted on historical records. Unknown
    fields are rejected.
 5. **Failures stay visible.** Every candidate ends in a result or a failure row.
 6. **Portable.** The file holds no machine paths. Hashes bind a cited page to its exact
@@ -166,6 +167,7 @@ A candidate that passed deterministic validation. A hard validation failure has 
 | `confidence` | 0 to 100 | validation | `confidence.score_candidate`, never a model score | auth | - |
 | `band` | `High`, `Medium`, `Low` | validation | `score_band(confidence)` | auth | - |
 | `review_status` | `none`, `review`, `strong_review` | validation | `derive_call_review_status` | auth | - |
+| `review_policy` | optional `checker_doubt` | validation | New `UNCERTAIN` calls use this policy. Older calls omit it and retain their recorded rule. | auth | - |
 | `effective_call_language` | enumeration | validation | After the prose downgrade | auth | `call_language` |
 | `read_quality_ok` | boolean | validation | `snapshot_read_quality` | auth | - |
 | `evidence_degraded` | boolean | validation | `EvidenceCheck.degraded` | auth | - |
@@ -516,7 +518,15 @@ Failure reason codes are today's, unchanged, and equal `assemble.ALL_REASON_CODE
 
 ## 8. Review reason registry
 
-Status rule: `review_status` is the strongest severity among a result's reasons. `info`
+For new results, a review flag means the checker or a gate doubts the result.
+Gates can require review for low confidence or a reconciliation judgment.
+The `UNCERTAIN` view alone is informational. When the checker passes
+`supports_view` and `asset_match` on an `UNCERTAIN` result, an unclear
+`forward_looking` answer is expected and adds no review flag. An unclear
+answer on either direction or scope raises a flag. For `O`, `N` and `U`,
+any unclear checker answer still raises a flag.
+
+The strongest severity among a result's reasons determines `review_status`. `info`
 never raises it. A reason on a retained passage uses the same code at scope `passage`.
 Page-check reasons stay information-only, as now. A confidence cap is not a review reason:
 the band carries it.
@@ -537,8 +547,8 @@ Traced from every place that sets `review` or `strong_review` or appends a note:
 | --- | --- | --- | --- | --- | --- |
 | `low_confidence` | strong_review | validation | confidence below 50 | No note on a primary passage; retained: `Low confidence (<n>); review required.` | - |
 | `within_source_conflict` | review | validation | the candidate's `conflict` is true | No note on a primary passage; retained: `Within-source conflict; review required.` | - |
-| `uncertain_view` | review | validation | the view is UNCERTAIN | No note on a primary passage; retained: `Uncertain view; review required.` | - |
-| `checker_unclear` | review | validation | checker enabled, no question failed, at least one answer unclear | `Checker: unconfirmed (<note>).`; retained also `Unclear checker fields: <field>=unclear.` | - |
+| `uncertain_view` | info | validation | the view is UNCERTAIN | No note on a primary passage. Retained: `Uncertain view.` | - |
+| `checker_unclear` | review | validation | direction or asset scope is unclear on UNCERTAIN. Any unclear answer flags other views. | `Checker: unconfirmed (<note>).`. Retained evidence also names the unclear fields. | - |
 | `checker_missing` | review | validation | checker enabled but no verdict for this candidate, including a failed checker call | `Checker: not run.` | - |
 | `checker_thin` | info | validation | all checker answers pass, evidence strength thin | `Checker: checker evidence_strength is thin; confidence capped below High.` and `Checker: evidence_strength thin - ...` | - |
 | `checker_strength_missing` | info | validation | all checker answers pass, no evidence strength returned | `Checker: checker verdict missing evidence_strength; legacy all-pass treated as decisive.` | - |

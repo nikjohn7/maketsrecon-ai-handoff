@@ -958,7 +958,7 @@ class RegistryTest(unittest.TestCase):
         def reasons(*codes):
             return [rc.ReviewReason(code, rc.REVIEW_REASONS[code].severity, rc.REVIEW_REASONS[code].stage, "result", None, None, "") for code in codes]
 
-        for flags, codes in ((["review", "none"], ("uncertain_view", "page_added")), (["review", "strong_review"], ("uncertain_view", "low_confidence")), (["none"], ("page_added",))):
+        for flags, codes in ((["review", "none"], ("checker_unclear", "page_added")), (["review", "strong_review"], ("checker_unclear", "low_confidence")), (["none"], ("uncertain_view", "page_added"))):
             self.assertEqual(rc.derive_review_status(reasons(*codes)), reconcile._or_review_flags(flags))
 
 
@@ -1368,7 +1368,8 @@ class SchemaFileTest(unittest.TestCase):
     def test_every_dataclass_has_a_closed_definition(self):
         for name, definition in self.schema["$defs"].items():
             self.assertIs(definition["additionalProperties"], False, name)
-            self.assertEqual(sorted(definition["properties"]), definition["required"], name)
+            optional = {"review_policy"} if name == "ValidatedCall" else set()
+            self.assertEqual(sorted(set(definition["properties"]) - optional), definition["required"], name)
 
     def test_a_valid_file_passes_the_schema(self):
         self.assertEqual(json_schema_errors(self.schema, self.payload), [])

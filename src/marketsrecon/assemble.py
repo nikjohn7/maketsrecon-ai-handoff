@@ -1402,7 +1402,7 @@ def _retained_review_note(evidence: _RetainedEvidence) -> str:
     if candidate.conflict:
         notes.append("Within-source conflict; review required.")
     if candidate.view == "UNCERTAIN":
-        notes.append("Uncertain view; review required.")
+        notes.append("Uncertain view.")
     detail = " ".join(note for note in notes if note)
     if not detail:
         return ""

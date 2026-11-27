@@ -8,14 +8,14 @@ create its records. It must never read display wording: page
 numbers, review status and evidence origin come from structured fields only, so
 it does not import `commentary` or `pagecheck`. A unit test enforces that.
 
-Every field is required; absence is an explicit null. Validation messages name
-fields and identifiers, never field values, so a failure cannot echo client text.
+Fields are required unless marked optional on the wire. Validation messages
+name fields and identifiers and do not echo client text.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import datetime
 from functools import lru_cache
 import hashlib
@@ -26,12 +26,13 @@ import types
 from typing import Annotated, Any, Iterable, Literal, Union, get_args, get_origin, get_type_hints
 import unicodedata
 
-from marketsrecon.confidence import CHECKER_UNCONFIRMED_CAP, effective_call_language, score_band
+from marketsrecon.confidence import CHECKER_FAIL_REASONS, CHECKER_UNCONFIRMED_CAP, effective_call_language, score_band
 from marketsrecon.normalize import normalize_firm
 from marketsrecon.taxonomy import Taxonomy, load_taxonomy
 
 SCHEMA_VERSION = "1.0"
 ID_SCHEME = "content-sha256-v1"
+UNCERTAIN_REVIEW_POLICY = "checker_doubt"
 
 
 class ResultsValidationError(ValueError):
@@ -311,10 +312,10 @@ REVIEW_REASONS: dict[str, ReasonCode] = {
                 "No note on a primary passage; retained: `Low confidence (<n>); review required.`"),
         _reason("within_source_conflict", "review", "validation", "the candidate's `conflict` is true",
                 "No note on a primary passage; retained: `Within-source conflict; review required.`"),
-        _reason("uncertain_view", "review", "validation", "the view is UNCERTAIN",
-                "No note on a primary passage; retained: `Uncertain view; review required.`"),
+        _reason("uncertain_view", "info", "validation", "the view is UNCERTAIN",
+                "No note on a primary passage. Retained: `Uncertain view.`"),
         _reason("checker_unclear", "review", "validation",
-                "checker enabled, no question failed, at least one answer unclear",
+                "direction or asset scope is unclear on UNCERTAIN. Any unclear answer flags other views.",
                 "`Checker: unconfirmed (<note>).`; retained also `Unclear checker fields: <field>=unclear.`"),
         _reason("checker_missing", "review", "validation",
                 "checker enabled but no verdict for this candidate, including a failed checker call",
@@ -610,6 +611,8 @@ class ValidatedCall:
     visual_unverified_by_text: bool
     score_caps: tuple[ScoreCap, ...]
     processing_id: ProcessingId
+    # A missing marker preserves the policy on historical calls and sidecars.
+    review_policy: Literal["checker_doubt"] | None = field(default=None, metadata={"omit_if_none": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -653,6 +656,10 @@ class CheckerFields:
     evidence_strength: EvidenceStrength | None
     note: str
     model_record: ModelRecordRef | None
+
+    @property
+    def unclear_fields(self) -> tuple[str, ...]:
+        return tuple(name for name in CHECKER_FAIL_REASONS if getattr(self, name) == "unclear")
 
 
 @dataclass(frozen=True, slots=True)
@@ -875,7 +882,8 @@ class ResultsFile:
 def to_plain(value: Any) -> Any:
     """Dataclasses to dicts and tuples to lists, recursively."""
     if is_dataclass(value):
-        return {item.name: to_plain(getattr(value, item.name)) for item in fields(value)}
+        return {item.name: to_plain(getattr(value, item.name)) for item in fields(value)
+                if not item.metadata.get("omit_if_none") or getattr(value, item.name) is not None}
     if isinstance(value, tuple):
         return [to_plain(item) for item in value]
     if isinstance(value, dict):
@@ -936,14 +944,17 @@ def _decode_record(record_type: type, payload: Any, path: str) -> Any:
     if not isinstance(payload, dict):
         raise ResultsValidationError([f"{path}: must be an object"])
     hints = _hints(record_type)
-    names = [item.name for item in fields(record_type)]
+    record_fields = fields(record_type)
+    names = [item.name for item in record_fields]
     unknown = sorted(set(payload) - set(names))
     if unknown:
         raise ResultsValidationError([f"{path}: unknown field {name}" for name in unknown])
-    missing = [name for name in names if name not in payload]
+    missing = [item.name for item in record_fields
+               if item.name not in payload and not item.metadata.get("omit_if_none")]
     if missing:
         raise ResultsValidationError([f"{path}: missing field {name}" for name in missing])
-    return record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}") for name in names})
+    return record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
+                          for name in names if name in payload})
 
 
 def _decode_value(hint: Any, value: Any, path: str) -> Any:
@@ -1036,12 +1047,14 @@ def results_json_schema() -> dict[str, Any]:
             name = hint.__name__
             if name not in definitions:
                 definitions[name] = {}
-                names = [item.name for item in fields(hint)]
+                record_fields = fields(hint)
+                names = [item.name for item in record_fields]
                 hints = _hints(hint)
                 definitions[name] = {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": sorted(names),
+                    "required": sorted(item.name for item in record_fields
+                                       if not item.metadata.get("omit_if_none")),
                     "properties": {field: schema_for(hints[field]) for field in sorted(names)},
                 }
             return {"$ref": f"#/$defs/{name}"}
@@ -1295,11 +1308,20 @@ def derive_review_status(reasons: Iterable[ReviewReason]) -> str:
     return {0: "none", 1: "review", 2: "strong_review"}[top]
 
 
-def derive_call_review_status(*, confidence: int, conflict: bool, view: str, checker_status: str) -> str:
-    """`confidence.review_flag_for` plus the checker-status rule, over stored fields."""
+def _checker_unclear_needs_review(view: str, checker_status: str, unclear_fields: tuple[str, ...]) -> bool:
+    return checker_status == "unclear" and (
+        view != "UNCERTAIN" or "supports_view" in unclear_fields or "asset_match" in unclear_fields
+    )
+
+
+def derive_call_review_status(*, confidence: int, conflict: bool, view: str, checker_status: str,
+                              checker_unclear_fields: tuple[str, ...] = (),
+                              legacy_uncertain_review: bool = False) -> str:
+    """Apply the recorded checker's answers without changing the confidence score."""
     if confidence < 50:
         return "strong_review"
-    if conflict or view == "UNCERTAIN" or checker_status in ("unclear", "missing"):
+    if (conflict or checker_status == "missing" or (view == "UNCERTAIN" and legacy_uncertain_review)
+            or _checker_unclear_needs_review(view, checker_status, checker_unclear_fields)):
         return "review"
     return "none"
 
@@ -1332,7 +1354,7 @@ FACT_REASON_CODES = frozenset({
 
 def required_call_reasons(*, candidate: Candidate, call: ValidatedCall, passage: Passage) -> tuple[str, ...]:
     """Every fact reason one contributing call leaves on its result. Task 08 calls this,
-    so producer and validator share one rule. The first five carry the review status."""
+    so producer and validator share one rule."""
     codes = []
     status = passage.checker.status
     if call.confidence < 50:
@@ -1341,7 +1363,8 @@ def required_call_reasons(*, candidate: Candidate, call: ValidatedCall, passage:
         codes.append("within_source_conflict")
     if candidate.view == "UNCERTAIN":
         codes.append("uncertain_view")
-    if status == "unclear":
+    if (_checker_unclear_needs_review(candidate.view, status, passage.checker.unclear_fields)
+            or (status == "unclear" and call.review_policy is None)):
         codes.append("checker_unclear")
     if status == "missing":
         codes.append("checker_missing")
@@ -1641,6 +1664,8 @@ def _call_problems(results: ResultsFile, context: _Context, taxonomy: Taxonomy) 
             expected = derive_call_review_status(
                 confidence=call.confidence, conflict=candidate.conflict,
                 view=candidate.view, checker_status=passage.checker.status,
+                checker_unclear_fields=passage.checker.unclear_fields,
+                legacy_uncertain_review=call.review_policy is None,
             )
             if call.review_status != expected:
                 problems.append(f"{name}: review status does not follow the review rule")
@@ -1953,7 +1978,13 @@ def _reason_problems(result: AuthoritativeResult, context: _Context, name: str) 
         if entry is None:
             problems.append(f"{name}: unregistered review reason")
             continue
-        if reason.severity != entry.severity or reason.stage != entry.stage:
+        expected_severity = entry.severity
+        if reason.code == "uncertain_view":
+            passage = context.passages.get(reason.passage_id) if reason.passage_id else None
+            call = context.calls.get(passage.call_id if passage else result.lineage.primary_call_id)
+            if call is not None and call.review_policy is None:
+                expected_severity = "review"
+        if reason.severity != expected_severity or reason.stage != entry.stage:
             problems.append(f"{name}: reason {reason.code} differs from the registry")
         if (reason.scope == "passage") != (reason.passage_id is not None):
             problems.append(f"{name}: reason {reason.code} scope and passage must agree")
