@@ -1,7 +1,7 @@
 # Task 14 - Apply the client's rules and compare on six documents
 
-Status: COMPARISON COMPLETE - 2026-11-20. Awaiting the user’s final approval
-before the 105-source run.
+Status: FIRST POLICY SELECTED - 2026-11-27. Review flag replay verified
+for the 105-source run.
 Milestone: preparation for the 105-source run.
 
 **Working rule:**
@@ -202,8 +202,7 @@ different extraction models, engine versions and sample scope.
 | `git diff --check` and `git diff --cached --check` | Passed. |
 
 Independent review covered the prompts, run and replay, source-based
-dispositions and report. Findings were resolved. The user's final
-approval is pending before the 105-source run. The user will update
+dispositions and report. Findings were resolved. The user will update
 `STATE.md` and `PRODUCT_PLAN.md` at merge.
 
 ## Task 14b - follow-up comparison
@@ -263,5 +262,57 @@ exact-source crosswalk and replay artifacts are under
 | `.venv/bin/python -B /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task14/2026-11-27-v2/compare.py` | Both result files matched the six source identities and hashes. The private report and audit accounted for the comparison outcomes. |
 | `git diff --check` | Passed. |
 
-Task 14b stopped at this result under the one-pass instruction. The policy and
-trial evidence stay on the Task 14 branch for review.
+Task 14b stopped at this result under the one-pass instruction. The trial
+evidence stays on the Task 14 branch.
+
+## First policy selected for the 105-source run (2026-11-27)
+
+The user selected `b351976`. Revert `d95470b` restores its prompts and
+keeps the 14b evidence in `6520a32`. The 14b trial recovered two of five
+required decisions, introduced five unsupported directional calls,
+changed protected row 194, and dropped two required UNCERTAIN rows.
+
+The first policy still has unresolved baseline rows 32, 37, 103, 147,
+167 and 226. Rows 147, 167 and 226 remain unresolved with the corresponding
+results unflagged under the updated review rule.
+
+Commit `6bdd2b2` makes `uncertain_view` informational. An unclear
+`forward_looking` answer on UNCERTAIN no longer contributes
+`checker_unclear`. Checker doubt about direction or scope still flags
+these rows. Independent review checked the implementation and archive
+compatibility. Merge `65eef5a` retains both prompt registry histories
+and refreshes the asset hashes.
+
+| No-model replay | Before | After |
+| --- | ---: | ---: |
+| First comparison, all rows | 69/141 (48.9%) | 35/141 (24.8%) |
+| First comparison, UNCERTAIN | 37/37 | 3/37 |
+| Corrected control, all rows | 17/101 | 16/101 |
+
+The first comparison consumed all 62 saved responses and checked 21
+artifacts. Two reconciliation attempts named the updated source CSV.
+One request included the updated informational note. The replay
+verified those differences and kept the recorded judgments. First
+comparison data ordinals 32, 79 and 94 remain flagged for direction or
+scope doubt. The private audit lists all 34 cleared data ordinals.
+Views, confidence, bands and the number of results stayed the same.
+
+The corrected replay matched all 42 historical upstream requests
+against their original prompts. The sole re-pinned flag is one
+UNCERTAIN row whose checker passed direction and scope. Its source
+data ordinal is 89 and reconciled data ordinal is 77, both one-based.
+Five CSV and three XLSX cells for that row changed from `review` to
+`none`. All 99 failures, 12 merge decisions and nine projections
+passed. The qv3 reference pins were retained.
+
+| Command from the Task 14 worktree | Result |
+| --- | --- |
+| `.venv/bin/python -B -u ../../private-controls/task14/2026-11-27-review-policy/replay-review-policy.py ../../private-controls/task14/2026-11-27-review-policy --verify-existing` | First comparison replay audit passed. |
+| `.venv/bin/python -B -u ../../private-controls/task14/2026-11-27-review-policy/replay-corrected-control.py` | Strict historical gate and updated-code comparison passed. |
+| `MR_POC_ROOT=../../poc .venv/bin/python -B -m pytest -p no:cacheprovider -q` | 1,027 tests and 584 subtests passed with Chromium allowed to launch for the two local HTML tests. |
+| `MR_POC_ROOT=../../poc .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/regression` | All 24 checks passed. Verified 199 saved artifacts and 32 original inputs. |
+| `.venv/bin/python -B scripts/check_seed_assets.py` | All 15 asset hashes passed. |
+
+Zero model launches. The report and replay evidence are under
+`../private-controls/task14/2026-11-27-review-policy/`, relative to the
+main product directory.
