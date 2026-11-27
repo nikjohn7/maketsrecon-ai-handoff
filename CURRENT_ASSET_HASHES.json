@@ -1,5 +1,5 @@
 {
-  "src/marketsrecon/prompts/REGISTRY.md": "d38483146b4b60296f6af14a1c548336c2e2b1b95e938bc2109f91e42f1b71b9",
+  "src/marketsrecon/prompts/REGISTRY.md": "ab447fd9f8d9849dd7266c9ec1fca0ae85d098b85e15f837e4591a589e614ac4",
   "src/marketsrecon/prompts/analyze_chunk.md": "3db6fceb5ffecf9453c4c69511383135919673974fdf57a206a728035ad1ac37",
   "src/marketsrecon/prompts/arbitrate_conflict.md": "35f0693151688e8441dab7db7caf013f35ceb4e50c14b3a8c6ac4018a6ca7439",
   "src/marketsrecon/prompts/brain.md": "8427f22f76291ea0193f0a6a0ce275b385e0a3bf834deaadabfd8890f74a3ac6",
@@ -10,8 +10,8 @@
   "src/marketsrecon/prompts/reconcile_scope.md": "f31d06e22faf8770cb74f9beb7cedb777e31804da02361f7e23b24215ad0b58b",
   "src/marketsrecon/prompts/resolve_groups.md": "ca2268a008b4f665397beb2f0b00c43e56b683eab34bc0eaf5b558928a2cc691",
   "src/marketsrecon/prompts/select_evidence_leaf.md": "a0877adfef05916c62c379b631dc661cec21cd01c5912ab119004eb38db36c2a",
-  "src/marketsrecon/prompts/summarize_digest.md": "ee38c45ce1dd1544f6ff2f627c69a8f4fae0ff3b3f7d66a742cfa9c71f448d90",
-  "src/marketsrecon/prompts/summarize_firm_page.md": "3e9ddaf808531405930bc304ca444f07b30f39b6fab1c7de8368e28751673d4d",
+  "src/marketsrecon/prompts/summarize_digest.md": "e09da6a72cabb2cb21bd3cb5c7a61d0dea7599b57cf520dd9141abe987477086",
+  "src/marketsrecon/prompts/summarize_firm_page.md": "b78623bb5fdac1798ce2931c1f4d825a754a7cacae1b28455ded99be3bc975e6",
   "src/marketsrecon/prompts/verify_quote_visual.md": "b2490c01c31c64e839eb9f2e7b7c9c2b2e33a736015dbffbf06d5e028b2d5458",
   "src/marketsrecon/taxonomy/Asset Class List - Locked.csv": "473634db23795abbab6d8ed5424aa0d5bfdfe087795b3964054eb8a3d8b6b865"
 }

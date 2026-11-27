@@ -38,9 +38,9 @@ def csv_rows(path):
         return list(csv.DictReader(stream))
 
 
-def comparison_files(root):
+def comparison_files(root, directories=("control", "reconciled", "deliverables", "digests", "firm-pages")):
     result = {}
-    for directory in ("control", "reconciled", "deliverables", "digests", "firm-pages"):
+    for directory in directories:
         folder = root / directory
         if not folder.is_dir():
             raise ValueError(f"missing completed output directory: {directory}")
@@ -113,7 +113,10 @@ def compare_replay(live, replay):
                 content = path.read_bytes()
                 # Original documents compare byte-for-byte. Generated CSV/text
                 # can contain the explicitly relocated control root.
-                if path.suffix in {'.csv','.txt','.md','.json'} and path.is_relative_to(root):
+                if path.name == "results.json":
+                    from marketsrecon import results as rc
+                    content = rc.content_sha256(rc.load_results(content.decode("utf-8")))
+                elif path.suffix in {'.csv','.txt','.md','.json'} and path.is_relative_to(root):
                     content = normalized(content.decode('utf-8'), root).encode('utf-8')
                 hashed[normalized(name,root)] = content
             inputs.append(hashed)

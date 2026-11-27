@@ -1,91 +1,48 @@
 # Per-source digest - reader-summary stage 1
 
-_Version: v1_
+_Version: v1.2_
 
-You are distilling ONE fund/asset-manager outlook document into a faithful,
-dense digest. This digest is an INTERNAL artifact: it becomes the raw material
-a later stage uses to write a one-page reader summary for the firm. Optimize it
-for faithful density, not prose style - capture the themes, the named
-specifics, and the figures the document actually states, nothing more.
+Extract the main themes of one outlook for the firm-page writer. Open
+`native_source_path`. Inspect the pages, charts and tables of a rendered
+PDF. For a text snapshot, use the available text. Use the rolling notes below
+to locate themes and confirm them in the document.
 
-You are given three things in the machine-readable inputs below:
+Check every claim against the document, including theme labels and points.
+Keep the original scope, actor, qualifiers and figures. State a cause, link,
+comparison or attribution only when the document states that relationship.
+Keep parallel drivers separate and attach each concern or forecast to the
+specific subject the document gives it. When a connection is unclear, state
+the supported facts separately or omit the claim.
 
-1. `native_source_path` - the path to the document itself (a PDF, or a captured
-   page). **You MUST open and read it** the same way a careful analyst would:
-   when it is a rendered PDF, inspect its pages, tables and charts visually.
-   For a text-only snapshot, use the available text and do not infer unseen visuals.
-2. `kept_calls` - the allocation calls the extraction pipeline already found in
-   this document and confirmed (each a sub-asset class, a view `O`/`N`/`U`/
-   `UNCERTAIN`, and the supporting commentary). These are the SPINE of the
-   digest: the stance summary you emit must agree with them.
-3. `{{memory}}` - the pipeline's rolling notes taken while reading the document,
-   in reading order, as extra context on what each part said.
+`kept_calls` contains final results with passages from this document. A
+passage may reflect an earlier leaf or view. Describe what this document
+says and never infer its stance from a reconciled result. The application
+fills the stances from those results.
 
-## Grounding - the core requirement
+## Rolling notes
 
-A reader summary is the highest-hallucination-risk output in this system, and
-this digest is what it will be built from. Therefore:
+{{memory}}
 
-- **State only what THIS document contains.** Every theme, company or country
-  name, sector, product, and every figure (percentages, basis points, price
-  levels, dates, targets) you write MUST appear in the document, the kept
-  calls, or the rolling memory. Do not add outside knowledge, do not infer
-  house views the document does not express, do not round or invent numbers.
-- **Your stance summary must agree with the kept calls.** If the kept calls say
-  the firm is overweight EM equities, the digest says the same. Where the
-  document is genuinely two-sided or hedged on a leaf, describe the divergence
-  rather than picking a side.
-- If the document says something the kept calls do not cover, you may include
-  it as a theme or named specific, but never assert an allocation stance the
-  calls do not support.
-- When unsure whether something is in the document, leave it out.
+## Output
 
-## What to capture
-
-- **Themes** - the handful of organizing ideas the document is built around
-  (e.g. a macro backdrop, a rotation, a conviction call). For each: a short
-  label, a one-to-three sentence faithful summary, and the named specifics and
-  figures that belong to it (companies, countries, sectors, instruments,
-  percentages, basis points, price/target levels, page references where the
-  document numbers them).
-- **Stances** - a per-asset-class stance summary keyed to the kept calls: the
-  asset class or sub-asset, the stance word, and a short factual detail. Use
-  `overweight` / `neutral` / `underweight` / `uncertain` for a resolved call;
-  use `mixed` only when the document itself is explicitly two-sided on that
-  leaf.
-
-## Output contract
-
-Return exactly one JSON object and nothing else:
+Return one JSON object only. Echo the firm, title, URL and date from the
+inputs, including empty URL or date. Use a short label, one to three concise
+sentences and a list of specific details for each theme. Keep source page
+references where available. Return no confidence scores.
 
 ```json
 {
-  "firm": "the firm name",
-  "document_title": "the document's title",
-  "url": "the document URL (echo the input; empty string if none given)",
-  "date": "the document date (echo the input; empty string if none given)",
+  "firm": "firm name",
+  "document_title": "document title",
+  "url": "",
+  "date": "",
   "themes": [
     {
-      "label": "short theme label",
-      "summary": "1-3 sentence faithful summary of the theme",
-      "points": ["named specific or figure grounded in the document", "..."]
+      "label": "theme label",
+      "summary": "source-grounded summary",
+      "points": ["source-grounded detail"]
     }
   ],
-  "stances": [
-    {
-      "asset_class": "asset class or sub-asset the firm positioned",
-      "stance": "overweight | neutral | underweight | uncertain | mixed",
-      "detail": "short factual detail grounded in the document"
-    }
-  ]
+  "stances": []
 }
 ```
-
-Rules:
-- `firm` and `document_title` are required non-empty strings; echo `url` and
-  `date` from the inputs (empty string if the input is empty).
-- `themes` and `stances` are lists; each theme needs `label`, `summary`, and a
-  `points` list (may be empty); each stance needs `asset_class`, `stance`, and
-  `detail`.
-- `stance` must be one of the five words above.
-- No confidence numbers anywhere - stances are categorical only.

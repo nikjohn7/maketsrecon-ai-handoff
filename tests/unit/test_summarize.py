@@ -1,419 +1,242 @@
 from __future__ import annotations
 
-import csv
+import hashlib
 import json
 import subprocess
 import tempfile
 import unittest
-from tests.recording_support import RecordingTestCase
-from unittest import mock
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from docx import Document
 
-from marketsrecon import summarize
-from marketsrecon.summarize import (
-    RES_SAME_CALL,
-    RES_SAME_VIEW,
-    RES_SINGLE,
-    RES_SUPERSEDED,
-    RES_UNRESOLVED,
-    RunSource,
-    SummarizeError,
-    bind_pages,
-    digest_source,
-    load_run_sources,
-    parse_firm_page,
-    reconcile_firm_calls,
-    run_firmpages,
-)
-
-_OUTPUT_COLUMNS = (
-    "Firm", "Date", "Source", "URL", "Sub-Asset Class", "Asset Class Category",
-    "Canva Groupings", "Asset Class", "View", "Full Commentary", "confidence",
-    "band", "review_flag", "basis", "checker_strength", "call_language",
-)
-_CC_COLUMNS = (
-    "Firm", "Sub-Asset Class", "views", "run_files", "source_titles", "dates",
-    "confidence_bands", "bucket", "agent_verdict", "note", "needs_human",
-)
+from marketsrecon import results as rc, summarize
+from marketsrecon.recording import RecordingContext
+from marketsrecon.source_records import SourceRecords, source_records_json
+from marketsrecon.summarize import bind_pages, parse_firm_page
+from tests.results_support import SyntheticBuilder, synthetic_results
 
 
-def test_source_rows_are_scoped_to_firm():
-    rows = [
-        {"Firm": "Alpha", "Source": "Outlook", "URL": "alpha", "Date": "1"},
-        {"Firm": "Beta", "Source": "Outlook", "URL": "beta", "Date": "2"},
-    ]
-    matched, url, date = summarize._rows_for_source(rows, "Outlook", "alpha")
-    assert matched == (rows[0],)
-    assert (url, date) == ("alpha", "1")
+def test_summaries_preserve_authoritative_calls_and_document_lineage(tmp_path):
+    data = synthetic_results()
+    results_path = tmp_path / "results.json"
+    results_path.write_text(rc.dumps(data), encoding="utf-8")
+    run = tmp_path / "run"
+    by_document = rc.results_by_document(data)
+    passages = {p.passage_id: p for p in data.passages}
+    documents = {d.source_id: d for d in data.documents}
+    firms = {d.firm for d in data.documents}
+    seen = set()
+    for doc in data.documents:
+        directory = tmp_path / "work" / "run" / doc.source_id
+        directory.mkdir(parents=True)
+        key = doc.source_id.removesuffix("-source")
+        (directory / "native.md").write_text(f"{key} source")
+        if doc.pdf_sha256 is not None and doc.pdf_sha256 != doc.source_sha256:
+            (directory / "paired.pdf").write_text(f"{key} pdf")
+        (directory / "chunks.json").write_text('[{"source_path": "native.md"}]')
+        (directory / "memory.md").write_text("Synthetic narrative context")
+
+    def runner(command, prompt):
+        inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
+        if "native_source_path" in inputs:
+            doc = documents[inputs["source_id"]]
+            seen.add(doc.source_id)
+            assert inputs["date"] == doc.date_iso
+            assert "Synthetic narrative context" in prompt
+            if doc.source_type == "md":
+                assert Path(inputs["native_source_path"]).name == "native.md"
+            expected = by_document[doc.document_version_id]
+            assert [(c["sub_asset_leaf"], c["view"], c["review_status"]) for c in inputs["kept_calls"]] == [
+                (r.sub_asset_class, r.view, r.review_status) for r in expected
+            ]
+            for call, result in zip(inputs["kept_calls"], expected, strict=True):
+                assert call["passages"]
+                expected_spans = [
+                    list(passages[key].spans) for key in result.passage_ids
+                    if passages[key].document_version_id == doc.document_version_id
+                ]
+                assert [p["evidence"] for p in call["passages"]] == expected_spans
+            payload = {"firm": "Model copy", "document_title": "Model copy",
+                       "themes": [], "stances": [{"asset_class": "Invented", "stance": "mixed"}]}
+            stdout = json.dumps(payload)
+        else:
+            firm = inputs["firm"]
+            seen.add(firm)
+            expected = [r for r in rc.results_by_firm(data) if r.firm_key == summarize.normalize_firm(firm)]
+            actual = inputs["final_calls"]
+            assert [(c["sub_asset_leaf"], c["view"], c["resolution"], c["review_status"]) for c in actual] == [
+                (r.sub_asset_class, r.view, rc.to_plain(r.resolution), r.review_status) for r in expected
+            ]
+            assert all("stances" not in digest for digest in inputs["digests"])
+            stdout = f"# {firm}\n\n## Sources\n- Synthetic\n"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    digests = tmp_path / "digests"
+    for path in summarize.run_digests(run, results_path, digests, runner=runner):
+        digest = json.loads(path.read_text())
+        doc = documents[path.stem]
+        assert digest["firm"] == doc.firm
+        assert [s["stance"] for s in digest["stances"]] == [
+            rc.VIEW_WORDS[r.view].lower() for r in by_document[doc.document_version_id]
+        ]
+    pages = tmp_path / "pages"
+    written = summarize.run_firmpages(digests, results_path, pages, runner=runner)
+    assert len(written) == len(firms)
+    assert seen == firms | documents.keys()
+    for page in written:
+        metadata = json.loads(page.with_suffix(".results.json").read_text())
+        text = page.read_text()
+        firm = text.splitlines()[0][2:]
+        for result in data.results:
+            if result.firm_key == summarize.normalize_firm(firm) and result.resolution.status == "unresolved":
+                assert "## Unresolved allocation calls" in text
+                assert f"- {result.sub_asset_class}: {rc.VIEW_WORDS[result.view]}" in text
+        assert metadata == {"results_content_sha256": data.content_sha256,
+                            "page_sha256": hashlib.sha256(page.read_bytes()).hexdigest()}
+
+    doc = data.documents[0]
+    native = tmp_path / "work" / "run" / doc.source_id / "native.md"
+    native.write_text("A later document version with the same source ID")
+    with pytest.raises(summarize.SummarizeError, match="native document version does not match"):
+        summarize.run_digests(run, results_path, digests, runner=lambda *_: pytest.fail("dispatched"))
+
+    path = next(digests.glob("*.json"))
+    stale = json.loads(path.read_text())
+    stale["results_content_sha256"] = "different"
+    path.write_text(json.dumps(stale))
+    with pytest.raises(summarize.SummarizeError, match="different results"):
+        summarize.run_firmpages(digests, results_path, pages, runner=lambda *_: pytest.fail("dispatched"))
 
 
-def _orow(firm: str, leaf: str, view: str, **extra: str) -> dict[str, str]:
-    base = {
-        "Firm": firm,
-        "Date": extra.get("Date", "1/1/2026"),
-        "Source": extra.get("Source", f"{firm} Outlook"),
-        "URL": extra.get("URL", "http://example.com"),
-        "Sub-Asset Class": leaf,
-        "View": view,
-        "Full Commentary": extra.get("Full Commentary", f"{firm} on {leaf}."),
-        "confidence": extra.get("confidence", "80"),
-        "band": extra.get("band", "High"),
+def test_summaries_bind_each_run_and_digest_to_its_document_version(tmp_path):
+    builder = SyntheticBuilder()
+    firm = "Alpha Asset Management"
+    original = builder.document("original", firm, pdf=False)
+    paired = builder.document("paired", firm)
+    paired = replace(
+        paired, source_id=original.source_id, source_sha256=original.source_sha256,
+        document_version_id=rc.document_version_id(original.source_id, original.source_sha256, paired.pdf_sha256),
+    )
+    builder.documents["paired"] = paired
+    original_call = builder.call(
+        original, "US Large Cap", "O", "Original passage",
+        match_basis="unverified", outcome="no_pdf", found=(),
+    )
+    paired_call = builder.call(paired, "Duration", "U", "Paired passage")
+    builder.result(firm, "US Large Cap", "O", [original_call])
+    builder.result(firm, "Duration", "U", [paired_call])
+    data = builder.finish()
+    results_path = tmp_path / "results.json"
+    results_path.write_text(rc.dumps(data), encoding="utf-8")
+    by_title = {
+        original.title: ("US Large Cap", "O", "Original passage"),
+        paired.title: ("Duration", "U", "Paired passage"),
     }
-    return base
+
+    def make_run(name):
+        run = tmp_path / name
+        run.mkdir()
+        directory = tmp_path / "work" / name / original.source_id
+        directory.mkdir(parents=True)
+        (directory / "native.md").write_text("original source")
+        (directory / "chunks.json").write_text("[]")
+        (directory / "memory.md").write_text(name)
+        return run, directory
+
+    def runner(command, prompt):
+        inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
+        if "native_source_path" in inputs:
+            title = inputs["document_title"]
+            leaf, view, passage = by_title[title]
+            assert Path(inputs["native_source_path"]).name == "native.md"
+            (call,) = inputs["kept_calls"]
+            assert (call["sub_asset_leaf"], call["view"]) == (leaf, view)
+            assert [p["evidence"] for p in call["passages"]] == [[passage]]
+            stdout = json.dumps({"firm": firm, "document_title": title,
+                                 "themes": [{"label": title, "summary": passage}], "stances": []})
+        else:
+            assert {
+                d["document_title"]: d["themes"][0]["summary"] for d in inputs["digests"]
+            } == {title: facts[2] for title, facts in by_title.items()}
+            assert {(c["sub_asset_leaf"], c["view"]) for c in inputs["final_calls"]} == {
+                facts[:2] for facts in by_title.values()
+            }
+            stdout = f"# {firm}\n\n## Sources\n- Synthetic\n"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    original_run, _ = make_run("original-run")
+    paired_run, paired_dir = make_run("paired-run")
+    pdf = paired_dir / "paired.pdf"
+    pdf.write_text("paired pdf")
+    digests = tmp_path / "digests"
+    pages = tmp_path / "pages"
+    only = {original.source_id}
+
+    def no_dispatch(*_):
+        pytest.fail("dispatched with unverified digest inputs")
+
+    (first_path,) = summarize.run_digests(original_run, results_path, digests, only=only, runner=runner)
+    with pytest.raises(summarize.SummarizeError, match=paired.document_version_id):
+        summarize.run_firmpages(digests, results_path, pages, runner=no_dispatch)
+    with pytest.raises(summarize.SummarizeError, match="multiple captured document versions"):
+        summarize.run_digests(paired_run, results_path, digests, only=only, runner=no_dispatch)
+
+    sidecar = paired_run / "source_records.json"
+    sidecar.write_text(source_records_json(SourceRecords((), (paired,), (), (), (), (), (), ())))
+    (paired_run / "manifest.md").write_text("- source records: source_records.json\n")
+    (second_path,) = summarize.run_digests(paired_run, results_path, digests, only=only, runner=runner)
+    assert first_path != second_path
+    assert json.loads(first_path.read_text())["document_version_id"] == original.document_version_id
+    assert json.loads(second_path.read_text())["document_version_id"] == paired.document_version_id
+    sidecar_hash = hashlib.sha256(sidecar.read_bytes()).hexdigest()
+    assert f"-source_records.json: {sidecar_hash}" in (digests / "provenance" / "digest.md").read_text()
+    record_dir = paired_dir.parent / "model-records"
+    (attempt,) = json.loads((record_dir / "index.json").read_text())["attempts"]
+    record = json.loads((record_dir / attempt["file"]).read_text())
+    assert record["input_file_hashes"][str(sidecar.resolve())] == sidecar_hash
+    assert len(summarize.run_firmpages(digests, results_path, pages, runner=runner)) == 1
+
+    pdf.write_text("wrong PDF bytes")
+    with pytest.raises(summarize.SummarizeError, match="native document version does not match"):
+        summarize.run_digests(paired_run, results_path, digests, only=only, runner=no_dispatch)
+    sidecar.unlink()
+    with pytest.raises(summarize.SummarizeError, match="source records are missing"):
+        summarize.run_digests(paired_run, results_path, digests, only=only, runner=no_dispatch)
+    second_path.write_bytes(first_path.read_bytes())
+    with pytest.raises(summarize.SummarizeError, match="different document version"):
+        summarize.run_firmpages(digests, results_path, pages, runner=no_dispatch)
 
 
-def _write_output(path: Path, rows: list[dict[str, str]]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=_OUTPUT_COLUMNS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+def test_firm_page_parser_requires_heading_and_sources():
+    with pytest.raises(ValueError):
+        parse_firm_page("no heading and no sources")
+    with pytest.raises(ValueError):
+        parse_firm_page("# Acme\n\nbody but no sources section")
+    assert parse_firm_page("# Acme\n\n## Sources\n- Acme\n").startswith("# Acme")
 
 
-def _write_crosscheck(path: Path, entries: list[dict[str, str]]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=_CC_COLUMNS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(entries)
+def test_firm_page_repair_requests_markdown(tmp_path):
+    from scripts.check_summary_control import request
 
+    attempts = []
 
-def _cc(firm: str, leaf: str, verdict: str, *, needs_human: str = "false", note: str = "") -> dict[str, str]:
-    return {
-        "Firm": firm,
-        "Sub-Asset Class": leaf,
-        "bucket": "conflicting_views",
-        "agent_verdict": verdict,
-        "note": note,
-        "needs_human": needs_human,
-    }
+    def runner(command, prompt):
+        attempts.append((command, prompt))
+        stdout = "missing heading" if len(attempts) == 1 else "# Synthetic\n\n## Sources\n"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
 
-
-class LoadRunSourcesTests(unittest.TestCase):
-    """Map a run's own artifacts (work dir + output.csv) back to per-source inputs."""
-
-    def _build_run(self, tmp: Path, sources: list[dict], output_rows: list[dict[str, str]]) -> Path:
-        run_dir = tmp / "runs" / "demo"
-        work_dir = tmp / "work" / "demo"
-        run_dir.mkdir(parents=True)
-        for spec in sources:
-            sdir = work_dir / spec["sid"]
-            sdir.mkdir(parents=True)
-            (sdir / "memory.md").write_text(
-                f"# {spec['firm']} - {spec['title']}  ({spec['sid']})\n\n## Chunk\nSummary: s\n",
-                encoding="utf-8",
-            )
-            native = sdir / spec["native"]
-            native.write_bytes(b"%PDF-1.4 stub")
-            (sdir / "chunks.json").write_text(
-                json.dumps([{"chunk_id": "p1", "locator": "p.1", "source_path": f"work/demo/{spec['sid']}/{spec['native']}"}]),
-                encoding="utf-8",
-            )
-        _write_output(run_dir / "output.csv", output_rows)
-        return run_dir
-
-    def test_maps_header_native_and_rows(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            run_dir = self._build_run(
-                tmp,
-                [{"sid": "acme-outlook", "firm": "Acme", "title": "Acme Outlook 2026", "native": "acme.pdf"}],
-                [_orow("Acme", "US Equities", "O", Source="Acme Outlook 2026", URL="http://acme/doc", Date="2/2/2026")],
-            )
-            root_patch = mock.patch("marketsrecon.summarize.invocation_root", return_value=tmp)
-            root_patch.start()
-            self.addCleanup(root_patch.stop)
-
-            sources = load_run_sources(run_dir)
-
-            self.assertEqual(1, len(sources))
-            src = sources[0]
-            self.assertEqual("Acme", src.firm)
-            self.assertEqual("Acme Outlook 2026", src.title)
-            self.assertEqual("acme.pdf", src.native_doc.name)
-            self.assertTrue(src.native_doc.is_file())
-            self.assertEqual("http://acme/doc", src.url)
-            self.assertEqual("2/2/2026", src.date)
-            self.assertEqual(1, len(src.kept_rows))
-
-    def test_grouped_row_attributes_url_and_date_per_source(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            combined = _orow(
-                "TRP", "US Equities", "O",
-                Source="Monthly Update | The UK View",
-                URL="http://trp/monthly | http://trp/uk",
-                Date="4/8/2026 | 3/18/2026",
-            )
-            run_dir = self._build_run(
-                tmp,
-                [
-                    {"sid": "trp-monthly", "firm": "TRP", "title": "Monthly Update", "native": "m.pdf"},
-                    {"sid": "trp-uk", "firm": "TRP", "title": "The UK View", "native": "u.pdf"},
-                ],
-                [combined],
-            )
-            root_patch = mock.patch("marketsrecon.summarize.invocation_root", return_value=tmp)
-            root_patch.start()
-            self.addCleanup(root_patch.stop)
-
-            sources = {s.source_id: s for s in load_run_sources(run_dir)}
-
-            self.assertEqual("http://trp/monthly", sources["trp-monthly"].url)
-            self.assertEqual("4/8/2026", sources["trp-monthly"].date)
-            self.assertEqual("http://trp/uk", sources["trp-uk"].url)
-            self.assertEqual("3/18/2026", sources["trp-uk"].date)
-            # Both documents are attributed the shared combined row.
-            self.assertEqual(1, len(sources["trp-monthly"].kept_rows))
-            self.assertEqual(1, len(sources["trp-uk"].kept_rows))
-
-    def test_out_root_run_resolves_the_sibling_work_dir(self) -> None:
-        # An --out-root run writes <out-root>/<id> with work at <out-root>/work/<id>
-        # (a sibling of the run dir), NOT under PROJECT_ROOT/work.
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            run_dir = tmp / "batches" / "batch" / "demo"
-            work_dir = tmp / "batches" / "batch" / "work" / "demo"
-            run_dir.mkdir(parents=True)
-            sdir = work_dir / "acme-outlook"
-            sdir.mkdir(parents=True)
-            (sdir / "memory.md").write_text(
-                "# Acme - Acme Outlook 2026  (acme-outlook)\n\n## Chunk\nSummary: s\n",
-                encoding="utf-8",
-            )
-            (sdir / "acme.pdf").write_bytes(b"%PDF-1.4 stub")
-            (sdir / "chunks.json").write_text(
-                json.dumps([{"chunk_id": "p1", "locator": "p.1",
-                             "source_path": str(sdir / "acme.pdf")}]),
-                encoding="utf-8",
-            )
-            _write_output(
-                run_dir / "output.csv",
-                [_orow("Acme", "US Equities", "O", Source="Acme Outlook 2026")],
-            )
-            # PROJECT_ROOT deliberately NOT pointed at tmp: the sibling must win.
-
-            sources = load_run_sources(run_dir)
-
-        self.assertEqual(["acme-outlook"], [s.source_id for s in sources])
-
-    def test_only_filter_and_unknown_id_raises(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            run_dir = self._build_run(
-                tmp,
-                [
-                    {"sid": "a", "firm": "A", "title": "A Doc", "native": "a.pdf"},
-                    {"sid": "b", "firm": "B", "title": "B Doc", "native": "b.pdf"},
-                ],
-                [_orow("A", "US Equities", "O", Source="A Doc")],
-            )
-            root_patch = mock.patch("marketsrecon.summarize.invocation_root", return_value=tmp)
-            root_patch.start()
-            self.addCleanup(root_patch.stop)
-
-            self.assertEqual(["a"], [s.source_id for s in load_run_sources(run_dir, only={"a"})])
-            with self.assertRaises(SummarizeError):
-                load_run_sources(run_dir, only={"nope"})
-
-
-class DigestPlumbingTests(RecordingTestCase):
-    """The native document, the kept calls, and the rolling memory reach the prompt."""
-
-    def test_native_calls_and_memory_reach_prompt(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            native = Path(tmp) / "doc.pdf"
-            native.write_bytes(b"%PDF stub")
-            source = RunSource(
-                source_id="acme",
-                firm="Acme",
-                title="Acme Outlook",
-                url="http://acme",
-                date="1/1/2026",
-                native_doc=native,
-                memory_text="MEMORY_MARKER: Acme is bullish EM.",
-                kept_rows=(
-                    {"Sub-Asset Class": "EM Equities", "View": "O", "basis": "stated",
-                     "Full Commentary": "COMMENTARY_MARKER supports EM."},
-                ),
-            )
-            captured: dict[str, str] = {}
-
-            def runner(command: list[str], prompt: str):
-                captured["prompt"] = prompt
-                payload = {
-                    "firm": "Acme", "document_title": "Acme Outlook", "url": "http://acme",
-                    "date": "1/1/2026",
-                    "themes": [{"label": "EM", "summary": "bullish", "points": ["EM"]}],
-                    "stances": [{"asset_class": "EM Equities", "stance": "overweight", "detail": "d"}],
-                }
-                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload), stderr="")
-
-            result = digest_source(source, engine="codex", model=None, effort="medium", runner=runner, context=self.recording_context)
-
-            self.assertEqual("Acme", result["firm"])
-            self.assertIn(str(native.resolve()), captured["prompt"])
-            self.assertIn("MEMORY_MARKER", captured["prompt"])
-            self.assertIn("EM Equities", captured["prompt"])
-            self.assertIn("COMMENTARY_MARKER", captured["prompt"])
-
-
-class ReconcileTests(unittest.TestCase):
-    """One test per Task 2 bucket, including unresolved-keeps-both."""
-
-    def _finals(self, tmp: Path, files: list[list[dict[str, str]]], cc: list[dict[str, str]] | None):
-        paths = []
-        for i, rows in enumerate(files):
-            p = tmp / f"out{i}.csv"
-            _write_output(p, rows)
-            paths.append(p)
-        cc_path = None
-        if cc is not None:
-            cc_path = tmp / "crosscheck.csv"
-            _write_crosscheck(cc_path, cc)
-        return {(f.firm_key, f.leaf): f for f in reconcile_firm_calls(paths, cc_path)}
-
-    def test_single_key_is_final(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            finals = self._finals(Path(tmp), [[_orow("Acme", "US Equities", "O")]], None)
-            call = finals[("acme", "US Equities")]
-            self.assertEqual(RES_SINGLE, call.resolution)
-            self.assertFalse(call.unresolved)
-            self.assertEqual("O", call.view)
-
-    def test_duplicate_same_view_keeps_highest_confidence(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            finals = self._finals(
-                Path(tmp),
-                [
-                    [_orow("Acme", "US Equities", "O", confidence="80", **{"Full Commentary": "LOW"})],
-                    [_orow("Acme", "US Equities", "O", confidence="90", **{"Full Commentary": "HIGH"})],
-                ],
-                None,
-            )
-            call = finals[("acme", "US Equities")]
-            self.assertEqual(RES_SAME_VIEW, call.resolution)
-            self.assertFalse(call.unresolved)
-            self.assertEqual("HIGH", call.commentary)
-            self.assertEqual(2, len(call.provenance))
-
-    def test_conflicting_superseded_keeps_most_recent(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            finals = self._finals(
-                Path(tmp),
-                [
-                    [_orow("Acme", "US Equities", "O", Date="1/1/2026")],
-                    [_orow("Acme", "US Equities", "U", Date="6/1/2026")],
-                ],
-                [_cc("Acme", "US Equities", "superseded", note="June reading supersedes January")],
-            )
-            call = finals[("acme", "US Equities")]
-            self.assertEqual(RES_SUPERSEDED, call.resolution)
-            self.assertFalse(call.unresolved)
-            self.assertEqual("U", call.view)  # the June (more recent) row wins
-
-    def test_conflicting_same_call_keeps_one_highest_confidence(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            finals = self._finals(
-                Path(tmp),
-                [
-                    [_orow("Acme", "US Equities", "O", confidence="70")],
-                    [_orow("Acme", "US Equities", "N", confidence="85")],
-                ],
-                [_cc("Acme", "US Equities", "same_call", note="same substance")],
-            )
-            call = finals[("acme", "US Equities")]
-            self.assertEqual(RES_SAME_CALL, call.resolution)
-            self.assertFalse(call.unresolved)
-            self.assertEqual("N", call.view)  # highest-confidence row kept
-
-    def test_conflicting_needs_human_keeps_both_unresolved(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            finals = self._finals(
-                Path(tmp),
-                [
-                    [_orow("Acme", "US Equities", "O")],
-                    [_orow("Acme", "US Equities", "U")],
-                ],
-                [_cc("Acme", "US Equities", "needs_human", needs_human="true")],
-            )
-            call = finals[("acme", "US Equities")]
-            self.assertEqual(RES_UNRESOLVED, call.resolution)
-            self.assertTrue(call.unresolved)
-            self.assertEqual(("O", "U"), call.views)
-            self.assertEqual("", call.view)
-            self.assertEqual(2, len(call.provenance))
-
-    def test_conflicting_without_crosscheck_is_unresolved(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            finals = self._finals(
-                Path(tmp),
-                [
-                    [_orow("Acme", "US Equities", "O")],
-                    [_orow("Acme", "US Equities", "U")],
-                ],
-                None,
-            )
-            call = finals[("acme", "US Equities")]
-            self.assertEqual(RES_UNRESOLVED, call.resolution)
-            self.assertTrue(call.unresolved)
-            self.assertEqual(("O", "U"), call.views)
-
-
-class FirmPagesTests(RecordingTestCase):
-    def _digest(self, dir_: Path, sid: str, firm: str, title: str) -> None:
-        (dir_ / f"{sid}.json").write_text(
-            json.dumps({
-                "firm": firm, "document_title": title, "url": f"http://{sid}", "date": "1/1/2026",
-                "themes": [{"label": "Macro", "summary": "s", "points": []}],
-                "stances": [{"asset_class": "US Equities", "stance": "overweight", "detail": "d"}],
-            }),
-            encoding="utf-8",
-        )
-
-    def test_multi_source_firm_without_crosscheck_fails_loudly(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            digests = tmp / "digests"
-            digests.mkdir()
-            self._digest(digests, "acme-a", "Acme", "Acme A")
-            self._digest(digests, "acme-b", "Acme", "Acme B")
-            out = tmp / "out.csv"
-            _write_output(out, [_orow("Acme", "US Equities", "O")])
-
-            def runner(command, prompt):
-                raise AssertionError("must not call the LLM when it should fail loudly")
-
-            with self.assertRaises(SummarizeError):
-                run_firmpages(digests, [out], tmp / "pages", crosscheck_path=None, runner=runner, context=self.recording_context)
-
-    def test_single_source_passthrough_writes_page(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            digests = tmp / "digests"
-            digests.mkdir()
-            self._digest(digests, "acme-a", "Acme", "Acme A")
-            out = tmp / "out.csv"
-            _write_output(out, [_orow("Acme", "US Equities", "O")])
-
-            page = "# Acme\n\nFraming.\n\n## Macro\n- point\n\n## Sources\n- [Acme A](http://acme-a)\n"
-
-            def runner(command, prompt):
-                return subprocess.CompletedProcess(command, 0, stdout=page, stderr="")
-
-            written = run_firmpages(digests, [out], tmp / "pages", crosscheck_path=None, runner=runner, context=self.recording_context)
-
-            self.assertEqual(1, len(written))
-            self.assertTrue(written[0].read_text(encoding="utf-8").startswith("# Acme"))
-
-    def test_firm_page_parser_requires_heading_and_sources(self) -> None:
-        with self.assertRaises(ValueError):
-            parse_firm_page("no heading and no sources")
-        with self.assertRaises(ValueError):
-            parse_firm_page("# Acme\n\nbody but no sources section")
-        ok = parse_firm_page("# Acme\n\nbody\n\n## Sources\n- [X](http://x)\n")
-        self.assertTrue(ok.startswith("# Acme"))
+    context = RecordingContext("summary", tmp_path / "records", "firm_page")
+    summarize.write_firm_page("Synthetic", [], [], [], engine="claude", model="claude-sonnet-5-5",
+                              effort="high", runner=runner, context=context)
+    first, repair = attempts
+    assert "Return only corrected Markdown." in repair[1]
+    original_key, original_is_repair, _ = request(*first)
+    repair_key, repair_is_repair, _ = request(*repair)
+    assert original_key == repair_key
+    assert not original_is_repair and repair_is_repair
 
 
 class BinderTests(unittest.TestCase):

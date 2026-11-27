@@ -86,11 +86,9 @@ def test_d3_failure_folding(qv3):
 
 
 def test_d4_export(qv3, scratch):
-    from marketsrecon.export import export
+    from marketsrecon.export import export_saved_csv
     base = qv3 / COMBINED
-    report = export(base / "output.csv", scratch,
-                    failures_csv=base / "failures-client.csv",
-                    nearleaf_audit=base / "reconcile-nearleaf-audit.csv")
+    report = export_saved_csv(base / "output.csv", scratch, failures_csv=base / "failures-client.csv")
     assert (report["rows_out"], report["review_rows"], report["failure_rows"]) == (225, 45, 88)
     differences = []
     for stem in ("output-client", "failures-client"):

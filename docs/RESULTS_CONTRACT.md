@@ -251,10 +251,8 @@ from the fields, or from the PDF itself in `found_pages`.
 label. In the contract that candidate has `cited_pages` empty, `region_label` of
 `S&P 500 table` and `region_specific` false.
 
-The source and reconciliation producer paths use the fields below. On
-2026-10-31 the user explicitly left consumer-only export and summary reader
-swaps for Task 09. Saved-CSV adapters retain wording parsing solely for the
-documented compatibility boundary; the structured producer does not use them.
+The structured producers and consumers use the fields below. Saved-CSV
+adapters retain wording parsing for the documented compatibility boundary.
 
 | Today's read | Replacement |
 | --- | --- |
@@ -268,8 +266,8 @@ documented compatibility boundary; the structured producer does not use them.
 | `pagecheck.check_segment`: `PDF_READ_MARKER in locator`, `cited_pages(locator)` | `evidence_origin`, `cited_pages` |
 | `pagecheck.verified_page_count`: `cited_pages(locator_after)` | `pages` and `match_basis` |
 | `commentary.evidence_origin`: `PDF_READ_MARKER` | `derive_row_origin` over passages |
-| `reconcile._row_date` (day first) and `summarize._date_key` (month first): dates in a joined cell | `date_iso` |
-| `export.annotate_nearleaf_winners`, `JUDGMENT_MARKERS`, `SHARED_KEY_MARKER` | `review_reasons` |
+| Dates in a joined cell | `date_iso` |
+| Note markers for near-leaf annotation and review | Recorded `review_reasons`, `review_status` and display notes |
 | `pagecheck.check_row`, `rows_with_pdf`, `pdf_map_from_infos`: source title to PDF | `document_version_id` |
 | `reconcile.generate_candidates`, `sharedevidence.entries_from_rows`: splitting joined `Source` and `URL` cells | `document_version_id` |
 | `commentary._take_label`, `_split_notes`, `parse_full_commentary`, `_align_locators_by_title`: reading cells back into passages | `Passage` fields |
@@ -441,8 +439,7 @@ primary call's. A firm's spelling in an audit can differ from its document's.
 Reserved for Task 10: `decisions_file` and a full `dec_` `decision_id`. It defines no action, because
 the client has not chosen the action set (`PRODUCT_PLAN.md` section 14). The machine writer
 leaves it null and never edits a result. No identifier, version or content hash covers it,
-so a decision can never change machine identity. The legacy crosscheck `agent_verdict` input
-is not modelled.
+so a decision can never change machine identity.
 
 ### `DecisionTarget`
 
@@ -566,8 +563,8 @@ Traced from every place that sets `review` or `strong_review` or appends a note:
 
 Traps found while tracing, all recorded so Task 08 keeps behaviour identical:
 
-- `near_leaf_needs_human` flags a row with no note at all. Reading flags from wording, as
-  the unused `export.recompute_review_flags` does, would lose it.
+- `near_leaf_needs_human` flags a row with no note. The exported review flag
+  comes directly from the stored status.
 - `within_source_conflict`, `low_confidence` and `uncertain_view` write no note on a primary
   passage.
 - `visual_unverified_by_text` says the checker verified the page even when the checker was
@@ -579,12 +576,6 @@ Traps found while tracing, all recorded so Task 08 keeps behaviour identical:
   those, and the registry follows the code.
 - One notes cell can hold several reasons. `display_text` may therefore be empty on a reason
   whose words sit in another's text.
-- `export.annotate_nearleaf_winners` runs only with `--nearleaf-audit`, for runs older than the
-  native note. It adds a note and no flag.
-
-Not producers, and deleted or retired in Task 09: `export.recompute_review_flags`,
-`export.resolve_shared_keys`, `export.annotate_nearleaf_winners`,
-`summarize.reconcile_firm_calls`. The legacy `Reconcile:` note marker has no producer.
 
 ## 9. Identifiers
 

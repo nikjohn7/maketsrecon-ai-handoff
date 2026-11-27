@@ -1,4 +1,4 @@
-"""Task 08 acceptance: regenerate a recorded control without any model launch.
+"""Regenerate the recorded corrected-control extraction, reconciliation and export.
 
 Historical controls and the POC are read in place. Regenerated client material
 lives only in an external TemporaryDirectory and is removed, including on error.
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from marketsrecon import llm, results as rc, sharedevidence
 from marketsrecon.recording import RecordingError
 from scripts.check_recorded_control import comparison_files, normalized
-from scripts.recorded_control import ReplayRunner, forbidden_runner, pipeline, read_json, verify_inputs, verify_records
+from scripts.recorded_control import ReplayRunner, forbidden_runner, read_json, run_control_reconciliation, verify_inputs, verify_records
 from scripts.replay_recorded_control import SharedEvidenceReplay
 from scripts.check_qv3_acceptance import listing
 from tests.qv3_support import safe_scratch_base, verify_reference
@@ -33,7 +33,9 @@ from tests.results_support import json_schema_errors
 NEW_FILES = frozenset({"control/source_records.json", "reconciled/results.json",
                       "reconciled/failures.csv", "reconciled/pagecheck-audit.csv",
                       "reconciled/failures-client.csv", "reconciled/failures-client.xlsx"})
-EXPECTED_ATTEMPTS = 49
+EXPECTED_ATTEMPTS = 42
+EXPECTED_SUMMARY_ATTEMPTS = 7
+UPSTREAM_DIRS = ("control", "reconciled", "deliverables")
 EXPECTED_LEGACY_FILES = frozenset({
     "control/failures.csv", "control/output-client.xlsx", "control/failures-client.csv",
     "control/pagecheck-audit.csv", "control/output.csv", "control/failures-client.xlsx",
@@ -42,13 +44,7 @@ EXPECTED_LEGACY_FILES = frozenset({
     "reconciled/reconcile-audit.csv", "reconciled/reconcile-failures-client.csv",
     "reconciled/output.csv", "reconciled/output-client.csv", "reconciled/reconcile-nearleaf-audit.csv",
     "deliverables/output-client.xlsx", "deliverables/failures-client.csv",
-    "deliverables/failures-client.xlsx", "deliverables/firm-summaries.docx", "deliverables/output-client.csv",
-    "digests/tikehau-capital-cio-outlook-2027-start-middle-or-end-of-the-cycle.json",
-    "digests/state-street-investment-management-sector-market-perspectives-q4-2026.json",
-    "digests/neuberger-berman-equity-outlook-4q-2026-rising-rates-shift-the-balance-of-risks.json",
-    "digests/neuberger-berman-asset-allocation-outlook-4q-2026-repricing-risk-recalibrating-exposure.json",
-    "firm-pages/tikehau-capital.md", "firm-pages/neuberger-berman.md",
-    "firm-pages/state-street-investment-management.md",
+    "deliverables/failures-client.xlsx", "deliverables/output-client.csv",
 })
 SEMANTIC_FIELDS = (
     "stage", "source_id", "chunk_id", "attempt", "engine", "model", "effort",
@@ -59,9 +55,11 @@ SEMANTIC_FIELDS = (
 
 
 def compare_outputs(live: Path, replay: Path) -> int:
-    old, new = comparison_files(live), comparison_files(replay)
+    old = comparison_files(live, UPSTREAM_DIRS)
+    new = comparison_files(replay, UPSTREAM_DIRS)
+    old.pop("deliverables/firm-summaries.docx", None)
     if set(old) != EXPECTED_LEGACY_FILES or set(new) != EXPECTED_LEGACY_FILES | NEW_FILES:
-        raise RecordingError("legacy comparison file set changed")
+        raise RecordingError("legacy upstream comparison file set changed")
     differences = sorted(name for name in old if old[name] != new[name])
     if differences:
         raise RecordingError("legacy output mismatch: " + ", ".join(differences))
@@ -71,7 +69,7 @@ def compare_outputs(live: Path, replay: Path) -> int:
 def compare_attempts(live: Path, replay: Path) -> int:
     old = read_json(live / "model-records/index.json")["attempts"]
     new = read_json(replay / "model-records/index.json")["attempts"]
-    if len(old) != EXPECTED_ATTEMPTS or len(new) != EXPECTED_ATTEMPTS:
+    if len(old) != EXPECTED_ATTEMPTS + EXPECTED_SUMMARY_ATTEMPTS or len(new) != EXPECTED_ATTEMPTS:
         raise RecordingError("replay attempt count changed")
     for ordinal, (before, after) in enumerate(zip(old, new), 1):
         records = [read_json(root / "model-records" / entry["file"])
@@ -93,7 +91,7 @@ def compare_attempts(live: Path, replay: Path) -> int:
             hashed_inputs.append(contents)
         if hashed_inputs[0] != hashed_inputs[1]:
             raise RecordingError(f"attempt {ordinal}: named input content changed")
-    return len(old)
+    return len(new)
 
 
 def check_results(replay: Path) -> dict[str, int]:
@@ -224,15 +222,16 @@ def main(argv=None) -> int:
     protected = {folder: listing(folder) for folder in (root, poc)}
     with tempfile.TemporaryDirectory(prefix="mr-task08-replay-", dir=safe_scratch_base(poc)) as name:
         replay = Path(name)
-        runner = ReplayRunner(read_json(root / "live/runner-journal.json"), root / "live", replay)
+        journal = read_json(root / "live/runner-journal.json")
+        runner = ReplayRunner(journal[:EXPECTED_ATTEMPTS], root / "live", replay)
         adapter = SharedEvidenceReplay(runner, replay / "shared-evidence-id-map.json")
         with patch.object(llm, "_default_runner", forbidden_runner), patch.object(sharedevidence, "judge_groups", adapter):
-            pipeline(replay, root / "sources.csv", runner)
+            run_control_reconciliation(replay, root / "sources.csv", runner)
         runner.finish()
         files = compare_outputs(root / "live", replay)
         attempts = compare_attempts(root / "live", replay)
         counts = check_results(replay)
-        print(f"PASS: {files} legacy files and {attempts} recorded attempts equal; zero model calls")
+        print(f"PASS: {files} legacy upstream files and {attempts} recorded upstream attempts equal; zero model calls")
         print("PASS: results validate; " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     if any(listing(folder) != before for folder, before in protected.items()):
         raise RecordingError("protected reference directory changed")

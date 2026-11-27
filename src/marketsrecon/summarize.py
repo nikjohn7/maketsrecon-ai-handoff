@@ -1,49 +1,27 @@
-"""Reader summaries - two LLM stages plus a deterministic binder.
+"""Generate per-document digests and firm pages, then bind pages into Word.
 
-The client compiles a reader-facing publication of one-page-per-FIRM outlook
-summaries. This module produces the raw Word document that feeds it, in three
-steps, because a firm's sources can straddle runs and batches:
-
-1. `digest`    - Stage 1, one LLM call per source (run-time). The ONLY stage
-                 that reads documents: it opens the native document, is grounded
-                 by that source's kept calls + rolling memory, and emits a
-                 structured per-source digest JSON.
-2. `firmpages` - Stage 2, one LLM call per firm (batch-combine time). Reads the
-                 firm's digests + its RECONCILED final calls (never the original
-                 documents), writes a one-page markdown summary.
-3. `bind`      - deterministic `python-docx` merge of the firm pages into one
-                 Word file (no LLM).
-
-Between stages 1 and 2 sits Task 2's deterministic reconcile: N run outputs +
-the cross-check verdicts over them -> one final call set per firm. It is the
-v1 stopgap for the v1.2 dual-confidence firm-reconcile stage; `needs_human`
-conflicts never block - they flow through as an in-page divergence note.
-
-    .venv/bin/python -m marketsrecon.summarize digest --run runs/<name> --out-dir <dir>
-    .venv/bin/python -m marketsrecon.summarize firmpages --digests <dir> \\
-        --outputs <output.csv> [...] --crosscheck <crosscheck.csv> --out-dir <dir>
-    .venv/bin/python -m marketsrecon.summarize bind --pages <dir> --out <file.docx>
-
-Nothing here ever writes under `runs/` - every command takes an explicit output
-directory or file.
+The reconciled results file supplies every allocation stance. Native documents
+and rolling memory supply digest themes. The binder consumes saved pages.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
+import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Callable
 
 from marketsrecon.engine_settings import extract_json, resolve_model
-from marketsrecon import llm, provenance
-from marketsrecon.recording import RecordingContext, require_context
-from marketsrecon.rows import Row, load_rows
-from marketsrecon.normalize import leaf_key, normalize_firm
+from marketsrecon import llm, provenance, results as rc
+from marketsrecon.recording import RecordingContext, atomic_json, require_context
+from marketsrecon.normalize import normalize_firm
 from marketsrecon.ingest import slugify
+from marketsrecon.source_records import parse_source_records
 
 from marketsrecon.resources import invocation_root, PROMPTS_DIR
 DIGEST_PROMPT = PROMPTS_DIR / "summarize_digest.md"
@@ -61,14 +39,6 @@ FIRMPAGE_ENGINE, FIRMPAGE_MODEL, FIRMPAGE_EFFORT = "claude", PINNED_FIRMPAGE_SON
 
 Runner = Callable[[list[str], str], object]
 
-# The memory header written by run.py `_memory_header`:
-# ``# {firm} - {title}  ({source_id})``. Runs frozen before 2026-10 used an em
-# dash as the delimiter, so both are accepted.
-_MEMORY_HEADER = re.compile(r"^#\s+(?P<firm>.+?)\s+[\u2014-]\s+(?P<title>.+?)\s+\((?P<sid>[^()]+)\)\s*$")
-
-_PIPE_SPLIT = re.compile(r"\s*\|\s*")
-
-
 class SummarizeError(RuntimeError):
     """A fatal problem locating or loading run artifacts."""
 
@@ -80,16 +50,12 @@ class SummarizeError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class RunSource:
-    """One source of a frozen run, with the material a digest call needs."""
-
-    source_id: str
-    firm: str
-    title: str
-    url: str
-    date: str
+    document: rc.DocumentVersion
     native_doc: Path
-    memory_text: str
-    kept_rows: tuple[dict[str, str], ...]
+    memory_path: Path
+    chunks_path: Path
+    calls: tuple[dict, ...]
+    source_records_path: Path | None = None
 
 
 def _work_dir_for(run_dir: Path) -> Path:
@@ -106,106 +72,136 @@ def _work_dir_for(run_dir: Path) -> Path:
     return invocation_root() / "work" / run_dir.name
 
 
-def _read_output_rows(run_dir: Path) -> list[dict[str, str]]:
-    path = run_dir / "output.csv"
-    if not path.is_file():
-        raise SummarizeError(f"run output not found: {path}")
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        return list(csv.DictReader(handle))
+def _call_input(
+    result: rc.AuthoritativeResult,
+    passages: list[rc.Passage],
+    documents: dict[str, rc.DocumentVersion],
+    decisions: dict[str, rc.Decision],
+) -> dict:
+    return {
+        "sub_asset_leaf": result.sub_asset_class,
+        "view": result.view,
+        "basis": result.basis,
+        "review_status": result.review_status,
+        "review_reasons": [
+            {"code": reason.code, "detail": reason.display_text}
+            for reason in result.review_reasons
+            if reason.passage_id is None or any(p.passage_id == reason.passage_id for p in passages)
+        ],
+        "resolution": rc.to_plain(result.resolution),
+        "decisions": [
+            {"decision_id": decision.decision_id, "kind": decision.kind,
+             "verdict": decision.verdict, "reason": decision.reason}
+            for decision in (decisions[key] for key in result.lineage.decision_ids)
+        ],
+        "passages": [
+            {"source_title": passage.source_title, "date": documents[passage.document_version_id].date_iso,
+             "locator": passage.locator.display, "evidence": list(passage.spans),
+             "reasoning": passage.reasoning, "checker_note": passage.checker.note}
+            for passage in passages
+        ],
+    }
 
 
-def _aligned_segment(row_value: str, titles: list[str], title: str) -> str:
-    """Pick this source's segment out of a pipe-joined combined-row field.
-
-    Grouped sources are written as one combined row with `Source`/`Date`/`URL`
-    pipe-joined in the same order. Given the row's `Source` segments and this
-    source's title, return the matching segment of `row_value`; fall back to the
-    whole value when the field is not pipe-joined the same way."""
-    segments = _PIPE_SPLIT.split(row_value.strip())
-    if len(segments) == len(titles) and title in titles:
-        return segments[titles.index(title)].strip()
-    return row_value.strip()
-
-
-def _rows_for_source(rows: list[dict[str, str]], title: str, firm: str) -> tuple[tuple[dict[str, str], ...], str, str]:
-    """Kept rows for one source, plus its url/date drawn from those rows.
-
-    A row belongs to the source when the source's title is one of the row's
-    pipe-split `Source` segments (so a grouped combined row is attributed to
-    both of its documents). url/date are taken from the first matching row,
-    de-pipe-joined to this source's own segment."""
-    matched: list[dict[str, str]] = []
-    url = date = ""
-    for row in rows:
-        titles = [seg.strip() for seg in _PIPE_SPLIT.split((row.get("Source") or "").strip())]
-        if title in titles and normalize_firm(row.get("Firm") or "") == normalize_firm(firm):
-            matched.append(row)
-            if not url and not date:
-                url = _aligned_segment(row.get("URL") or "", titles, title)
-                date = _aligned_segment(row.get("Date") or "", titles, title)
-    return tuple(matched), url, date
-
-
-def load_run_sources(run_dir: Path, *, only: set[str] | None = None) -> list[RunSource]:
-    """Enumerate the run's sources from its own artifacts (work dir + output).
-
-    For each source directory under ``work/<id>`` that carries a `memory.md`:
-    parse firm/title/source_id from the memory header, locate the native
-    document via `chunks.json`, and attach that source's kept output rows (and
-    its url/date). `only` filters to a subset of source ids. Sorted by
-    source_id for deterministic ordering."""
+def load_run_sources(run_dir: Path, data: rc.ResultsFile, *, only: set[str] | None = None) -> list[RunSource]:
+    """Attach a run's native context to the results retaining each document's passages."""
     work_dir = _work_dir_for(run_dir)
     if not work_dir.is_dir():
         raise SummarizeError(f"run work directory not found: {work_dir}")
-    output_rows = _read_output_rows(run_dir)
+    documents = {d.document_version_id: d for d in data.documents}
+    by_source: dict[str, list[rc.DocumentVersion]] = {}
+    for document in data.documents:
+        by_source.setdefault(document.source_id, []).append(document)
+    by_document = rc.results_by_document(data)
+    passages = {p.passage_id: p for p in data.passages}
+    decisions = {d.decision_id: d for d in data.decisions}
 
-    sources: list[RunSource] = []
-    for source_dir in sorted(p for p in work_dir.iterdir() if p.is_dir()):
+    requested = set(by_source) if only is None else only
+    work_sources = {p.name: p for p in work_dir.iterdir() if p.is_dir()}
+    missing = requested - (by_source.keys() & work_sources.keys())
+    if missing or not requested:
+        raise SummarizeError(f"requested source IDs not available in run: {sorted(missing)}")
+
+    # The selected run records which version it ingested. This resolves
+    # overlapping hashes, for example unchanged Markdown with an added PDF.
+    repeated = {source_id for source_id in requested if len(by_source[source_id]) > 1}
+    sidecar = run_dir / "source_records.json"
+    manifest = run_dir / "manifest.md"
+    recorded_versions: dict[str, list[str]] | None = None
+    if (repeated and not sidecar.is_file() and manifest.is_file()
+            and "- source records: source_records.json" in manifest.read_text(encoding="utf-8").splitlines()):
+        raise SummarizeError("source records are missing for a structured source run")
+    if repeated and sidecar.exists():
+        records = parse_source_records(sidecar.read_text(encoding="utf-8"))
+        recorded_versions = {}
+        for record in records.documents:
+            if record.source_id in repeated:
+                identifier = rc.document_version_id(record.source_id, record.source_sha256, record.pdf_sha256)
+                if identifier != record.document_version_id:
+                    raise SummarizeError(f"run contains an invalid document version for source: {record.source_id}")
+                recorded_versions.setdefault(record.source_id, []).append(identifier)
+
+    sources = []
+    for source_id in sorted(requested):
+        source_dir = work_sources[source_id]
         memory_path = source_dir / "memory.md"
         chunks_path = source_dir / "chunks.json"
         if not memory_path.is_file() or not chunks_path.is_file():
-            continue
-        if only is not None and source_dir.name not in only:
-            continue
-        memory_text = memory_path.read_text(encoding="utf-8")
-        header = _MEMORY_HEADER.match(memory_text.splitlines()[0] if memory_text else "")
-        if header is None:
-            raise SummarizeError(f"unparseable memory header in {memory_path}")
-        firm, title = header.group("firm").strip(), header.group("title").strip()
-        native_doc = _native_doc_path(source_dir, chunks_path)
-        kept_rows, url, date = _rows_for_source(output_rows, title, firm)
-        sources.append(
-            RunSource(
-                source_id=source_dir.name,
-                firm=firm,
-                title=title,
-                url=url,
-                date=date,
-                native_doc=native_doc,
-                memory_text=memory_text,
-                kept_rows=kept_rows,
-            )
-        )
-    if only is not None:
-        missing = only - {s.source_id for s in sources}
-        if missing:
-            raise SummarizeError(f"requested source ids not found in run: {sorted(missing)}")
+            raise SummarizeError(f"digest context missing for source: {source_id}")
+        versions = by_source[source_id]
+        source_records_path = None
+        if source_id in repeated and recorded_versions is not None:
+            captured = recorded_versions.get(source_id, [])
+            versions = [doc for doc in versions if doc.document_version_id in captured]
+            if len(captured) != 1 or len(versions) != 1:
+                raise SummarizeError(f"recorded document version does not uniquely match results: {source_id}")
+            source_records_path = sidecar
+        doc, native = _match_native_document(source_dir, versions)
+        calls = []
+        for result in by_document[doc.document_version_id]:
+            local = [passages[key] for key in result.passage_ids
+                     if passages[key].document_version_id == doc.document_version_id]
+            calls.append(_call_input(result, local, documents, decisions))
+        sources.append(RunSource(doc, native, memory_path, chunks_path, tuple(calls), source_records_path))
     return sources
 
 
-def _native_doc_path(source_dir: Path, chunks_path: Path) -> Path:
-    """The native document the run read, resolved next to the source dir.
+def _match_native_document(
+    source_dir: Path, versions: list[rc.DocumentVersion],
+) -> tuple[rc.DocumentVersion, Path]:
+    """Resolve the exact captured source and optional PDF by their recorded bytes."""
+    files = sorted(path for path in source_dir.iterdir() if path.is_file() and not path.is_symlink())
 
-    `chunks.json` records the source_path the run analyzed (a PDF, a printed
-    capture, or the extracted-text snapshot). We resolve by basename against the
-    source dir so it survives the repo moving on disk."""
-    chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
-    if not chunks:
-        raise SummarizeError(f"no chunks recorded in {chunks_path}")
-    native = source_dir / Path(chunks[0]["source_path"]).name
-    if not native.is_file():
-        raise SummarizeError(f"native document missing for source: {native}")
-    return native
+    @cache
+    def checksum(path: Path) -> str:
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    matches = []
+    for document in versions:
+        wanted = {document.source_sha256, document.pdf_sha256} - {None}
+        matched: dict[str, Path] = {}
+        for path in files:
+            sha256 = checksum(path)
+            if sha256 in wanted:
+                matched[sha256] = path
+            if wanted == matched.keys():
+                # A companion PDF verifies the Markdown version, but full
+                # visual reading is reserved for native PDF and printed HTML.
+                native = document.source_sha256 if document.source_type == "md" else (
+                    document.pdf_sha256 or document.source_sha256
+                )
+                matches.append((document, matched[native]))
+                break
+    if not matches:
+        raise SummarizeError(f"native document version does not match results: {source_dir.name}")
+    if len(matches) > 1:
+        raise SummarizeError(f"multiple captured document versions match results: {source_dir.name}")
+    return matches[0]
+
+
+def _versioned_digest_path(out_dir: Path, document: rc.DocumentVersion) -> Path:
+    return out_dir / "document-versions" / f"{document.document_version_id}.json"
 
 
 # --------------------------------------------------------------------------- #
@@ -264,29 +260,24 @@ def digest_source(
     runner: Runner | None = None,
     context: RecordingContext | None = None,
 ) -> dict:
-    """One LLM call: read the native document (grounded by kept calls + memory),
-    emit a structured digest. The native document reaches the model the same way
-    the checker's visual route attaches it - an absolute path in the inputs the
-    prompt instructs the model to open."""
+    """Generate document themes alongside stances projected from results."""
+    doc = source.document
+    identity = {"firm": doc.firm, "document_title": doc.title, "url": doc.url, "date": doc.date_iso or ""}
     inputs = {
-        "source_id": source.source_id,
-        "firm": source.firm,
-        "document_title": source.title,
-        "url": source.url,
-        "date": source.date,
+        "source_id": doc.source_id,
+        **identity,
         "native_source_path": str(source.native_doc.resolve()),
-        "kept_calls": [
-            {
-                "sub_asset_class": row.get("Sub-Asset Class", ""),
-                "view": row.get("View", ""),
-                "basis": row.get("basis", ""),
-                "full_commentary": row.get("Full Commentary", ""),
-            }
-            for row in source.kept_rows
-        ],
+        "kept_calls": list(source.calls),
     }
-    context = require_context(context).for_stage("digest", source_id=source.source_id, chunk_id=None,
-        input_files=(source.native_doc,), upstream_lineage=(source.source_id,))
+    context = require_context(context)
+    input_files = (*context.input_files, source.native_doc, source.memory_path, source.chunks_path)
+    if source.source_records_path is not None:
+        input_files += (source.source_records_path,)
+    context = context.for_stage(
+        "digest", source_id=doc.source_id, chunk_id=None,
+        input_files=input_files,
+        upstream_lineage=(doc.document_version_id,),
+    )
     result = llm.call_parsed(
         DIGEST_PROMPT,
         inputs,
@@ -294,14 +285,21 @@ def digest_source(
         model=model,
         effort=effort,
         runner=runner,
-        template_vars={"memory": source.memory_text},
+        template_vars={"memory": source.memory_path.read_text(encoding="utf-8")},
         parser=parse_digest, context=context,
     )
-    return result.payload
+    stances = [
+        {"asset_class": call["sub_asset_leaf"], "stance": rc.VIEW_WORDS[call["view"]].lower(),
+         "detail": "Unresolved" if call["resolution"]["status"] == "unresolved" else "",
+         "review_status": call["review_status"], "resolution": call["resolution"]}
+        for call in source.calls
+    ]
+    return {**identity, "themes": result.payload["themes"], "stances": stances}
 
 
 def run_digests(
     run_dir: Path,
+    results_path: Path,
     out_dir: Path,
     *,
     only: set[str] | None = None,
@@ -311,218 +309,33 @@ def run_digests(
     runner: Runner | None = None,
     context: RecordingContext | None = None,
 ) -> list[Path]:
-    """Digest every selected source of the run into one JSON file per source."""
+    """Write one digest per selected source using the reconciled results."""
     run_dir = run_dir.resolve()
+    data = rc.load_results(results_path.read_text(encoding="utf-8"))
+    version = data.content_sha256
+    sources = load_run_sources(run_dir, data, only=only)
     context = context or RecordingContext(run_dir.name or "digest", _work_dir_for(run_dir) / "model-records", "digest")
-    sources = load_run_sources(run_dir, only=only)
-    work_dir = _work_dir_for(run_dir)
-    input_paths = [run_dir / "output.csv"]
+    context = context.for_stage("digest", input_files=(results_path,))
+    input_paths = [results_path]
     for source in sources:
-        source_dir = work_dir / source.source_id
-        input_paths.extend([source_dir / "memory.md", source_dir / "chunks.json", source.native_doc])
+        input_paths.extend([source.memory_path, source.chunks_path, source.native_doc])
+        if source.source_records_path is not None and source.source_records_path not in input_paths:
+            input_paths.append(source.source_records_path)
     captured = provenance.capture_stage(input_paths)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    source_counts = Counter(d.source_id for d in data.documents)
     written: list[Path] = []
     for source in sources:
-        payload = digest_source(
-            source, engine=engine, model=model, effort=effort, runner=runner, context=context
-        )
-        path = out_dir / f"{source.source_id}.json"
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+        payload = digest_source(source, engine=engine, model=model, effort=effort, runner=runner, context=context)
+        doc = source.document
+        if source_counts[doc.source_id] > 1:
+            path = _versioned_digest_path(out_dir, doc)
+            payload["document_version_id"] = doc.document_version_id
+        else:
+            path = out_dir / f"{doc.source_id}.json"
+        atomic_json(path, {**payload, "results_content_sha256": version})
         written.append(path)
     _write_provenance(out_dir, "digest", input_paths, context, captured)
     return written
-
-
-# --------------------------------------------------------------------------- #
-# Task 2 - deterministic reconcile (pure code, no LLM)
-# --------------------------------------------------------------------------- #
-
-RES_SINGLE = "single"
-RES_SAME_VIEW = "duplicate_same_view"
-RES_SUPERSEDED = "superseded"
-RES_SAME_CALL = "same_call"
-RES_UNRESOLVED = "unresolved"
-
-
-@dataclass(frozen=True, slots=True)
-class FinalCall:
-    """The reconciled outcome for one (firm, leaf) key across N run outputs."""
-
-    firm: str
-    firm_key: str
-    leaf: str
-    resolution: str
-    unresolved: bool
-    view: str                     # resolved view, or "" when unresolved
-    views: tuple[str, ...]        # unresolved: the distinct differing views (both kept)
-    commentary: str               # kept row's commentary (resolved); "" when unresolved
-    note: str
-    provenance: tuple[Row, ...]   # every contributing row
-
-
-@dataclass(frozen=True, slots=True)
-class _CCVerdict:
-    bucket: str
-    verdict: str
-    note: str
-    needs_human: bool
-
-
-def _load_crosscheck(path: Path) -> dict[tuple[str, str], _CCVerdict]:
-    """Load crosscheck.csv into {(firm_key, leaf): verdict}. Keyed identically to
-    reconcile (imported `marketsrecon.normalize` normalization), so the join is exact."""
-    if not path.is_file():
-        raise SummarizeError(f"crosscheck file not found: {path}")
-    verdicts: dict[tuple[str, str], _CCVerdict] = {}
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        for raw in csv.DictReader(handle):
-            key = (normalize_firm(raw.get("Firm") or ""), leaf_key(raw.get("Sub-Asset Class") or ""))
-            verdicts[key] = _CCVerdict(
-                bucket=(raw.get("bucket") or "").strip(),
-                verdict=(raw.get("agent_verdict") or "").strip(),
-                note=(raw.get("note") or "").strip(),
-                needs_human=(raw.get("needs_human") or "").strip().lower() == "true",
-            )
-    return verdicts
-
-
-def _confidence(row: Row) -> int:
-    try:
-        return int(row.confidence)
-    except (TypeError, ValueError):
-        return -1
-
-
-def _date_key(row: Row) -> tuple[int, int, int]:
-    """A sortable (Y, M, D) from an ``M/D/YYYY`` date; (0,0,0) when unparseable."""
-    match = re.match(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})", row.date or "")
-    if not match:
-        return (0, 0, 0)
-    month, day, year = (int(match.group(i)) for i in (1, 2, 3))
-    return (year, month, day)
-
-
-def _keep_highest_confidence(rows: tuple[Row, ...]) -> Row:
-    # Highest confidence wins; stable tie-break on (source_file, index) so the
-    # kept row is deterministic across invocations.
-    return min(rows, key=lambda r: (-_confidence(r), r.source_file, r.index))
-
-
-def _keep_most_recent(rows: tuple[Row, ...]) -> Row:
-    # "Superseded" == a more current reading wins: most recent date first, then
-    # highest confidence, then the same stable tie-break.
-    return min(
-        rows,
-        key=lambda r: (tuple(-v for v in _date_key(r)), -_confidence(r), r.source_file, r.index),
-    )
-
-
-def reconcile_firm_calls(
-    output_paths: list[Path],
-    crosscheck_path: Path | None = None,
-) -> list[FinalCall]:
-    """Reduce N run outputs (+ their cross-check) to one final call per key.
-
-    Rules, per (firm, leaf):
-      - one row              -> final as-is (`single`);
-      - all-same-view rows   -> that view once, highest-confidence row kept
-                                (`duplicate_same_view`);
-      - conflicting + `superseded` -> the more-current row (most recent date,
-                                then highest confidence) kept;
-      - conflicting + `same_call`  -> the shared substance, highest-confidence
-                                row kept once;
-      - conflicting + `needs_human`/failed/absent verdict -> BOTH views kept,
-                                flagged `unresolved` (never silently collapsed).
-    A conflicting key with no crosscheck entry is `unresolved` by construction -
-    we never pick a side without a verdict.
-
-    The keep-rules are documented deterministic tie-breaks, NOT dual-confidence
-    scoring; this is the v1 stopgap for the v1.2 firm-reconcile stage.
-    """
-    rows = load_rows(output_paths)
-    crosscheck = _load_crosscheck(crosscheck_path) if crosscheck_path is not None else {}
-
-    by_key: dict[tuple[str, str], list[Row]] = {}
-    firm_display: dict[str, str] = {}
-    for row in rows:
-        by_key.setdefault((row.firm_key, row.leaf), []).append(row)
-        firm_display.setdefault(row.firm_key, row.firm)
-
-    finals: list[FinalCall] = []
-    for (firm_key, leaf), members in by_key.items():
-        ordered = tuple(sorted(members, key=lambda r: (r.source_file, r.index)))
-        finals.append(_reconcile_key(firm_key, firm_display[firm_key], leaf, ordered, crosscheck))
-    finals.sort(key=lambda f: (f.firm_key, f.leaf))
-    return finals
-
-
-def _reconcile_key(
-    firm_key: str,
-    firm: str,
-    leaf: str,
-    rows: tuple[Row, ...],
-    crosscheck: dict[tuple[str, str], _CCVerdict],
-) -> FinalCall:
-    distinct_views = tuple(sorted({r.view for r in rows}))
-    if len(rows) == 1:
-        return _resolved(firm, firm_key, leaf, RES_SINGLE, rows[0], rows, "")
-    if len(distinct_views) == 1:
-        kept = _keep_highest_confidence(rows)
-        note = f"{len(rows)} same-view rows across sources; kept highest-confidence provenance."
-        return _resolved(firm, firm_key, leaf, RES_SAME_VIEW, kept, rows, note)
-
-    cc = crosscheck.get((firm_key, leaf))
-    if cc is not None and not cc.needs_human:
-        if cc.verdict == "superseded":
-            kept = _keep_most_recent(rows)
-            return _resolved(firm, firm_key, leaf, RES_SUPERSEDED, kept, rows, cc.note)
-        if cc.verdict == "same_call":
-            kept = _keep_highest_confidence(rows)
-            return _resolved(firm, firm_key, leaf, RES_SAME_CALL, kept, rows, cc.note)
-
-    # needs_human, a failed/unknown verdict, or no crosscheck entry: keep both.
-    note = cc.note if cc is not None and cc.note else "the firm's documents differ on this leaf; unresolved."
-    return FinalCall(
-        firm=firm,
-        firm_key=firm_key,
-        leaf=leaf,
-        resolution=RES_UNRESOLVED,
-        unresolved=True,
-        view="",
-        views=distinct_views,
-        commentary="",
-        note=note,
-        provenance=rows,
-    )
-
-
-def _resolved(
-    firm: str,
-    firm_key: str,
-    leaf: str,
-    resolution: str,
-    kept: Row,
-    rows: tuple[Row, ...],
-    note: str,
-) -> FinalCall:
-    return FinalCall(
-        firm=firm,
-        firm_key=firm_key,
-        leaf=leaf,
-        resolution=resolution,
-        unresolved=False,
-        view=kept.view,
-        views=(kept.view,),
-        commentary=kept.commentary,
-        note=note,
-        provenance=rows,
-    )
-
-
-# --------------------------------------------------------------------------- #
-# Task 3 - Stage 2 per-firm page
-# --------------------------------------------------------------------------- #
 
 
 def parse_firm_page(raw_response: str) -> str:
@@ -534,52 +347,18 @@ def parse_firm_page(raw_response: str) -> str:
         text = extract_json(text)  # strips a stray code fence symmetrically
     if not text:
         raise ValueError("firm page is empty")
-    if not any(line.startswith("# ") for line in text.splitlines()):
+    if not text.startswith("# "):
         raise ValueError("firm page must begin with an `# Firm` heading")
     if not re.search(r"(?im)^##\s+sources\b", text):
         raise ValueError("firm page must contain a `## Sources` section")
     return text
 
 
-def _digest_sources(digests: list[dict]) -> list[dict[str, str]]:
-    """Unique (title, url) source list from a firm's digests, title-sorted."""
-    seen: dict[str, str] = {}
-    for digest in digests:
-        title = (digest.get("document_title") or "").strip()
-        if title and title not in seen:
-            seen[title] = (digest.get("url") or "").strip()
-    return [{"title": title, "url": seen[title]} for title in sorted(seen)]
-
-
-def _final_call_input(call: FinalCall) -> dict:
-    payload: dict[str, object] = {
-        "sub_asset_leaf": call.leaf,
-        "resolution": call.resolution,
-        "unresolved": call.unresolved,
-    }
-    if call.unresolved:
-        payload["views"] = list(call.views)
-        payload["divergence"] = [
-            {
-                "view": row.view,
-                "source_title": row.source_title,
-                "date": row.date,
-                "commentary": row.commentary,
-            }
-            for row in call.provenance
-        ]
-    else:
-        payload["view"] = call.view
-        payload["commentary"] = call.commentary
-    if call.note:
-        payload["note"] = call.note
-    return payload
-
-
 def write_firm_page(
     firm: str,
     digests: list[dict],
-    final_calls: list[FinalCall],
+    final_calls: list[dict],
+    sources: list[dict[str, str]],
     *,
     engine: str,
     model: str | None,
@@ -591,8 +370,8 @@ def write_firm_page(
     inputs = {
         "firm": firm,
         "digests": digests,
-        "final_calls": [_final_call_input(call) for call in final_calls],
-        "sources": _digest_sources(digests),
+        "final_calls": final_calls,
+        "sources": sources,
     }
     result = llm.call_parsed(
         FIRM_PAGE_PROMPT,
@@ -601,31 +380,16 @@ def write_firm_page(
         model=model,
         effort=effort,
         runner=runner,
-        parser=parse_firm_page, context=context,
+        parser=parse_firm_page, repair_format="Markdown", context=context,
     )
     return result.payload
 
 
-def _load_digests(digests_dir: Path) -> dict[str, list[dict]]:
-    """Load every digest JSON, grouped by normalized firm (title-sorted within)."""
-    if not digests_dir.is_dir():
-        raise SummarizeError(f"digests directory not found: {digests_dir}")
-    by_firm: dict[str, list[dict]] = {}
-    for path in sorted(digests_dir.glob("*.json")):
-        digest = json.loads(path.read_text(encoding="utf-8"))
-        firm_key = normalize_firm(digest.get("firm") or "")
-        by_firm.setdefault(firm_key, []).append(digest)
-    for digests in by_firm.values():
-        digests.sort(key=lambda d: (d.get("document_title") or ""))
-    return by_firm
-
-
 def run_firmpages(
     digests_dir: Path,
-    output_paths: list[Path],
+    results_path: Path,
     out_dir: Path,
     *,
-    crosscheck_path: Path | None = None,
     firms: set[str] | None = None,
     engine: str = FIRMPAGE_ENGINE,
     model: str | None = FIRMPAGE_MODEL,
@@ -633,56 +397,86 @@ def run_firmpages(
     runner: Runner | None = None,
     context: RecordingContext | None = None,
 ) -> list[Path]:
-    """Synthesize one markdown page per firm from its digests + reconciled calls.
+    """Write each firm's page and record the results-file content version."""
+    if not digests_dir.is_dir():
+        raise SummarizeError(f"digests directory not found: {digests_dir}")
+    data = rc.load_results(results_path.read_text(encoding="utf-8"))
+    version = data.content_sha256
+    documents = {d.document_version_id: d for d in data.documents}
+    source_counts = Counter(d.source_id for d in data.documents)
+    paths = {p.stem: p for p in digests_dir.glob("*.json")}
+    passages = {p.passage_id: p for p in data.passages}
+    decisions = {d.decision_id: d for d in data.decisions}
+    finals_by_firm: dict[str, list[rc.AuthoritativeResult]] = {}
+    docs_by_firm: dict[str, dict[str, rc.DocumentVersion]] = {}
+    for doc in data.documents:
+        docs_by_firm.setdefault(doc.firm_key, {})[doc.document_version_id] = doc
+    for result in rc.results_by_firm(data):
+        finals_by_firm.setdefault(result.firm_key, []).append(result)
+        firm_docs = docs_by_firm.setdefault(result.firm_key, {})
+        for key in result.passage_ids:
+            doc = documents[passages[key].document_version_id]
+            firm_docs[doc.document_version_id] = doc
 
-    Fails loudly if a firm has multiple sources but no crosscheck file was given
-    - conflicting rows must never be synthesized without verdicts. With a single
-    source per selected firm and no crosscheck, reconciliation is pass-through.
-    `firms` filters to a subset (matched on normalized firm name)."""
-    digest_paths = sorted(digests_dir.glob("*.json"))
-    input_paths = output_paths + digest_paths + ([crosscheck_path] if crosscheck_path is not None else [])
+    wanted = {normalize_firm(firm) for firm in firms} if firms is not None else set(docs_by_firm)
+    if not wanted or wanted - docs_by_firm.keys():
+        raise SummarizeError(f"requested firms not found in batch: {sorted(wanted - docs_by_firm.keys())}")
+    batches = []
+    for firm_key in sorted(wanted):
+        docs = sorted(docs_by_firm[firm_key].values(),
+                      key=lambda doc: (doc.title, doc.source_id, doc.document_version_id))
+        results = finals_by_firm.get(firm_key, [])
+        firm = results[0].firm if results else docs[0].firm
+        calls = [
+            _call_input(result, [passages[key] for key in result.passage_ids], documents, decisions)
+            for result in results
+        ]
+        digests = []
+        inputs = [results_path]
+        for doc in docs:
+            versioned = source_counts[doc.source_id] > 1
+            digest_path = _versioned_digest_path(digests_dir, doc) if versioned else paths.get(doc.source_id)
+            if digest_path is None or not digest_path.is_file():
+                reference = doc.document_version_id if versioned else doc.source_id
+                raise SummarizeError(f"digest missing for source: {reference}")
+            digest = parse_digest(digest_path.read_text(encoding="utf-8"))
+            if digest.get("results_content_sha256") != version:
+                raise SummarizeError(f"digest was generated from different results: {digest_path}")
+            if versioned and digest.get("document_version_id") != doc.document_version_id:
+                raise SummarizeError(f"digest was generated from a different document version: {digest_path}")
+            inputs.append(digest_path)
+            digests.append({"document_title": doc.title, "date": doc.date_iso or "", "themes": digest["themes"]})
+        sources = [{"title": title, "url": url} for title, url in dict.fromkeys((d.title, d.url) for d in docs)]
+        batches.append((firm, calls, sources, digests, inputs))
+
     record_out_dir = out_dir.resolve()
-    context = context or RecordingContext(record_out_dir.name or "firm-page", record_out_dir.parent / "work" / record_out_dir.name / "model-records", "firm_page",
-        input_files=tuple(input_paths), upstream_lineage=tuple(str(path) for path in input_paths))
+    context = context or RecordingContext(
+        record_out_dir.name or "firm-page",
+        record_out_dir.parent / "work" / record_out_dir.name / "model-records", "firm_page",
+    )
+    input_paths = list(dict.fromkeys(path for *_, inputs in batches for path in inputs))
     captured = provenance.capture_stage(input_paths)
-    by_firm = _load_digests(digests_dir)
-    if firms is not None:
-        wanted = {normalize_firm(f) for f in firms}
-        by_firm = {k: v for k, v in by_firm.items() if k in wanted}
-        missing = wanted - set(by_firm)
-        if missing:
-            raise SummarizeError(f"requested firms not found among digests: {sorted(missing)}")
-
-    if crosscheck_path is None:
-        multi = sorted(digest[0].get("firm", key) for key, digest in by_firm.items() if len(digest) > 1)
-        if multi:
-            raise SummarizeError(
-                "these firms have multiple source digests but no --crosscheck was given; "
-                f"refusing to synthesize conflicting rows without verdicts: {multi}"
-            )
-
-    finals = reconcile_firm_calls(output_paths, crosscheck_path)
-    finals_by_firm: dict[str, list[FinalCall]] = {}
-    for call in finals:
-        finals_by_firm.setdefault(call.firm_key, []).append(call)
-
     out_dir.mkdir(parents=True, exist_ok=True)
-    written: list[Path] = []
-    for firm_key in sorted(by_firm):
-        digests = by_firm[firm_key]
-        firm = digests[0].get("firm") or firm_key
+    written = []
+    for firm, calls, sources, digests, inputs in batches:
         page = write_firm_page(
-            firm,
-            digests,
-            finals_by_firm.get(firm_key, []),
-            engine=engine,
-            model=model,
-            effort=effort,
-            runner=runner, context=context,
+            firm, digests, calls, sources, engine=engine, model=model, effort=effort, runner=runner,
+            context=context.for_stage("firm_page", input_files=tuple(inputs)),
         )
         path = out_dir / f"{slugify(firm)}.md"
-        # House style backstop: the prompt forbids em dashes, the writer enforces it.
-        path.write_text(page.replace("—", "-").rstrip() + "\n", encoding="utf-8")
+        unresolved = [
+            f"- {call['sub_asset_leaf']}: {rc.VIEW_WORDS[call['view']]}"
+            for call in calls if call["resolution"]["status"] == "unresolved"
+        ]
+        if unresolved:
+            source_section = re.search(r"(?im)^##\s+sources\b", page)
+            page = (page[:source_section.start()].rstrip() + "\n\n## Unresolved allocation calls\n"
+                    + "\n".join(unresolved) + "\n\n" + page[source_section.start():])
+        page_bytes = (page.replace("—", "-").rstrip() + "\n").encode("utf-8")
+        path.write_bytes(page_bytes)
+        atomic_json(path.with_suffix(".results.json"), {
+            "results_content_sha256": version, "page_sha256": hashlib.sha256(page_bytes).hexdigest(),
+        })
         written.append(path)
     _write_provenance(out_dir, "firm_page", input_paths, context, captured)
     return written
@@ -805,16 +599,16 @@ def main(argv: list[str] | None = None) -> int:
 
     p_digest = sub.add_parser("digest", help="Stage 1: per-source digests from a frozen run")
     p_digest.add_argument("--run", required=True, type=Path, help="frozen run dir (runs/<name>; read-only)")
+    p_digest.add_argument("--results", required=True, type=Path)
     p_digest.add_argument("--out-dir", required=True, type=Path)
-    p_digest.add_argument("--sources", nargs="+", default=None, help="subset of source ids (default: all)")
+    p_digest.add_argument("--sources", nargs="+", default=None, help="source IDs in this run when digesting part of a batch (default: all batch documents)")
     p_digest.add_argument("--engine", default=DIGEST_ENGINE)
     p_digest.add_argument("--model", default=None)
     p_digest.add_argument("--effort", default=DIGEST_EFFORT)
 
     p_firm = sub.add_parser("firmpages", help="Stage 2: per-firm markdown pages")
     p_firm.add_argument("--digests", required=True, type=Path)
-    p_firm.add_argument("--outputs", required=True, nargs="+", type=Path)
-    p_firm.add_argument("--crosscheck", default=None, type=Path)
+    p_firm.add_argument("--results", required=True, type=Path)
     p_firm.add_argument("--out-dir", required=True, type=Path)
     p_firm.add_argument("--firms", nargs="+", default=None)
     p_firm.add_argument("--engine", default=FIRMPAGE_ENGINE)
@@ -832,6 +626,7 @@ def main(argv: list[str] | None = None) -> int:
         model = _resolve_model(args.engine, args.model, DIGEST_MODEL)
         written = run_digests(
             args.run,
+            args.results,
             args.out_dir,
             only=set(args.sources) if args.sources else None,
             engine=args.engine,
@@ -843,9 +638,8 @@ def main(argv: list[str] | None = None) -> int:
         model = _resolve_model(args.engine, args.model, FIRMPAGE_MODEL)
         written = run_firmpages(
             args.digests,
-            args.outputs,
+            args.results,
             args.out_dir,
-            crosscheck_path=args.crosscheck,
             firms=set(args.firms) if args.firms else None,
             engine=args.engine,
             model=model,

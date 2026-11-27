@@ -59,6 +59,40 @@ def test_full_control_and_strict_replay(tmp_path, monkeypatch):
         compare_replay(live, replay)
 
 
+@pytest.mark.parametrize(
+    ("expected_firm", "result_sources", "error", "expected_pages"),
+    [
+        ("Second firm", "", "missing source digests", 0),
+        ("Second firm", "First firm,Second,,second.md\n", "missing firm pages", 1),
+        ("First/firm", "First/firm,Second,,second.md\n", "missing firm pages", 1),
+    ],
+)
+def test_control_rejects_incomplete_summary_coverage(
+    tmp_path, monkeypatch, expected_firm, result_sources, error, expected_pages,
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(control.llm, "_default_runner", control.forbidden_runner)
+    for name in ("first.md", "second.md"):
+        (tmp_path / name).write_text(QUOTE)
+    header = "firm,source,url,local_file\n"
+    first_source = "First firm,First,,first.md\n"
+    expected_csv = tmp_path / "sources.csv"
+    expected_csv.write_text(header + first_source + f"{expected_firm},Second,,second.md\n")
+    result_csv = tmp_path / "result-sources.csv"
+    result_csv.write_text(header + first_source + result_sources)
+    root = tmp_path / "live"
+    root.mkdir()
+    runner = control.BoundedRunner(root, launch=launch)
+    artifacts = control.run_control_reconciliation(root, result_csv, runner)
+    monkeypatch.setattr(control, "run_control_reconciliation", lambda *_: artifacts)
+
+    with pytest.raises(RecordingError, match=error):
+        control.pipeline(root, expected_csv, runner)
+
+    assert len(list((root / "firm-pages").glob("*.md"))) == expected_pages
+    assert not (root / "deliverables/firm-summaries.docx").exists()
+
+
 def test_cap_prevents_next_launch_and_existing_journal_prevents_rerun(tmp_path):
     calls = []
     def fake(command, **kwargs):
