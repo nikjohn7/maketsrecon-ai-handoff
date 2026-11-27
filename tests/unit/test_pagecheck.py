@@ -128,7 +128,8 @@ class CheckSegmentTest(unittest.TestCase):
         self.assertEqual((CORRECTED, "p.1 - 'Key takeaways' box"), self._run("p.7 - 'Key takeaways' box", bunds))
         self.assertEqual((ADDED, "p.1"), self._run("", bunds))
         self.assertEqual((AMBIGUOUS, ""), self._run("p.2", asia))
-        self.assertEqual((NOT_FOUND, "'Rankings' table"), self._run("p.12 - 'Rankings' table", "Long/short equity | Z-Score: 0.3"))
+        self.assertEqual((NOT_FOUND, "p.12 - 'Rankings' table"), self._run("p.12 - 'Rankings' table", "Long/short equity | Z-Score: 0.3"))
+        self.assertEqual((NOT_FOUND, "'Rankings' table"), self._run("'Rankings' table", "Long/short equity | Z-Score: 0.3"))
         self.assertEqual(NO_PDF, check_segment(_seg("p.4", bunds), None).outcome)
 
     def _run(self, locator: str, evidence: str) -> tuple[str, str]:
@@ -147,7 +148,7 @@ class SummaryTest(unittest.TestCase):
             record(ADDED, "p.3"),
             record(PDF_READ, "p.2 (read from PDF)"),
             record(AMBIGUOUS, ""),
-            record(NOT_FOUND, "'Rankings' table"),
+            record(NOT_FOUND, "p.12 - 'Rankings' table"),
             record(NO_PDF, "p.4"),  # the model's page, never checked
         ]
         self.assertEqual(4, verified_page_count(audit))
@@ -209,6 +210,21 @@ class CheckRowTest(unittest.TestCase):
         row = {"Firm": "F", "Source": "Doc A", **row_columns(Commentary((_seg("p.1", "We underweight German Bunds, JGBs and cash"),)))}
         out, _ = check_row(row, {"doc a": Path("x.pdf")}, {Path("x.pdf"): PAGES})
         self.assertNotIn("Page check", out["Reviewer Notes"])
+
+    def test_retained_citation_note_is_idempotent_with_other_page_notes(self) -> None:
+        commentary = Commentary((
+            _seg("p.12 - 'Rankings' table", "Long/short equity | Z-Score: 0.3"),
+            _seg("p.7", "We underweight German Bunds, JGBs and cash"),
+        ))
+        row = {"Firm": "F", "Source": "Doc A", **row_columns(commentary)}
+        pdf = Path("x.pdf")
+        checked, audit = check_row(row, {"doc a": pdf}, {pdf: PAGES})
+        self.assertEqual([NOT_FOUND, CORRECTED], [entry["outcome"] for entry in audit])
+        self.assertIn("p.12 not text-verified", checked["Reviewer Notes"])
+        self.assertIn("p.7 corrected to p.1", checked["Reviewer Notes"])
+        rechecked, audit = check_row(checked, {"doc a": pdf}, {pdf: PAGES})
+        self.assertEqual([NOT_FOUND, CONFIRMED], [entry["outcome"] for entry in audit])
+        self.assertEqual(checked, rechecked)
 
     def test_mixed_origin_row_checks_markdown_and_leaves_pdf_read_segment(self) -> None:
         pdf_locator = "p.2 - 'Positioning grid' (read from PDF)"
@@ -317,8 +333,9 @@ class ColumnFallbackTest(unittest.TestCase):
         self.assertEqual("page removed: the quote appears on p.1, p.3 of the PDF",
                          segment_note(ambiguous, "Doc A", False))
         missing = check_segment(_seg("p.4", quote), PAGES, lambda: [None, None, None])
-        self.assertEqual((NOT_FOUND, False), (missing.outcome, missing.by_columns))
-        self.assertIn("not found word for word", segment_note(missing, "Doc A", False))
+        self.assertEqual((NOT_FOUND, "p.4", False), (missing.outcome, missing.locator, missing.by_columns))
+        self.assertEqual("p.4 not text-verified (quote not found word for word in the PDF text)",
+                         segment_note(missing, "Doc A", False))
 
     def test_check_row_without_column_cache_keeps_whole_page_rule(self) -> None:
         quote = "long-term interest rates remain too low despite the start"

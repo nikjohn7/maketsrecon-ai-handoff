@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from marketsrecon.csvio import read_csv, write_csv
@@ -66,8 +67,9 @@ class ClientRowsTest(unittest.TestCase):
             self.assertEqual("'=literal", sheet.cell(3, 7).value)
 
     def test_projection_drops_diagnostics_and_blob(self) -> None:
-        projected, failures, stats = client_rows([_legacy_row()])
-        self.assertEqual(list(CLIENT_COLUMNS), list(projected[0]))
+        row = _legacy_row(**{"Basis": "Stated", "Checker doubt": "Direction"})
+        projected, failures, stats = client_rows([row])
+        self.assertEqual(list(CLIENT_COLUMNS[:-2]), list(projected[0]))
         for column in ("Full Commentary", "basis", "checker_strength", "call_language", "quote_match"):
             self.assertNotIn(column, projected[0])
         self.assertEqual((1, 1, 1), (stats["rows_in"], stats["rows_out"], stats["blank_locators"]))
@@ -102,7 +104,7 @@ class ClientRowsTest(unittest.TestCase):
             for name in ("output-client.csv", "output-client.xlsx", "failures-client.csv", "failures-client.xlsx", "export-report.md"):
                 self.assertTrue((out / name).is_file(), name)
             columns, rows = read_csv(out / "output-client.csv")
-            self.assertEqual(list(CLIENT_COLUMNS), columns)
+            self.assertEqual(list(CLIENT_COLUMNS[:-2]), columns)
             self.assertEqual(["O", "U"], [r["View"] for r in rows])
             self.assertTrue((out / "output-client.csv").read_bytes().startswith(b"\xef\xbb\xbf"))
             _, failure_rows = read_csv(out / "failures-client.csv")
@@ -127,6 +129,95 @@ class AuthoritativeExportTest(unittest.TestCase):
                 [(row["Sub-Asset Class"], row["View"], row["review_flag"]) for row in rows],
             )
             self.assertTrue(Path(report["failures_xlsx"]).is_file())
+
+    def test_client_columns_use_result_basis_and_all_supporting_checkers(self) -> None:
+        from openpyxl import load_workbook
+
+        from marketsrecon import results
+        from tests.results_support import SyntheticBuilder
+
+        build = SyntheticBuilder()
+        firm = "Example Investments"
+        leaf = "Emerging Markets Equities"
+        source = build.document("first", firm)
+        first = build.call(source, leaf, "O", "We prefer emerging markets.", checker_status="unclear")
+        build.passages[-1] = replace(
+            build.passages[-1], checker=replace(build.passages[-1].checker, supports_view="pass", asset_match="unclear"),
+        )
+        second = build.call(source, leaf, "O", "We overweight emerging markets.", checker_status="unclear")
+        build.passages[-1] = replace(
+            build.passages[-1], checker=replace(build.passages[-1].checker, forward_looking="unclear"),
+        )
+        third = build.call(source, leaf, "O", "We added to emerging markets.", checker_status="unclear")
+        missing_source = build.document("second", firm)
+        missing = build.call(missing_source, leaf, "O", "We favour emerging markets.", checker_status="missing")
+        merged = (second, third, missing)
+        decision = build.decision(
+            "exact_scope", "reconcile_exact_merge",
+            [build.member(first, "winner"), *(build.member(call, "merged") for call in merged)],
+            verdict="same_claim", rule="same_view_merge",
+        )
+        result = build.result(firm, leaf, "O", [first, *merged], decisions=(decision,))
+        for call, document in ((second, source), (third, source), (missing, missing_source)):
+            build.failure("merged_by_reconcile", document=document, call=call, related=result, decision=decision)
+        build.failure("checker_error", document=missing_source, chunk_id="checker")
+        build.result(firm, "Duration", "O", [
+            build.call(missing_source, "Duration", "O", "Yields may decline by 30 bp.", basis="forecast_delta", checker_status="missing"),
+        ])
+        build.result(firm, "Long-Dated Bonds", "O", [
+            build.call(source, "Long-Dated Bonds", "O", "We expect a rally in long bonds.", basis="inferred", checker_status="off"),
+        ])
+        build.result(firm, "US Large Cap", "O", [build.call(source, "US Large Cap", "O", "We prefer large caps.")])
+        data = build.finish()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "results.json"
+            path.write_text(results.dumps(data), encoding="utf-8")
+            report = export(path, root / "client")
+            columns, rows = read_csv(report["output_csv"], spreadsheet_escaped=True)
+            self.assertEqual(["review_flag", "Basis", "Checker doubt"], columns[-3:])
+            self.assertEqual(list(CLIENT_COLUMNS), columns)
+            expected = [("Stated", "Direction; Stance; Asset scope"), ("Forecast", "Not checked"),
+                        ("Inferred", ""), ("Stated", "")]
+            self.assertEqual(expected, [(row["Basis"], row["Checker doubt"]) for row in rows])
+            with Path(report["output_xlsx"]).open("rb") as stream:
+                workbook = load_workbook(stream, read_only=True)
+                try:
+                    header, *contents = workbook.active.values
+                    self.assertEqual(tuple(columns), header)
+                    self.assertEqual(expected, [tuple(value or "" for value in row[-2:]) for row in contents])
+                finally:
+                    workbook.close()
+
+    def test_uncertain_rows_omit_stance_from_checker_doubt(self) -> None:
+        from marketsrecon import results
+        from tests.results_support import SyntheticBuilder
+
+        build = SyntheticBuilder()
+        source = build.document("outlook", "Example Investments")
+        cases = (
+            ("US Large Cap", "The outlook depends on which scenario plays out.", "pass", "pass"),
+            ("Duration", "Duration may outperform if policy changes.", "unclear", "unclear"),
+        )
+        for leaf, quote, direction, asset in cases:
+            call = build.call(source, leaf, "UNCERTAIN", quote, checker_status="unclear")
+            passage = build.passages[-1]
+            build.passages[-1] = replace(passage, checker=replace(
+                passage.checker, supports_view=direction, forward_looking="unclear", asset_match=asset,
+            ))
+            build.result(source.firm, leaf, "UNCERTAIN", [call])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "results.json"
+            path.write_text(results.dumps(build.finish()), encoding="utf-8")
+            report = export(path, root / "client")
+            _, rows = read_csv(report["output_csv"], spreadsheet_escaped=True)
+            self.assertEqual(
+                [("UNCERTAIN", ""), ("UNCERTAIN", "Direction; Asset scope")],
+                [(row["View"], row["Checker doubt"]) for row in rows],
+            )
 
     def test_invalid_results_fail_before_writing(self) -> None:
         from marketsrecon import results

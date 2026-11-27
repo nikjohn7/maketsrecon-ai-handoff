@@ -156,12 +156,34 @@ def test_d6_ingest(qv3, scratch, split):
 D7_COLUMN_DELTA = {1: (7, 25), 2: (3, 0), 3: (10, 17)}
 D7_COLUMN_CHANGED_ROWS = {1: 30, 2: 3, 3: 21}
 
+# Task 12 retains model citations on saved not_found audits. Indices are
+# one-based data rows in each split's pagecheck-audit.csv, excluding headers.
+D7_KEPT_CITED = {
+    1: {
+        3: 15, 32: 21, 42: 21, 45: 21, 47: 21, 48: 21, 50: 21, 56: 21,
+        170: 12, 172: 6, 175: 12, 178: 12, 179: 3, 184: 7, 187: 12, 188: 3,
+        192: 12, 194: 12, 195: 12, 197: 12, 199: 12, 201: 12,
+    },
+    2: {37: 8, 64: 1, 65: 4, 66: 1, 67: 1, 68: 4, 69: 4},
+    3: {
+        1: 8, 38: 16, 44: 14, 48: 18, 57: 11, 62: 20, 63: 21, 65: 20,
+        66: 20, 67: 20, 68: 20, 69: 21, 70: 3, 71: 6, 72: 11, 73: 3,
+        74: 7, 75: 3, 76: 7, 77: 11, 78: 7, 79: 11, 80: 7, 81: 7,
+        82: 7, 83: 7, 84: 8, 85: 9, 86: 10, 87: 11, 88: 11, 89: 11,
+    },
+}
+D7_COLUMN_VERIFIED_CITED = {
+    1: {3, 32, 42, 45, 47, 48, 50},
+    2: {65, 68, 69},
+    3: {38, 48, 57, 62, 63, 65, 66, 67, 68, 85},
+}
 
 @pytest.mark.parametrize("split", (1, 2, 3))
 def test_d7_pagecheck(qv3, split):
     from marketsrecon.commentary import Segment
     from marketsrecon.pagecheck import (ADDED, CONFIRMED, NOT_FOUND, check_segment,
-                                        load_pdf_column_pages, load_pdf_pages, page_check, with_page)
+                                        load_pdf_column_pages, load_pdf_pages, page_check,
+                                        segment_note, with_page)
     from marketsrecon.csvio import clean_row
     base = qv3 / RUNS / SPLITS[split-1]
     mapping = {s.source.lower(): s.pdf_path for s in sources(qv3, split)}
@@ -193,7 +215,8 @@ def test_d7_pagecheck(qv3, split):
     saved = csv_table(base / "pagecheck-audit.csv")[1]
     audit_differences = []
     delta = Counter()
-    for index, row in enumerate(saved):
+    kept = {False: {}, True: {}}
+    for index, row in enumerate(saved, 1):
         segment = Segment(row["Source"], row["locator_before"], "", row["evidence"])
         expected = (row["outcome"], text(row["locator_after"]), row["cited_pages"], row["found_pages"])
         for source_columns in (None, lambda key=row["Source"].lower(): columns[key]):
@@ -209,12 +232,24 @@ def test_d7_pagecheck(qv3, split):
                                  and replay.locator == with_page(row["locator_before"], replay.found[0]))))
             if reviewed:
                 delta[replay.outcome] += 1
+            elif (row["outcome"] == replay.outcome == NOT_FOUND
+                  and len(replay.cited) == 1 and actual[2:] == expected[2:]
+                  and replay.locator == row["locator_before"]
+                  and segment_note(replay, "", False) ==
+                  f"{row['cited_pages']} not text-verified (quote not found word for word in the PDF text)"):
+                kept[source_columns is not None][index] = replay.cited[0]
             else:
-                audit_differences.append(index + 1)
+                audit_differences.append(index)
     if audit_differences:
         differences.append(f"saved before-locator audit mismatches: {audit_differences}")
     if (delta[CONFIRMED], delta[ADDED]) != D7_COLUMN_DELTA[split]:
         differences.append(f"column fallback delta {dict(delta)} differs from the reviewed delta")
+    expected_kept = D7_KEPT_CITED[split]
+    assert kept[False] == expected_kept
+    assert kept[True] == {
+        index: page for index, page in expected_kept.items()
+        if index not in D7_COLUMN_VERIFIED_CITED[split]
+    }
     assert not differences, "D7: " + "; ".join(differences)
 
 

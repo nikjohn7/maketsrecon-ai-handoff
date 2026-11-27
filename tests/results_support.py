@@ -22,7 +22,7 @@ from marketsrecon.normalize import normalize_firm
 from marketsrecon.taxonomy import load_taxonomy
 
 _KEYWORDS = frozenset({
-    "$schema", "$id", "title", "$ref", "$defs", "type", "enum", "required", "properties",
+    "$schema", "$id", "title", "description", "$ref", "$defs", "type", "enum", "required", "properties",
     "additionalProperties", "items", "anyOf", "pattern", "minimum", "maximum",
 })
 _TYPES = {
@@ -518,6 +518,9 @@ def synthetic_results() -> rc.ResultsFile:
     build.result(ALPHA, EM, "UNCERTAIN", [ambiguous], reasons=(build.reason("page_removed_ambiguous"),))
     removed = build.call(alpha_two, LONG, "UNCERTAIN", "This quote is not on any page of the PDF.", confidence=60, match_basis="not_found", outcome="not_found", pages=(), found=())
     build.result(ALPHA, LONG, "UNCERTAIN", [removed], reasons=(build.reason("page_removed_not_found"),))
+    unverified = build.call(gamma, LONG, "O", "We favor holding more long bonds here.",
+                            match_basis="unverified", outcome="not_found", found=())
+    build.result(GAMMA, LONG, "O", [unverified])
 
     # A PDF-only source, read through native page chunks.
     native = build.document("native", "Native Research", native_pdf=True)

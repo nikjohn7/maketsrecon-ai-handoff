@@ -1071,8 +1071,8 @@ def _control_projection(results_file: rc.ResultsFile, live: Path, row_of_result,
         })
     _, expected = table(live / "reconciled/output.csv")
     compare("output.csv (reconciled)", expected, built_rows, assemble.OUTPUT_COLUMNS)
-    _, expected = table(live / "deliverables/output-client.csv", escaped=True)
-    compare("output-client.csv", expected, built_rows, export.CLIENT_COLUMNS)
+    columns, expected = table(live / "deliverables/output-client.csv", escaped=True)
+    compare("output-client.csv", expected, built_rows, columns)
 
     source_failures = [f for f in results_file.failures if f.reason_code not in rc._RECONCILE_FAILURES]
     reconcile_failures = [f for f in results_file.failures if f.reason_code in rc._RECONCILE_FAILURES]

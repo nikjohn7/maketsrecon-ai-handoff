@@ -2,13 +2,15 @@
 
 Historical controls and the POC are read in place. Regenerated client material
 lives only in an external TemporaryDirectory and is removed, including on error.
-Only counts and field names are printed. Processing identities may change;
-requests, configuration, parsed judgments and all named input bytes must match.
+Only counts and field names are printed. Requests, configuration and parsed
+judgments must match. The corrected control allows the audited cited-page
+changes on the source CSV, including when it is a named reconciliation input.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime
 import hashlib
 import json
@@ -20,13 +22,14 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from marketsrecon import llm, results as rc, sharedevidence
+from marketsrecon import csvio, export, llm, pagecheck, results as rc, sharedevidence
+from marketsrecon.commentary import commentary_from_row, row_columns
 from marketsrecon.recording import RecordingError
 from scripts.check_recorded_control import comparison_files, normalized
 from scripts.recorded_control import ReplayRunner, forbidden_runner, read_json, run_control_reconciliation, verify_inputs, verify_records
 from scripts.replay_recorded_control import SharedEvidenceReplay
 from scripts.check_qv3_acceptance import listing
-from tests.qv3_support import safe_scratch_base, verify_reference
+from tests.qv3_support import assert_twins, csv_table, safe_scratch_base, verify_reference
 from tests.results_support import json_schema_errors
 
 
@@ -52,6 +55,99 @@ SEMANTIC_FIELDS = (
     "parsed_payload", "response_text", "parse_error", "parser", "prompt_file_hash",
     "configuration_hash", "schema_version",
 )
+LEGACY_NOT_FOUND_NOTE = (
+    "page removed: the quote was not found word for word in the PDF text "
+    "(often a table or chart read in summary form)"
+)
+PAGE_AUDIT = "control/pagecheck-audit.csv"
+SOURCE_OUTPUT = "control/output.csv"
+CLIENT_DIRS = ("control", "reconciled", "deliverables")
+DISPLAY_FIELDS = ("Full Commentary", "Locator", "Reviewer Notes")
+
+
+def retained_page_checks(live: Path, replay: Path) -> dict[tuple[str, str, str], pagecheck.SegmentCheck]:
+    old_columns, old = csv_table(live / PAGE_AUDIT, spreadsheet_escaped=True)
+    new_columns, new = csv_table(replay / PAGE_AUDIT, spreadsheet_escaped=True)
+    if old_columns != new_columns or len(old) != len(new):
+        raise RecordingError("page audit shape changed")
+    retained = {}
+    for before, after in zip(old, new):
+        if before == after:
+            continue
+        locator = before["locator_before"]
+        cited = pagecheck.cited_pages(locator)
+        if (before["outcome"] != pagecheck.NOT_FOUND or not cited or before["found_pages"]
+                or pagecheck.strip_page(locator) != before["locator_after"]
+                or after != {**before, "locator_after": locator}):
+            raise RecordingError("page audit differs beyond cited-page retention")
+        key = (before["Source"], before["evidence"], locator)
+        retained[key] = pagecheck.SegmentCheck(pagecheck.NOT_FOUND, cited, (), locator)
+    if len(retained) != 3:
+        raise RecordingError("expected three distinct retained citations in the corrected control")
+    return retained
+
+
+def compare_page_rows(live: Path, replay: Path, name: str, retained: dict) -> list[dict[str, str]]:
+    old_columns, old = csvio.read_csv(live / name)
+    new_columns, new = csvio.read_csv(replay / name)
+    if old_columns != new_columns or len(old) != len(new):
+        raise RecordingError(f"output shape changed: {name}")
+    seen = Counter()
+    for before, after in zip(old, new):
+        if before == after:
+            continue
+        commentary = commentary_from_row(after)
+        rendered = csvio.clean_row(row_columns(commentary))
+        if any(rendered[field] != after[field] for field in DISPLAY_FIELDS):
+            raise RecordingError(f"output commentary is inconsistent: {name}")
+        segments = []
+        notes = commentary.notes
+        for segment in commentary.segments:
+            key = (segment.title, segment.evidence, segment.locator)
+            if check := retained.get(key):
+                fragment = pagecheck.segment_note(check, "", False)
+                if notes.count(fragment) != 1:
+                    raise RecordingError(f"retained citation has an unexpected note: {name}")
+                notes = notes.replace(fragment, LEGACY_NOT_FOUND_NOTE, 1)
+                segment = replace(segment, locator=pagecheck.strip_page(segment.locator))
+                seen[key] += 1
+            segments.append(segment)
+        original = csvio.clean_row(row_columns(replace(commentary, segments=tuple(segments), notes=notes)))
+        if {**after, **{field: original[field] for field in DISPLAY_FIELDS}} != before:
+            raise RecordingError(f"output differs beyond cited-page retention: {name}")
+    if seen != Counter(retained.keys()):
+        raise RecordingError(f"retained citation coverage changed: {name}")
+    return new
+
+
+def compare_client_twins(live, replay, directory, rows, before_book, after_book):
+    path = Path(directory) / "output-client.csv"
+    before, after = live / path, replay / path
+    old_columns, old = csvio.read_csv(before)
+    new_columns, new = csvio.read_csv(after)
+    added = ("Basis", "Checker doubt") if directory != "control" else ()
+    if new_columns != [*old_columns, *added] or len(old) != len(new) or len(new) != len(rows):
+        raise RecordingError(f"client columns or row count changed: {directory}")
+    for old_row, new_row, output_row in zip(old, new, rows):
+        expected = {**old_row, **{field: csvio.spreadsheet_cell(output_row[field]) for field in DISPLAY_FIELDS[1:]}}
+        if expected != {field: new_row[field] for field in old_columns}:
+            raise RecordingError(f"client cells differ beyond retained pages and notes: {directory}")
+    if before_book.keys() != after_book.keys():
+        raise RecordingError(f"client workbook sheets changed: {directory}")
+    for sheet, cells in before_book.items():
+        new_cells = after_book[sheet]
+        if len(cells) != len(new_cells) or cells[0] != new_cells[0][:len(old_columns)]:
+            raise RecordingError(f"client workbook shape changed: {directory}")
+        for old_row, new_row, output_row in zip(cells[1:], new_cells[1:], rows):
+            expected = list(old_row)
+            for field in DISPLAY_FIELDS[1:]:
+                index = old_columns.index(field)
+                value = output_row[field]
+                expected[index] = ("s", value) if value else ("inlineStr", None)
+            if expected != new_row[:len(old_columns)]:
+                raise RecordingError(f"client workbook cells differ beyond retained pages and notes: {directory}")
+    for path in (before, after):
+        assert_twins(path, path.with_suffix(".xlsx"), spreadsheet_escaped=True)
 
 
 def compare_outputs(live: Path, replay: Path) -> int:
@@ -60,9 +156,22 @@ def compare_outputs(live: Path, replay: Path) -> int:
     old.pop("deliverables/firm-summaries.docx", None)
     if set(old) != EXPECTED_LEGACY_FILES or set(new) != EXPECTED_LEGACY_FILES | NEW_FILES:
         raise RecordingError("legacy upstream comparison file set changed")
-    differences = sorted(name for name in old if old[name] != new[name])
+    locator_files = {PAGE_AUDIT, SOURCE_OUTPUT, "reconciled/output.csv"} | {
+        f"{directory}/output-client.{extension}" for directory in CLIENT_DIRS for extension in ("csv", "xlsx")
+    }
+    differences = sorted(name for name in old if old[name] != new[name] and name not in locator_files)
     if differences:
         raise RecordingError("legacy output mismatch: " + ", ".join(differences))
+    if any(old[name] != new[name] for name in locator_files):
+        retained = retained_page_checks(live, replay)
+        source_rows = compare_page_rows(live, replay, SOURCE_OUTPUT, retained)
+        result_rows = compare_page_rows(live, replay, "reconciled/output.csv", retained)
+        for directory in CLIENT_DIRS:
+            workbook = f"{directory}/output-client.xlsx"
+            compare_client_twins(live, replay, directory, source_rows if directory == "control" else result_rows,
+                                 old[workbook], new[workbook])
+        if new["reconciled/output-client.csv"] != new["deliverables/output-client.csv"]:
+            raise RecordingError("authoritative client exports differ")
     return len(old)
 
 
@@ -89,13 +198,20 @@ def compare_attempts(live: Path, replay: Path) -> int:
                     raw = normalized(raw.decode("utf-8"), root).encode("utf-8")
                 contents[normalized(name, root)] = raw
             hashed_inputs.append(contents)
-        if hashed_inputs[0] != hashed_inputs[1]:
-            raise RecordingError(f"attempt {ordinal}: named input content changed")
+        before, after = hashed_inputs
+        if before != after:
+            source = "<CONTROL>/" + SOURCE_OUTPUT
+            if (records[0]["stage"] not in {"reconcile_scope", "reconcile_nearleaf"}
+                    or source not in before or source not in after
+                    or {k: v for k, v in before.items() if k != source} !=
+                       {k: v for k, v in after.items() if k != source}):
+                raise RecordingError(f"attempt {ordinal}: named input content changed")
+            compare_page_rows(live, replay, SOURCE_OUTPUT, retained_page_checks(live, replay))
     return len(new)
 
 
 def check_results(replay: Path) -> dict[str, int]:
-    from marketsrecon import csvio, export, result_projection
+    from marketsrecon import result_projection
     from marketsrecon.taxonomy import load_taxonomy
 
     path = replay / "reconciled/results.json"
@@ -137,11 +253,13 @@ def check_results(replay: Path) -> dict[str, int]:
                     or any(passages[pid].locator.pages != (5,) for pid in result.passage_ids)):
                 raise RecordingError("Tikehau near-leaf acceptance case changed")
     projected_output = result_projection.output_rows(data)
+    client_rows, _ = export.client_rows_from_results(data)
+    if csvio.read_csv(replay / "deliverables/output-client.csv")[0] != list(export.CLIENT_COLUMNS):
+        raise RecordingError("authoritative client columns changed")
     client_failures, reconcile_failures = result_projection.failure_client_rows(data)
     projections = (
         ("reconciled/output.csv", projected_output, False),
-        ("deliverables/output-client.csv", [{key: row[key] for key in export.CLIENT_COLUMNS}
-                                            for row in projected_output], True),
+        ("deliverables/output-client.csv", client_rows, True),
         ("control/failures.csv", result_projection.source_failure_rows(data), True),
         ("deliverables/failures-client.csv", client_failures, True),
         ("reconciled/reconcile-failures-client.csv", reconcile_failures, True),
@@ -231,7 +349,8 @@ def main(argv=None) -> int:
         files = compare_outputs(root / "live", replay)
         attempts = compare_attempts(root / "live", replay)
         counts = check_results(replay)
-        print(f"PASS: {files} legacy upstream files and {attempts} recorded upstream attempts equal; zero model calls")
+        print(f"PASS: {files} legacy upstream files checked, including three retained citations and two client columns")
+        print(f"PASS: {attempts} recorded requests, configurations and judgments equal; zero model calls")
         print("PASS: results validate; " + ", ".join(f"{key}={value}" for key, value in counts.items()))
     if any(listing(folder) != before for folder, before in protected.items()):
         raise RecordingError("protected reference directory changed")
