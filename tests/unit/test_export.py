@@ -201,11 +201,8 @@ class AuthoritativeExportTest(unittest.TestCase):
             ("Duration", "Duration may outperform if policy changes.", "unclear", "unclear"),
         )
         for leaf, quote, direction, asset in cases:
-            call = build.call(source, leaf, "UNCERTAIN", quote, checker_status="unclear")
-            passage = build.passages[-1]
-            build.passages[-1] = replace(passage, checker=replace(
-                passage.checker, supports_view=direction, forward_looking="unclear", asset_match=asset,
-            ))
+            call = build.call(source, leaf, "UNCERTAIN", quote, checker_status="unclear",
+                              checker_answers=(direction, "unclear", asset))
             build.result(source.firm, leaf, "UNCERTAIN", [call])
 
         with tempfile.TemporaryDirectory() as directory:

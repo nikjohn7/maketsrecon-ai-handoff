@@ -166,11 +166,12 @@ class SyntheticBuilder:
     def call(
         self, document: rc.DocumentVersion, leaf: str, view: str, quote: str, *, confidence: int = 90, match_basis: str = "whole_page",
         outcome: str = "confirmed", pages: tuple[int, ...] = (3,), found: tuple[int, ...] = (3,), checker_status: str = "confirmed",
-        strength: str | None = "decisive", tier: str = "exact", degraded: bool = False, visual: bool = False, **candidate_fields: Any,
+        strength: str | None = "decisive", tier: str = "exact", degraded: bool = False, visual: bool = False,
+        checker_answers: tuple[str, str, str] | None = None, **candidate_fields: Any,
     ) -> rc.ValidatedCall:
         candidate = self.candidate(document, leaf, view, quote, **candidate_fields)
         identifier = candidate.candidate_id
-        answers = {"confirmed": ("pass", "pass", "pass"), "unclear": ("unclear", "pass", "pass")}.get(checker_status, (None, None, None))
+        answers = checker_answers or {"confirmed": ("pass", "pass", "pass"), "unclear": ("unclear", "pass", "pass")}.get(checker_status, (None, None, None))
         checker = rc.CheckerFields(checker_status, *answers, strength if answers[0] else None, "", None)
         draft = rc.ValidatedCall(
             call_id=rc.call_id(identifier), candidate_id=identifier, passage_id=rc.passage_id(identifier), confidence=confidence,

@@ -27,21 +27,12 @@ The CSV and Excel workbook show the same investment views. A row connects a firm
 
 ## View codes
 
-**Current output policy**
-
-- **O (Overweight).** The firm favors the asset or holds a positive stance.
-- **U (Underweight).** The firm is cautious or holds a negative stance. An explicit ranking can produce `O` for the preferred market and `U` for the other.
-- **N (Neutral).** The firm is neutral, at market weight, balanced or explicitly without a strong directional view. A supported two-sided path can also resolve to `N`.
-- **UNCERTAIN (Unresolved stance).** The source contradicts itself or discusses a stance without adopting it, such as a downside scenario without a change in positioning.
-
-**Task 14 policy for future outputs. Recheck this section once Task 14 merges.**
-
-- **O and U** describe adopted positive and negative stances. A relative preference can support a directional call when backed by an absolute view, an explicit portfolio action or a preference on an issuer quality tier. Each side needs its own supporting evidence. Caveats qualify conviction.
-- **N** covers neutral or benchmark positioning, explicit non-conviction, and the firm's assessment that an asset is at or near its target or has limited upside. A relative preference within a neutral or effectively neutral broader stance also gives `N` on the applicable asset, with the tilt explained in the reasoning. Other unsupported relative preferences go in the summary for review.
-- **UNCERTAIN** covers two-sided, conditional or hypothetical commentary where the firm adopts no stance. If a forecast, observation or market description on its own appears as a row, it receives `UNCERTAIN` when it conveys no supported stance.
+- **O (Overweight) and U (Underweight).** The firm adopts a positive or negative stance, such as an overweight or underweight, an explicit preference or caution, or a portfolio action such as adding or exiting. Risk caveats lower conviction but keep the direction. A trimmed or closed position is shown at the stance the firm ends at.
+- **N (Neutral).** The firm is neutral, at target or market weight, balanced or explicitly without conviction, or says an asset is near its target or has limited upside. A relative preference ("we prefer X over Y") is also `N` unless an absolute view or a portfolio action backs a direction; the reasoning explains the tilt. A preference between issuer quality tiers is the exception and can give `O` and `U`.
+- **UNCERTAIN (No stance adopted).** The firm discusses the asset without taking a position: two-sided, conditional or hypothetical commentary, or a forecast, observation or market description that conveys no stance. A weak hedge such as "may" or "could" does not set a direction on its own.
 
 ## Reading the review flags and locators
 
-Start with `strong_review`, then read `review` rows for issues such as a checker doubt, an unresolved stance or a conflict between documents. A `Medium` band can reflect an inference or evidence limitation on a row with `review_flag` set to `none`.
+A flag means the checker or another check doubts the row. Start with `strong_review`, then read `review` rows for issues such as a checker doubt or a conflict between documents. `UNCERTAIN` on its own is not flagged. An `UNCERTAIN` row is flagged when the checker doubts its direction or asset scope, or for the same reasons as any other row, such as low confidence or a conflict. A `Medium` band can reflect an inference or evidence limitation on a row with `review_flag` set to `none`.
 
 When the PDF text matches on one page, the page check can confirm, add or correct that page. A match on several pages can remove an ambiguous citation. **Not text-verified** means the cited page was kept because the quote could not be matched word for word in the PDF text. Open the cited page to check the wording in context, especially for charts and tables. Page-check notes are informational and carry no review flag of their own.
