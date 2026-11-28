@@ -153,6 +153,8 @@ def checked_passage(passage: rc.Passage, check: SegmentCheck, before: str | None
     outcome = check.outcome
     if outcome in ("pdf_read", "no_pdf"):
         pages, basis = passage.locator.cited_pages, "pdf_read" if outcome == "pdf_read" else "unverified"
+    elif outcome == "not_found" and check.cited:
+        pages, basis = check.cited, "unverified"
     elif outcome in ("confirmed", "corrected", "added"):
         pages, basis = check.found, "columns" if check.by_columns else "whole_page"
     else:

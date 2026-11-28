@@ -56,6 +56,14 @@ class RoundTripTest(unittest.TestCase):
     def test_synthetic_file_is_valid(self):
         self.assertEqual(rc.results_problems(synthetic_results(), taxonomy=load_taxonomy()), [])
 
+    def test_legacy_removed_page_and_reason_remain_readable(self):
+        file = rc.load_results(rc.dumps(synthetic_results()))
+        result = next(r for r in file.results if any(reason.code == "page_removed_not_found" for reason in r.review_reasons))
+        passage = next(p for p in file.passages if p.passage_id == result.passage_ids[0])
+        self.assertEqual((passage.match_basis, passage.page_outcome), ("not_found", "not_found"))
+        self.assertTrue(passage.locator.cited_pages)
+        self.assertEqual((passage.locator.pages, passage.locator.found_pages), ((), ()))
+
     def test_serialization_is_stable_and_ordered(self):
         first, second = rc.dumps(synthetic_results()), rc.dumps(synthetic_results())
         self.assertEqual(first, second)
@@ -444,6 +452,23 @@ class PassageRulesTest(unittest.TestCase):
 
     def test_not_found_has_no_page(self):
         self.assertTrue(rc.locator_problems(self._with("not_found", pages=(3,))))
+
+    def test_unverified_not_found_requires_a_cited_page_and_no_found_pages(self):
+        passage = self._with("unverified", page_outcome="not_found", cited_pages=(3,), pages=(3,))
+        self.assertEqual(rc.locator_problems(passage), [])
+        for pages in ({"cited_pages": (), "pages": ()}, {"pages": (4,)}, {"found_pages": (3,)}):
+            with self.subTest(pages=pages):
+                self.assertTrue(rc.locator_problems(replace(passage, locator=replace(passage.locator, **pages))))
+
+    def test_unverified_not_found_needs_a_pdf(self):
+        build = SyntheticBuilder()
+        doc = build.document("synthetic", "Example Firm", pdf=False)
+        call = build.call(doc, "Duration", "O", "Synthetic positive duration stance.",
+                          match_basis="unverified", outcome="not_found", found=())
+        build.result(doc.firm, "Duration", "O", [call])
+        file = build.finish()
+        with self.assertRaisesRegex(rc.ResultsValidationError, "a page-checked passage needs a PDF"):
+            rc.load_results(rc.dumps(file))
 
     def test_ambiguous_needs_several_found_pages(self):
         passage = self._with("not_found", match_basis="ambiguous", page_outcome="ambiguous", found_pages=(3,))
@@ -994,7 +1019,7 @@ class ReviewFindingsTest(unittest.TestCase):
             "conflict_unresolved", "distinct_unresolved", "distinct_same_view_merged", "near_leaf_merged",
             "near_leaf_superseded", "near_leaf_needs_human", "checker_thin", "basis_inferred", "basis_forecast_delta",
             "evidence_degraded", "visual_unverified_by_text", "call_language_downgraded", "page_corrected", "page_added",
-            "page_removed_ambiguous", "page_removed_not_found",
+            "page_removed_ambiguous", "page_removed_not_found", "page_not_verified",
         ):
             with self.subTest(code=code):
                 holder = next(r for r in self.file.results if any(x.code == code for x in r.review_reasons))

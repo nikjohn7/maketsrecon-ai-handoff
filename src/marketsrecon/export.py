@@ -4,8 +4,8 @@ This deterministic projection keeps the client-facing format:
 
 - the four structured commentary columns replace `Full Commentary` (parsed
   from the blob for legacy rows, taken directly from new rows);
-- internal diagnostics (`basis`, `checker_strength`, `call_language`,
-  `quote_match`) are dropped - they confused readers and one was undocumented;
+- `Basis` and `Checker doubt` come from authoritative results;
+- saved CSVs and intermediate diagnostics retain the historical client format;
 - `char:` locators (HTML / transcript chunk offsets) are blank, keeping any
   figure name that followed them;
 - reconciliation decisions, unresolved rows and review flags are preserved;
@@ -22,10 +22,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from marketsrecon import results
 from marketsrecon.commentary import commentary_from_row, row_columns
 from marketsrecon.csvio import clean_cell, read_csv, write_csv_and_xlsx
 
-CLIENT_COLUMNS = (
+_SAVED_CLIENT_COLUMNS = (
     "Firm",
     "Date",
     "Source",
@@ -42,6 +43,15 @@ CLIENT_COLUMNS = (
     "confidence",
     "band",
     "review_flag",
+)
+
+CLIENT_COLUMNS = (*_SAVED_CLIENT_COLUMNS, "Basis", "Checker doubt")
+
+_BASIS_LABELS = {"stated": "Stated", "inferred": "Inferred", "forecast_delta": "Forecast"}
+_CHECKER_DOUBT_LABELS = (
+    ("supports_view", "Direction"),
+    ("forward_looking", "Stance"),
+    ("asset_match", "Asset scope"),
 )
 
 CLIENT_FAILURE_COLUMNS = (
@@ -95,8 +105,8 @@ def merge_failure_rows(existing: list[dict[str, str]], added: list[dict[str, str
     return sorted(rows, key=lambda r: ranks.get(r.get("What happened", ""), -1))
 
 
-def _project_client_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], dict[str, int]]:
-    projected = [{column: row.get(column, "") for column in CLIENT_COLUMNS} for row in rows]
+def _project_client_rows(rows: list[dict[str, str]], columns: tuple[str, ...]) -> tuple[list[dict[str, str]], dict[str, int]]:
+    projected = [{column: row.get(column, "") for column in columns} for row in rows]
     stats = {
         "rows_in": len(rows),
         "rows_out": len(projected),
@@ -109,12 +119,30 @@ def _project_client_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str
 
 def client_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[dict[str, str]], dict[str, int]]:
     """Project saved rows and source-stage diagnostics."""
-    projected, stats = _project_client_rows([normalize_row(row) for row in rows])
+    projected, stats = _project_client_rows([normalize_row(row) for row in rows], _SAVED_CLIENT_COLUMNS)
     return projected, [], stats
 
 
-def _write_client_files(out: Path, rows, stats, failures, stem: str) -> dict[str, object]:
-    csv_path, xlsx_path = write_csv_and_xlsx(out / f"{stem}.csv", CLIENT_COLUMNS, rows)
+def client_rows_from_results(data: results.ResultsFile) -> tuple[list[dict[str, str]], dict[str, int]]:
+    """Project the client columns from validated results and their supporting passages."""
+    from marketsrecon.result_projection import output_rows
+
+    rows = output_rows(data)
+    checkers = {passage.passage_id: passage.checker for passage in data.passages}
+    for row, result in zip(rows, results.results_by_call(data), strict=True):
+        supporting_checkers = [checkers[pid] for pid in result.passage_ids]
+        doubts = [label for field, label in _CHECKER_DOUBT_LABELS
+                  if (field != "forward_looking" or result.view != "UNCERTAIN")
+                  and any(getattr(checker, field) == "unclear" for checker in supporting_checkers)]
+        if not doubts and any(checker.status == "missing" for checker in supporting_checkers):
+            doubts.append("Not checked")
+        row["Basis"] = _BASIS_LABELS[result.basis]
+        row["Checker doubt"] = "; ".join(doubts)
+    return _project_client_rows(rows, CLIENT_COLUMNS)
+
+
+def _write_client_files(out: Path, rows, stats, failures, stem: str, columns: tuple[str, ...]) -> dict[str, object]:
+    csv_path, xlsx_path = write_csv_and_xlsx(out / f"{stem}.csv", columns, rows)
     report = {**stats, "output_csv": str(csv_path), "output_xlsx": str(xlsx_path)}
     if failures is not None:
         f_csv, f_xlsx = write_csv_and_xlsx(out / "failures-client.csv", CLIENT_FAILURE_COLUMNS, failures)
@@ -132,7 +160,7 @@ def write_client_files(
     """Write the client twin of intermediate diagnostic rows or saved CSVs."""
     projected, _, stats = client_rows(output_rows)
     failures = merge_failure_rows(failure_rows, []) if failure_rows is not None else None
-    return _write_client_files(Path(out_dir), projected, stats, failures, stem)
+    return _write_client_files(Path(out_dir), projected, stats, failures, stem, _SAVED_CLIENT_COLUMNS)
 
 
 def _write_report(out_dir: Path, report: dict[str, object], inputs: list[Path], captured: dict) -> None:
@@ -144,14 +172,14 @@ def _write_report(out_dir: Path, report: dict[str, object], inputs: list[Path], 
 
 def export(results_path: str | Path, out_dir: str | Path, *, stem: str = "output-client") -> dict[str, object]:
     """Write client CSV/XLSX and failures from a validated results file."""
-    from marketsrecon import provenance, result_projection, results
+    from marketsrecon import provenance, result_projection
 
     path, out = Path(results_path), Path(out_dir)
     captured = provenance.capture_stage([path])
     data = results.load_results(path.read_text(encoding="utf-8"))
-    rows, stats = _project_client_rows(result_projection.output_rows(data))
+    rows, stats = client_rows_from_results(data)
     failures, _ = result_projection.failure_client_rows(data)
-    report = _write_client_files(out, rows, stats, failures, stem)
+    report = _write_client_files(out, rows, stats, failures, stem, CLIENT_COLUMNS)
     _write_report(out, report, [path], captured)
     return report
 

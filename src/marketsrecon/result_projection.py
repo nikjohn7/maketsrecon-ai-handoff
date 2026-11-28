@@ -8,7 +8,7 @@ from marketsrecon.commentary import Commentary, Segment, row_columns
 def output_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
     passages = {p.passage_id: p for p in data.passages}
     rows = []
-    for result in sorted(data.results, key=lambda r: r.output_ordinal):
+    for result in rc.results_by_call(data):
         d = result.display
         commentary = row_columns(Commentary(tuple(
             Segment(passages[pid].source_title, passages[pid].locator.display,

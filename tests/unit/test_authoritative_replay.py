@@ -1,4 +1,4 @@
-"""The Task 08 replay accepts processing drift but never request/input drift."""
+"""The control replay accepts processing drift and checks semantic inputs."""
 from __future__ import annotations
 
 import hashlib
@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from marketsrecon.csvio import write_csv_and_xlsx
 from marketsrecon.recording import RecordingError
 from scripts import check_authoritative_replay as replay
 
@@ -66,10 +67,26 @@ def test_only_the_two_expected_new_record_files_are_allowed(tmp_path, monkeypatc
 
 def test_any_legacy_output_delta_fails(tmp_path, monkeypatch):
     old = {name: "saved" for name in replay.EXPECTED_LEGACY_FILES}
-    new = {**old, "control/output.csv": "changed", **{name: {} for name in replay.NEW_FILES}}
+    new = {**old, "control/failures.csv": "changed", **{name: {} for name in replay.NEW_FILES}}
     monkeypatch.setattr(replay, "comparison_files", lambda root, directories: old if root.name == "old" else new)
     with pytest.raises(RecordingError, match="legacy output mismatch"):
         replay.compare_outputs(tmp_path / "old", tmp_path / "new")
+
+
+def test_client_replay_preserves_legacy_workbook_cell_types(tmp_path):
+    live, replayed = tmp_path / "old", tmp_path / "new"
+    path = "control/output-client.csv"
+    names = ("confidence", "Locator", "Reviewer Notes")
+    old = {"confidence": "75", "Locator": "", "Reviewer Notes": "Old note"}
+    new = {"confidence": "75", "Locator": "p.12", "Reviewer Notes": "New note"}
+    write_csv_and_xlsx(live / path, names, [old])
+    write_csv_and_xlsx(replayed / path, names, [new])
+    before = replay.comparison_files(live, ("control",))["control/output-client.xlsx"]
+    after = replay.comparison_files(replayed, ("control",))["control/output-client.xlsx"]
+    replay.compare_client_twins(live, replayed, "control", [new], before, after)
+    after["Sheet1"][1][0] = ("n", 75)
+    with pytest.raises(RecordingError, match="client workbook cells differ"):
+        replay.compare_client_twins(live, replayed, "control", [new], before, after)
 
 
 def patch_attempt_count():

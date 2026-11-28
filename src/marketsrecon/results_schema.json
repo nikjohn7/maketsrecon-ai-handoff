@@ -1264,6 +1264,7 @@
           "type": "string"
         },
         "page_outcome": {
+          "description": "A not_found outcome requires a PDF. Retained citations have match_basis unverified, pages equal to cited_pages, and empty found_pages. Uncited and legacy removed-page passages have match_basis not_found and empty pages and found_pages.",
           "enum": [
             "confirmed",
             "corrected",

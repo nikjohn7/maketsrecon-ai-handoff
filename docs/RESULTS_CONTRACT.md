@@ -204,7 +204,7 @@ that share an `evidence_key`, because the checker's answers belong to each call.
 | Field | Type | Stage | Derivation | Authority | Projects to |
 | --- | --- | --- | --- | --- | --- |
 | `cited_pages` | list of pages | candidate intake | The model's claim, parsed once. Printed or physical is unknown | auth | `cited_pages` |
-| `pages` | list of pages | page check | The pages the passage is on; see the table below | auth | - |
+| `pages` | list of pages | page check | Verified pages or retained citations, as specified below | auth | - |
 | `found_pages` | list of pages | page check | 1-indexed physical PDF pages holding the quote | auth | `found_pages` |
 | `region_label` | string | candidate intake | Table, figure or heading name, with page tokens removed | auth | - |
 | `char_span` | `CharSpan` or null | validation | `start` and `end` in the raw snapshot of the passage's origin. Null unless exact offsets exist: a normalized match has offsets only in normalized text | auth | - |
@@ -219,13 +219,20 @@ that share an `evidence_key`, because the checker's answers belong to each call.
 | `columns` | `confirmed`, `corrected`, `added` | The one found page, found only by reading columns in order | That page | Yes |
 | `pdf_read` | `pdf_read` | The cited pages, inside its chunk and the flagged pages | Empty | Yes |
 | `unverified` | `no_pdf`, `not_checked` | The cited pages, an unchecked claim | Empty | No |
+| `unverified` | `not_found` | The cited pages, retained after no PDF text match | Empty | No |
 | `ambiguous` | `ambiguous` | Empty | Two or more | No |
-| `not_found` | `not_found` | Empty | Empty | No |
+| `not_found` | `not_found` | Empty, with no page cited or a citation removed by an older writer | Empty | No |
 
 `not_checked` covers a validated call that lost before page check, such as an
 arbitrated-out call. It has no page-audit row. A `pdf_read` passage is always `pdf` origin.
 A `pdf` origin passage is `pdf_read`, or `not_checked` if it lost before the check (12 such
 calls exist in qv3); either way its pages stay inside its chunk and the flagged pages.
+
+A `not_found` outcome requires a PDF. When the check finds no text match and the model
+cited a page, the original display locator stays and the Reviewer Notes mark the page
+as not text-verified. Uncited passages with this outcome have no page-check note.
+Previously written results with a removed citation and the `page_removed_not_found`
+reason remain readable.
 
 `pages` are physical PDF pages when the page is verified. `cited_pages` keep the
 model's claim, so the physical and printed distinction survives. A printed page label
@@ -567,7 +574,8 @@ Traced from every place that sets `review` or `strong_review` or appends a note:
 | `page_corrected` | info | page_check | the quote is on one PDF page other than the cited one | `Page check: p.<cited> corrected to p.<found> (quote found on that page of the PDF...).` | - |
 | `page_added` | info | page_check | the quote is on one PDF page and none was cited | `Page check: p.<found> added (quote found on that page of the PDF...).` | - |
 | `page_removed_ambiguous` | info | page_check | a cited quote is on several PDF pages | `Page check: page removed: the quote appears on <pages> of the PDF.` | - |
-| `page_removed_not_found` | info | page_check | a cited quote is on no PDF page | `Page check: page removed: the quote was not found word for word in the PDF text ...` | - |
+| `page_not_verified` | info | page_check | a cited quote did not match the PDF text and its page was kept | `Page check: p.<cited> not text-verified (quote not found word for word in the PDF text).` | - |
+| `page_removed_not_found` | info | page_check | a cited quote was on no PDF page and its page was removed (legacy) | `Page check: page removed: the quote was not found word for word in the PDF text ...` | - |
 
 Traps found while tracing, all recorded so Task 08 keeps behaviour identical:
 
@@ -744,6 +752,8 @@ than stored. The field tables above give the reverse direction.
 | `confidence` | `confidence` | Yes |
 | `band` | `band` | Yes |
 | `review_flag` | `review_status` | Yes |
+| `Basis` | `basis`, displayed as Stated, Inferred or Forecast | Yes, authoritative export |
+| `Checker doubt` | Unclear answers from `Passage.checker` across supporting passages, shown once each in the order Direction, Stance and Asset scope. Omit Stance when the result view is `UNCERTAIN`. Otherwise Not checked if any checker status is `missing`, or blank | Yes, authoritative export |
 | `basis` | `basis` | No |
 | `checker_strength` | `checker_strength`; null is empty | No |
 | `call_language` | `call_language` | No |

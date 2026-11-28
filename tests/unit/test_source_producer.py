@@ -1,10 +1,15 @@
 from dataclasses import replace
 
-from marketsrecon import confidence, results as rc
+import pytest
+
+from marketsrecon import assemble, confidence, pagecheck, reconcile, results as rc
 from marketsrecon.pagecheck import SegmentCheck
-from marketsrecon.schemas import CandidateCall, CheckVerdict
+from marketsrecon.recording import RecordingContext
+from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
 from marketsrecon.source_producer import CandidateFactory, checked_passage, document_for_ingested, validated_record
+from marketsrecon.source_records import parse_source_records
 from marketsrecon.taxonomy import load_taxonomy
+from tests.results_support import SyntheticBuilder
 
 
 def test_source_factories_capture_identity_score_and_column_match():
@@ -32,6 +37,58 @@ def test_source_factories_capture_identity_score_and_column_match():
     assert checked.match_basis == "columns"
     assert checked.locator.cited_pages == (2,)
     assert checked.locator.pages == (1,)
+
+
+@pytest.mark.parametrize(("locator", "cited_pages", "basis"), [
+    ("p.12 - Outlook", (12,), "unverified"),
+    ("Outlook", (), "not_found"),
+])
+def test_unmatched_pdf_quote_through_source_records_and_results(tmp_path, monkeypatch, locator, cited_pages, basis):
+    build = SyntheticBuilder()
+    doc = build.document("synthetic", "Example Firm")
+    candidate = CandidateCall(
+        doc.source_id, "char:0-100", "Duration", "Duration", "exact", "O", "explicit_stance",
+        "prose", ("Duration is attractive for the coming year.",), locator, "reason",
+        document_version_id=doc.document_version_id,
+    )
+    sources = {doc.source_id: SourceInfo(doc.source_id, doc.firm, doc.date_text, doc.title, doc.url,
+                                         str(tmp_path / "paired.pdf"))}
+    snapshots = {(doc.source_id, candidate.chunk_id): candidate.evidence_quote * 40}
+    verdicts = {0: CheckVerdict(0, "pass", "pass", "pass", "decisive")}
+    monkeypatch.setattr(pagecheck, "load_pdf_pages", lambda path: ["unrelatedpdftext"] * 20)
+    monkeypatch.setattr(pagecheck, "load_pdf_column_pages", lambda path: [None] * 20)
+    source_run = tmp_path / "source"
+    assembly = assemble.assemble_candidates([candidate], sources=sources, taxonomy=build.taxonomy,
+                                            snapshots=snapshots, verdicts=verdicts)
+    assemble.write_run_outputs(assembly, source_run, sources=sources, source_record_inputs={
+        "processing": build.processing, "documents": {doc.source_id: doc}, "candidates": [candidate],
+        "snapshots": snapshots, "verdicts": verdicts, "page_counts": {},
+    })
+    records = parse_source_records((source_run / "source_records.json").read_text())
+    [source_passage] = records.passages
+
+    paths = [source_run / "output.csv"]
+    context = RecordingContext("synthetic", tmp_path / "records", "reconcile")
+    final = reconcile.run_reconcile(paths, context=context, use_llm=False)
+    reconcile.write_outputs(final, tmp_path / "reconciled", paths)
+    file = rc.load_results((tmp_path / "reconciled" / "results.json").read_text())
+    [passage] = file.passages
+    [result] = file.results
+    assert passage == source_passage
+    assert passage.locator.display == passage.locator.display_before_check == result.display.locator == locator
+    assert passage.locator.pages == passage.locator.cited_pages == cited_pages
+    assert passage.locator.found_pages == ()
+    assert (passage.match_basis, passage.page_outcome) == (basis, "not_found")
+    assert result.review_status == "none"
+    page_reasons = [(reason.code, reason.severity) for reason in result.review_reasons if reason.stage == "page_check"]
+    if cited_pages:
+        assert page_reasons == [("page_not_verified", "info")]
+        assert result.display.reviewer_notes.endswith(
+            "Page check: p.12 not text-verified (quote not found word for word in the PDF text)."
+        )
+    else:
+        assert page_reasons == []
+        assert "Page check:" not in result.display.reviewer_notes
 
 
 def test_document_binding_hashes_actual_source_and_pdf_and_dates(tmp_path):

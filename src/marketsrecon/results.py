@@ -397,7 +397,9 @@ REVIEW_REASONS: dict[str, ReasonCode] = {
                 "`Page check: p.<found> added (quote found on that page of the PDF...).`"),
         _reason("page_removed_ambiguous", "info", "page_check", "a cited quote is on several PDF pages",
                 "`Page check: page removed: the quote appears on <pages> of the PDF.`"),
-        _reason("page_removed_not_found", "info", "page_check", "a cited quote is on no PDF page",
+        _reason("page_not_verified", "info", "page_check", "a cited quote did not match the PDF text and its page was kept",
+                "`Page check: p.<cited> not text-verified (quote not found word for word in the PDF text).`"),
+        _reason("page_removed_not_found", "info", "page_check", "a cited quote was on no PDF page and its page was removed (legacy)",
                 "`Page check: page removed: the quote was not found word for word in the PDF text ...`"),
     )
 }
@@ -1060,6 +1062,11 @@ def results_json_schema() -> dict[str, Any]:
                 float: {"type": "number"}}[hint]
 
     root = schema_for(ResultsFile)
+    definitions["Passage"]["properties"]["page_outcome"]["description"] = (
+        "A not_found outcome requires a PDF. Retained citations have match_basis unverified, "
+        "pages equal to cited_pages, and empty found_pages. Uncited and legacy removed-page "
+        "passages have match_basis not_found and empty pages and found_pages."
+    )
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "marketsrecon/results_schema.json",
@@ -1340,7 +1347,8 @@ def derive_score_caps(*, candidate: Candidate, call: ValidatedCall, checker: Che
 FACT_REASON_CODES = frozenset({
     "low_confidence", "within_source_conflict", "uncertain_view", "checker_unclear", "checker_missing",
     "checker_thin", "basis_inferred", "basis_forecast_delta", "evidence_degraded", "visual_unverified_by_text",
-    "call_language_downgraded", "page_corrected", "page_added", "page_removed_ambiguous", "page_removed_not_found",
+    "call_language_downgraded", "page_corrected", "page_added", "page_removed_ambiguous", "page_not_verified",
+    "page_removed_not_found",
 })
 
 
@@ -1380,7 +1388,7 @@ def required_call_reasons(*, candidate: Candidate, call: ValidatedCall, passage:
     elif outcome == "ambiguous" and passage.locator.cited_pages:
         codes.append("page_removed_ambiguous")
     elif outcome == "not_found" and passage.locator.cited_pages:
-        codes.append("page_removed_not_found")
+        codes.append("page_not_verified" if passage.match_basis == "unverified" else "page_removed_not_found")
     return tuple(codes)
 
 
@@ -1417,7 +1425,9 @@ def locator_problems(passage: Passage) -> list[str]:
         if outcome != "pdf_read" or not pages or pages != cited or found:
             problems.append(f"{name}: a pdf_read passage keeps its cited pages and finds none")
     elif basis == "unverified":
-        if outcome not in ("no_pdf", "not_checked") or pages != cited or found:
+        if outcome == "not_found" and not cited:
+            problems.append(f"{name}: an unverified not_found passage needs a cited page")
+        if outcome not in ("no_pdf", "not_checked", "not_found") or pages != cited or found:
             problems.append(f"{name}: an unverified passage keeps the cited pages and finds none")
     elif basis == "ambiguous":
         if outcome != "ambiguous" or pages or len(found) < 2:
@@ -1704,7 +1714,7 @@ def _passage_problems(results: ResultsFile, context: _Context) -> list[str]:
                 problems.append(f"{name}: a pdf-read page is outside the chunk it was read from")
             if not set(passage.locator.pages) <= set(document.flagged_pages):
                 problems.append(f"{name}: a pdf-read page was not flagged for reading")
-        elif passage.match_basis != "unverified" and document.pdf_sha256 is None:
+        elif document.pdf_sha256 is None and (passage.match_basis != "unverified" or passage.page_outcome == "not_found"):
             problems.append(f"{name}: a page-checked passage needs a PDF")
     return problems
 

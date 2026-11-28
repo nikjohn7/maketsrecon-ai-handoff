@@ -8,9 +8,10 @@ PDF's own text layer, page by page, with no model call:
 - the quote is found on exactly ONE page   -> the Locator carries that page
   (confirmed when it is the cited page; corrected when the model cited another
   page; added when the model cited none);
-- found on several pages, or on none       -> the page number is removed (a
-  chart/table name in the locator is kept) and a reviewer note says why. Table
-  and chart quotes usually land here: the model quotes a table row in a
+- found on several pages                  -> the page number is removed and
+  a reviewer note explains the ambiguity;
+- found on no page                        -> the locator is kept and any cited
+  pages are marked not text-verified. A model may quote a table or chart in a
   compressed form that does not appear verbatim in the text layer.
 
 A two-column page's text layer interleaves its columns line by line, so a
@@ -99,7 +100,7 @@ PDF_READ = "pdf_read"
 OUTCOMES = (CONFIRMED, CORRECTED, ADDED, AMBIGUOUS, NOT_FOUND, PDF_READ, NO_PDF)
 # Outcomes whose page is grounded in the PDF: found in its text layer, or the
 # PDF page the quote was read from. NO_PDF keeps the model's page unchecked;
-# AMBIGUOUS and NOT_FOUND have their page removed.
+# NOT_FOUND also keeps cited pages, with a note that the text check found none.
 VERIFIED_OUTCOMES = (CONFIRMED, CORRECTED, ADDED, PDF_READ)
 
 AUDIT_COLUMNS = (
@@ -270,7 +271,8 @@ def check_segment(
         return SegmentCheck(CORRECTED if cited else ADDED, cited, found,
                             with_page(segment.locator, page), by_columns)
     outcome = AMBIGUOUS if found else NOT_FOUND
-    return SegmentCheck(outcome, cited, found, strip_page(segment.locator), by_columns)
+    locator = segment.locator if outcome == NOT_FOUND and cited else strip_page(segment.locator)
+    return SegmentCheck(outcome, cited, found, locator, by_columns)
 
 
 def _pages_text(pages: tuple[int, ...]) -> str:
@@ -278,7 +280,7 @@ def _pages_text(pages: tuple[int, ...]) -> str:
 
 
 def segment_note(check: SegmentCheck, title: str, multi: bool) -> str:
-    """The note fragment for a changed locator ("" when nothing changed)."""
+    """The note fragment for a corrected, added, removed or unverified page."""
     where = f"'{title}' " if multi and title else ""
     found_on = "found on that page of the PDF"
     if check.by_columns:
@@ -290,10 +292,7 @@ def segment_note(check: SegmentCheck, title: str, multi: bool) -> str:
     if check.outcome == AMBIGUOUS and check.cited:
         return f"{where}page removed: the quote appears on {_pages_text(check.found)} of the PDF"
     if check.outcome == NOT_FOUND and check.cited:
-        return (
-            f"{where}page removed: the quote was not found word for word in the PDF text "
-            "(often a table or chart read in summary form)"
-        )
+        return f"{where}{_pages_text(check.cited)} not text-verified (quote not found word for word in the PDF text)"
     return ""
 
 
@@ -309,7 +308,7 @@ def check_row(
     firm_for_document: dict[str, str] | None = None,
     segment_checks: list[SegmentCheck] | None = None,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
-    """The row with its locators page-checked (+ a note when any changed) and
+    """The row with its locators page-checked, any notes on the outcomes, and
     one audit record per segment. Without `column_cache` there is no
     column-ordered fallback."""
     commentary = structured_commentary if structured_commentary is not None else commentary_from_row(row)
@@ -338,7 +337,7 @@ def check_row(
             segment_checks.append(check)
         segments.append(replace(segment, locator=check.locator))
         fragment = segment_note(check, title, multi)
-        if fragment:
+        if fragment and (check.outcome != NOT_FOUND or fragment not in commentary.notes):
             notes.append(fragment)
         audit.append(
             {
@@ -429,8 +428,7 @@ def rows_with_pdf(rows: list[dict[str, str]], pdf_for_title: dict[str, Path]) ->
 
 
 def verified_page_count(audit: list[dict[str, str]]) -> int:
-    """Quotes whose page after the check is grounded in the PDF: a NO_PDF
-    record keeps the model's page but was never checked, so it is not counted."""
+    """Count quotes whose page after the check is grounded in the PDF."""
     return sum(
         1 for record in audit
         if (record["_verified"] == "true" if "_verified" in record else
