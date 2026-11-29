@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from marketsrecon.csvio import write_csv_and_xlsx
-from marketsrecon.recording import RecordingError
+from marketsrecon.csvio import write_csv, write_csv_and_xlsx
+from marketsrecon.recording import RecordingError, content_hash
 from scripts import check_authoritative_replay as replay
 
 
@@ -37,13 +37,14 @@ def test_processing_identity_can_change_without_changing_the_request(tmp_path):
         assert replay.compare_attempts(before, after) == 1
 
 
-@pytest.mark.parametrize("tamper", ["inputs", "parsed_payload", "input_bytes", "input_hash"])
+@pytest.mark.parametrize("tamper", ["inputs", "parsed_payload", "full_prompt", "prompt_template", "prompt_file_hash",
+                                    "input_bytes", "input_hash"])
 def test_recorded_judgment_and_named_input_drift_are_rejected(tmp_path, tamper):
     before, after = tmp_path / "before", tmp_path / "after"
     write_record(before, processing="old")
     path = write_record(after, processing="new")
     record = json.loads(path.read_text(encoding="utf-8"))
-    if tamper in {"inputs", "parsed_payload"}:
+    if tamper in {"inputs", "parsed_payload", "full_prompt", "prompt_template", "prompt_file_hash"}:
         record[tamper] = {"changed": True}
     else:
         source = after / "source.txt"
@@ -53,6 +54,57 @@ def test_recorded_judgment_and_named_input_drift_are_rejected(tmp_path, tamper):
     path.write_text(json.dumps(record), encoding="utf-8")
     with patch_attempt_count(), pytest.raises(RecordingError):
         replay.compare_attempts(before, after)
+
+
+@pytest.mark.parametrize(("tamper", "diagnostic"), [
+    (None, None),
+    ("template", "template hash"),
+    ("file_name", "misattributed"),
+    ("variables", "variables hash"),
+    ("missing_insert", "missing extraction prompt inputs"),
+    ("request", "replay request mismatch"),
+])
+def test_upstream_replay_loads_hashed_recorded_prompts_and_checks_request(tmp_path, monkeypatch, tamper, diagnostic):
+    live, replayed = tmp_path / "old", tmp_path / "new"
+    replayed.mkdir()
+    path = write_record(live, processing="old")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    template = "Historical template with {{brain_examples}} and {{conventions}}.\n"
+    variables = {"brain_examples": "old examples", "conventions": "old conventions"}
+    record.update(stage="analyze", prompt_file_name="analyze_chunk.md", prompt_template=template,
+                  prompt_file_hash=hashlib.sha256(template.encode()).hexdigest(),
+                  template_variables=variables.copy(), template_variables_hash=content_hash(variables))
+    prompt = "Historical template with old examples and old conventions.\n"
+    journal = [{"command": ["codex", prompt], "status": "finished", "returncode": 0,
+                "stdout": "synthetic reply", "stderr": ""}]
+    (live / "runner-journal.json").write_text(json.dumps(journal), encoding="utf-8")
+    if tamper in {"template", "request"}:
+        record["prompt_template"] = template.replace("Historical", "Changed")
+        if tamper == "request":
+            record["prompt_file_hash"] = hashlib.sha256(record["prompt_template"].encode()).hexdigest()
+    if tamper == "file_name":
+        record["prompt_file_name"] = "check_candidates.md"
+    if tamper == "variables":
+        record["template_variables"]["conventions"] = "wrong"
+    if tamper == "missing_insert":
+        del record["template_variables"]["conventions"]
+        record["template_variables_hash"] = content_hash(record["template_variables"])
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+    def fake_pipeline(*, runner, analyze_prompt, brain_text, conventions_text):
+        text = analyze_prompt.read_text(encoding="utf-8")
+        text = text.replace("{{brain_examples}}", brain_text).replace("{{conventions}}", conventions_text)
+        assert runner(["codex", text], text).stdout == "synthetic reply"
+
+    monkeypatch.setattr(replay.run, "run_pipeline", fake_pipeline)
+    monkeypatch.setattr(replay, "run_control_reconciliation",
+                        lambda output, sources, runner: replay.run.run_pipeline(runner=runner))
+    if diagnostic:
+        with pytest.raises(RecordingError, match=diagnostic):
+            replay.replay_upstream(live, replayed, live / "sources.csv")
+    else:
+        replay.replay_upstream(live, replayed, live / "sources.csv")
+        assert (replayed / "recorded-prompts/analyze_chunk.md").read_text(encoding="utf-8") == template
 
 
 def test_only_the_two_expected_new_record_files_are_allowed(tmp_path, monkeypatch):
@@ -76,17 +128,112 @@ def test_any_legacy_output_delta_fails(tmp_path, monkeypatch):
 def test_client_replay_preserves_legacy_workbook_cell_types(tmp_path):
     live, replayed = tmp_path / "old", tmp_path / "new"
     path = "control/output-client.csv"
-    names = ("confidence", "Locator", "Reviewer Notes")
-    old = {"confidence": "75", "Locator": "", "Reviewer Notes": "Old note"}
-    new = {"confidence": "75", "Locator": "p.12", "Reviewer Notes": "New note"}
+    names = ("confidence", "Locator", "Reviewer Notes", "review_flag")
+    old = {"confidence": "75", "Locator": "", "Reviewer Notes": "Old note", "review_flag": "review"}
+    new = {"confidence": "75", "Locator": "p.12", "Reviewer Notes": "New note", "review_flag": "none"}
     write_csv_and_xlsx(live / path, names, [old])
     write_csv_and_xlsx(replayed / path, names, [new])
     before = replay.comparison_files(live, ("control",))["control/output-client.xlsx"]
     after = replay.comparison_files(replayed, ("control",))["control/output-client.xlsx"]
-    replay.compare_client_twins(live, replayed, "control", [new], before, after)
+    replay.compare_client_twins(live, replayed, "control", ([old], [new]), before, after)
     after["Sheet1"][1][0] = ("n", 75)
     with pytest.raises(RecordingError, match="client workbook cells differ"):
-        replay.compare_client_twins(live, replayed, "control", [new], before, after)
+        replay.compare_client_twins(live, replayed, "control", ([old], [new]), before, after)
+
+
+@pytest.mark.parametrize(("tamper", "diagnostic"), [
+    (None, None),
+    ("undeclared", "beyond declared changes"),
+    ("extra_flag", "beyond declared changes"),
+    ("another_field", "beyond declared changes"),
+    ("wrong_view", "declared review-flag change did not match"),
+    ("wrong_before", "declared review-flag change did not match"),
+    ("missing", "declared review-flag change did not match"),
+    ("unknown_file", "unsupported output"),
+    ("client_csv", "client cells differ"),
+    ("client_xlsx", "client workbook cells differ"),
+])
+def test_review_flag_delta_requires_exact_output_and_client_cells(tmp_path, monkeypatch, tamper, diagnostic):
+    from openpyxl import load_workbook
+
+    live, replayed = tmp_path / "old", tmp_path / "new"
+    expected = {replay.SOURCE_OUTPUT, replay.RESULT_OUTPUT}
+    expected.update(f"{directory}/output-client.{extension}" for directory in replay.CLIENT_DIRS
+                    for extension in ("csv", "xlsx"))
+    monkeypatch.setattr(replay, "EXPECTED_LEGACY_FILES", expected)
+    monkeypatch.setattr(replay, "NEW_FILES", set())
+    monkeypatch.setattr(replay, "retained_page_checks", lambda *_: {})
+    target = {"View": "UNCERTAIN", "review_flag": "review", "confidence": "75",
+              "Full Commentary": "", "Locator": "", "Reviewer Notes": ""}
+    other = {**target, "confidence": "80"}
+    old = [target, other]
+    new = [{**target, "review_flag": "none"}, dict(other)]
+    if tamper == "extra_flag":
+        new[1]["review_flag"] = "none"
+    if tamper == "another_field":
+        new[0]["confidence"] = "76"
+    if tamper == "wrong_view":
+        old[0]["View"] = new[0]["View"] = "O"
+    if tamper == "wrong_before":
+        old[0]["review_flag"] = "strong_review"
+    if tamper == "missing":
+        new[0]["review_flag"] = "review"
+    for root, rows in ((live, old), (replayed, new)):
+        for output in (replay.SOURCE_OUTPUT, replay.RESULT_OUTPUT):
+            write_csv(root / output, tuple(target), rows, spreadsheet_safe=False)
+        for directory in replay.CLIENT_DIRS:
+            columns = tuple(target) if directory == "control" or root == live else (*target, "Basis", "Checker doubt")
+            path = root / directory / "output-client.csv"
+            write_csv_and_xlsx(path, columns, rows)
+            if tamper == "client_csv" and root == replayed and directory == "deliverables":
+                write_csv(path, columns, [{**rows[0], "review_flag": "review"}, rows[1]])
+            if tamper == "client_xlsx" and root == replayed and directory == "deliverables":
+                book = load_workbook(path.with_suffix(".xlsx"))
+                book.active["B2"] = "review"
+                book.save(path.with_suffix(".xlsx"))
+                book.close()
+    delta = replay.ReviewFlagDelta(1, "UNCERTAIN", "review", "none")
+    flags = {replay.SOURCE_OUTPUT: delta, replay.RESULT_OUTPUT: delta}
+    if tamper == "unknown_file":
+        flags["control/misspelled.csv"] = delta
+    if tamper == "undeclared":
+        flags = {}
+    if diagnostic:
+        with pytest.raises(RecordingError, match=diagnostic):
+            replay.compare_outputs(live, replayed, review_flags=flags)
+    else:
+        assert replay.compare_outputs(live, replayed, review_flags=flags) == len(expected)
+
+
+@pytest.mark.parametrize(("tamper", "diagnostic"), [
+    (None, None),
+    ("wrong_stage", "named input content changed"),
+    ("wrong_hash", "input file hash mismatch"),
+    ("extra_flag", "beyond declared changes"),
+])
+def test_named_reconciliation_input_allows_only_the_pinned_flag(tmp_path, monkeypatch, tamper, diagnostic):
+    live, replayed = tmp_path / "old", tmp_path / "new"
+    monkeypatch.setattr(replay, "retained_page_checks", lambda *_: {})
+    row = {"View": "UNCERTAIN", "review_flag": "review", "Full Commentary": "", "Locator": "", "Reviewer Notes": ""}
+    for root, old in ((live, True), (replayed, False)):
+        path = write_record(root, processing="synthetic")
+        source = root / replay.SOURCE_OUTPUT
+        new = {**row, "review_flag": "none"}
+        rows = [row, row] if old else [new, new if tamper == "extra_flag" else row]
+        write_csv(source, tuple(row), rows, spreadsheet_safe=False)
+        record = json.loads(path.read_text(encoding="utf-8"))
+        stage = "checker" if tamper == "wrong_stage" else "reconcile_scope"
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        record.update(stage=stage, inputs={"source": str(source)},
+                      input_file_hashes={str(source): "wrong" if tamper == "wrong_hash" and not old else digest})
+        path.write_text(json.dumps(record), encoding="utf-8")
+    delta = replay.ReviewFlagDelta(1, "UNCERTAIN", "review", "none")
+    with patch_attempt_count():
+        if diagnostic:
+            with pytest.raises(RecordingError, match=diagnostic):
+                replay.compare_attempts(live, replayed, source_review_flag=delta)
+        else:
+            assert replay.compare_attempts(live, replayed, source_review_flag=delta) == 1
 
 
 def patch_attempt_count():

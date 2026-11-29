@@ -15,14 +15,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from marketsrecon import llm
 from marketsrecon.recording import RecordingContext, RecordingError, atomic_json, content_hash
-from scripts.check_authoritative_replay import EXPECTED_ATTEMPTS, check_results, compare_attempts, compare_outputs
+from scripts.check_authoritative_replay import (
+    CORRECTED_CONTROL_REVIEW_FLAGS, EXPECTED_ATTEMPTS, SOURCE_OUTPUT,
+    check_results, compare_attempts, compare_outputs, replay_upstream,
+)
 from scripts.check_qv3_acceptance import listing
 from scripts.check_recorded_control import comparison_files, verify_record_integrity
 from scripts.correct_recorded_control import CorrectionRunner
 from scripts.recorded_control import (AUTH_OVERRIDE_MARKERS, ReplayRunner, digest, forbidden_runner,
-                                      read_json, run_control_reconciliation, run_control_summaries,
-                                      verify_inputs, verify_records)
-from scripts.replay_recorded_control import SharedEvidenceReplay
+                                      read_json, run_control_summaries, verify_inputs, verify_records)
 from tests.qv3_support import verify_reference
 
 LIMIT = 10
@@ -152,15 +153,9 @@ def main():
     with patch.object(llm, "_default_runner", forbidden_runner):
         if args.mode == "plan":
             root.mkdir(mode=0o700)
-            journal = read_json(prior_live / "runner-journal.json")
-            replay = ReplayRunner(journal[:EXPECTED_ATTEMPTS], prior_live, root)
-            adapter = SharedEvidenceReplay(replay, root / "shared-evidence-id-map.json")
-            from marketsrecon import sharedevidence
-            with patch.object(sharedevidence, "judge_groups", adapter):
-                run_control_reconciliation(root, prior / "sources.csv", replay)
-            replay.finish()
-            files = compare_outputs(prior_live, root)
-            attempts = compare_attempts(prior_live, root)
+            replay_upstream(prior_live, root, prior / "sources.csv")
+            files = compare_outputs(prior_live, root, review_flags=CORRECTED_CONTROL_REVIEW_FLAGS)
+            attempts = compare_attempts(prior_live, root, source_review_flag=CORRECTED_CONTROL_REVIEW_FLAGS[SOURCE_OUTPUT])
             counts = check_results(root)
             # The reuse matcher needs the same root for named document paths,
             # but its synthetic journal lives with the plan artifacts.
