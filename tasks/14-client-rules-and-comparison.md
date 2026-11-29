@@ -328,3 +328,16 @@ finances infrastructure. The `brain.md` example was already scoped.
 This changes one rule in the selected `b351976` prompts. The live
 comparison and saved replays used the earlier wording. The new wording
 has not been run live, and those results do not measure its effect.
+
+## Authoritative replay follow-up (2026-11-30)
+
+The corrected-control checker verifies prompt templates and template variables
+from the original attempts and enforces the flag change pinned above. The
+same upstream check runs during summary-control planning.
+
+| Command from the product checkout | Result |
+| --- | --- |
+| `.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc` | Passed independent replay with zero model calls. Checked 42 requests, 19 legacy upstream files and nine projections. The three retained citations and the single flag change across five CSV and three XLSX cells matched. The contract validates 101 results and 99 failures. The corrected control and POC were unchanged. |
+| `MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py` | All 24 regression checks and both negative reference gates passed. The harness reported two Chromium HTML tests blocked by the sandbox. |
+| `env -u MR_POC_ROOT .venv/bin/python -B -m pytest -p no:cacheprovider -q --tb=short tests/unit` | 1,061 tests and 588 subtests passed with Chromium allowed to launch. |
+| `.venv/bin/python -B scripts/check_summary_control.py plan --prior-root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261130-summary-plan-check` | Passed. Matched 42 upstream attempts and 19 legacy files, planned four digests and three firm pages, and made zero model calls. The corrected control and POC were unchanged. |

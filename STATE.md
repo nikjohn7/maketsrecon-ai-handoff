@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-11-28_
+_Last updated: 2026-11-30_
 
 ## Current State
 
@@ -14,22 +14,25 @@ column-read matches, merge/supersede/distinct lineage and recorded judgment
 references are produced at their decision points. Visual locator intake
 matches whole terms, and replay verifies the results timestamp against the
 file write time. All 11 model stages retain atomic attempt artifacts, with
-unknown usage left null. The unit suite passes 1,038 tests and 588 subtests.
+unknown usage left null. The unit suite passes 1,061 tests and 588 subtests.
 The 24 mandatory qv3 checks verify 199 artifacts and 32 documents in the
 unchanged POC, preserve the existing bounded
 225-row compatibility checks and fail visibly for missing/altered references.
 Original qv3 model-stage replay and D9 confidence rescoring remain unavailable;
 its new typed saved-result projections deliberately omit unavailable facts.
 The corrected control `20261028-corrected01` replays 42 upstream responses
-without models and validates 101 results and 99 failures. Its final client
-export includes Basis, Checker doubt and retained citations marked not
-text-verified. Checker doubt omits Stance on UNCERTAIN rows. Exports and
-summaries read authoritative results. Saved HTML can supply paired visual
+with the recorded prompts and validates 101 results and 99 failures without
+model calls. The check verifies three retained citations and a single approved
+Task 14 review flag change. Its final client export includes Basis, Checker
+doubt and retained citations marked not text-verified. Checker doubt omits
+Stance on UNCERTAIN rows. Exports and summaries read authoritative results.
+Saved HTML can supply paired visual
 evidence through a rendered PDF. Analyst decisions remain in Task 10. No
 deployment, production API adapter or client application exists.
 
 ## Recent Changes
 
+- 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the declared Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-28: Integrated Task 12 with Task 14. The output guide (Markdown and PDF) now gives the adopted view codes (conventions v1.6) and states that `UNCERTAIN` alone is not flagged. A test fixture now sets checker answers before the review status is derived, as Task 14's validator requires.
 - 2026-11-27: Task 14 adopted the client's stance and evidence rules (conventions v1.6) and a review flag product rule: a flag means the checker or a gate doubts the result, and `UNCERTAIN` alone is informational. The six-document comparison went from 48.9% to 24.8% flagged in a no-model replay. Six client decisions remain unresolved. A second prompt attempt (14b) failed acceptance and was reverted.
 - 2026-11-27: Task 13 renders saved HTML sources to private PDFs so their figures can serve as paired visual evidence, and rejects blank renders.
@@ -46,7 +49,6 @@ deployment, production API adapter or client application exists.
 ## Next / Open
 
 - Task 15 is optional and can now run, since Task 14 has merged. The current 20-source limit blocks scheduling the 105-source run until the capacity check in `PRODUCT_PLAN.md` §15 passes.
-- `scripts/check_authoritative_replay.py` no longer passes on the corrected control as is. The control was recorded with the pre-Task 14 policy prompts, so request matching needs those prompts restored, and the comparison does not allow Task 14's one expected flag change. On 2026-11-28, all 42 requests matched with the recorded prompts, and the only output difference beyond retained pages was that one `UNCERTAIN` row going from `review` to `none`. The script should read the prompts each recording used and accept declared policy deltas, so future policy changes do not break it.
 - The analyst action set and review organization remain undecided, so Task 10's action step and firm-grouping helpers are blocked.
 - Source CSVs and `source_records.json` are processing diagnostics, not a second authoritative result. The sidecar retains failed-companion group dates; final results retain the resulting precedence decision. Legacy CSV adapters remain for saved-output compatibility. Rebuild experimental results predating the raw-span version fix before using analyst targets.
 - The Neuberger AI scope difference is a recorded, verified difference, not a merge. The visual-verifier stage has no recorded response coverage.
