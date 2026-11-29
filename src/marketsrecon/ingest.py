@@ -12,9 +12,11 @@ import subprocess
 import tempfile
 import time
 from contextlib import closing
+from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock
+from unicodedata import normalize
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import pdfplumber
@@ -22,6 +24,7 @@ import pypdfium2
 import requests
 import trafilatura
 from htmldate import find_date
+from trafilatura.xml import xmltotxt
 
 
 from marketsrecon.recording import atomic_json
@@ -120,7 +123,11 @@ _MD_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _MD_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?/?>")
 _MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
-_MD_HEADING = re.compile(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+")
+_MD_HEADING = re.compile(r"^[ \t]{0,3}(#{1,6})[ \t]+")
+_MD_SETEXT = re.compile(r"^[ \t]{0,3}(=+|-+)[ \t]*$")
+_MD_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+_BLANK_LINE = re.compile(r"\n[^\S\n]*\n")
+_HTML_BLOCK_TAGS = frozenset({"head", "p", "list", "table", "quote"})
 _MD_STRONG_BETWEEN_WORDS = re.compile(r"(?<=\w)(?:\*\*|__)(?=\w)")  # "**Title**Body"
 _MD_STRONG = re.compile(r"\*\*|__")
 _MD_EMPHASIS = re.compile(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])")
@@ -192,6 +199,20 @@ class Chunk:
     pages: tuple[int, ...] = ()
     char_start: int | None = None
     char_end: int | None = None
+    heading_spans: tuple[tuple[int, int], ...] = ()
+    carry_span: tuple[int, int] | None = None
+    paragraph_chunk: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _TextBlock:
+    start: int
+    end: int
+    heading_level: int = 0
+
+    @property
+    def span(self) -> tuple[int, int]:
+        return self.start, self.end
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,20 +424,90 @@ def markdown_to_text(markdown: str) -> str:
     """Plain-text rendering of a Markdown document (see MARKDOWN_SUFFIXES):
     presentation markup removed, content and order untouched. Table rows stay
     one line each (a <br> inside a cell becomes a space)."""
+    return _markdown_snapshot(markdown)[0]
+
+
+def _markdown_snapshot(markdown: str) -> tuple[str, list[_TextBlock]]:
     text = _MD_COMMENT.sub(lambda m: f" [{m.group(1)}] " if m.group(1) else " ", markdown)
     text = _MD_FOOTNOTE_MARK.sub("", text)
     text = _MD_BREAK.sub(" ", text)
     text = _MD_TAG.sub("", text)
     text = _MD_IMAGE.sub(r"\1", text)
     text = _MD_LINK.sub(r"\1", text)
-    text = _MD_HEADING.sub("", text)
+    lines = text.split("\n")
+    heading_lines = _heading_lines(lines)
+    starts = []
+    rendered = []
+    start = 0
+    for line in lines:
+        starts.append(start)
+        plain = _render_markdown_line(line)
+        rendered.append(plain)
+        start += len(plain) + 1
+    untrimmed = "\n".join(rendered)
+    text = untrimmed.strip() + "\n"
+    trim_start = len(untrimmed) - len(untrimmed.lstrip())
+    return text, _heading_blocks(text, heading_lines, starts, trim_start)
+
+
+def _render_markdown_line(line: str) -> str:
+    text = _MD_HEADING.sub("", line)
     text = _MD_STRONG_BETWEEN_WORDS.sub(" ", text)
     text = _MD_STRONG.sub("", text)
     text = _MD_EMPHASIS.sub(r"\1", text)
     text = _MD_ESCAPE.sub(r"\1", text)
     text = html_lib.unescape(text)
     text = re.sub(r"[ \t]{2,}", " ", text)
-    return "\n".join(line.strip() for line in text.splitlines()).strip() + "\n"
+    # splitlines also normalizes decoded line breaks inside a physical line.
+    return "\n".join(part.strip() for part in (text + "\n").splitlines())
+
+
+def _heading_lines(lines: list[str]) -> list[tuple[int, int, int]]:
+    """Return line ranges and levels for explicit ATX and Setext headings."""
+    headings = []
+    fence = ""
+    previous_is_prose = False
+    for index, line in enumerate(lines):
+        marker = _MD_FENCE.match(line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if marker:
+            fence = marker[1]
+            previous_is_prose = False
+            continue
+        heading = _MD_HEADING.match(line)
+        underline = _MD_SETEXT.fullmatch(line)
+        if heading:
+            headings.append((index, index + 1, len(heading[1])))
+        elif underline and previous_is_prose:
+            headings.append((index - 1, index + 1, 1 if underline[1][0] == "=" else 2))
+        previous_is_prose = bool(line.strip()) and not (heading or underline)
+    return headings
+
+
+def _heading_blocks(
+    text: str,
+    heading_lines: list[tuple[int, int, int]],
+    starts: list[int],
+    trim_start: int = 0,
+) -> list[_TextBlock]:
+    headings = []
+    for first, after_last, level in heading_lines:
+        start = max(0, starts[first] - trim_start)
+        end = min(len(text), starts[after_last] - trim_start) if after_last < len(starts) else len(text)
+        if block := _nonblank_block(text, start, end, level):
+            headings.append(block)
+    return headings
+
+
+def _plain_headings(text: str) -> list[_TextBlock]:
+    lines = text.split("\n")
+    starts = [0]
+    for line in lines[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    return _heading_blocks(text, _heading_lines(lines), starts)
 
 
 def extract_html_date(html: str) -> str:
@@ -458,9 +549,11 @@ def create_snapshot(
     downloader=None,
     browser_fetcher=None,
     ocr_runner=None,
+    legacy_fixed_width: bool = False,
 ) -> IngestedSource:
     """printer overrides the headless-browser print-to-PDF step, and downloader
-    overrides the remote-PDF fetch (both for tests)."""
+    overrides the remote-PDF fetch (both for tests). Historical replays can
+    request the original fixed-width text ranges."""
     output_dir = Path(work_dir) / source.source_id
     output_dir.mkdir(parents=True, exist_ok=True)
     inventory_audit_path = output_dir / "pdf_inventory_audit.json"
@@ -486,16 +579,18 @@ def create_snapshot(
     if source.source_type in ("txt", "md"):
         # A local text document - a plain-text transcript (video sources) or a
         # Markdown conversion: the text IS the document, so it doubles as the
-        # snapshot / quote-check corpus (Markdown rendered to plain text first),
-        # and chunking/locators follow the HTML char-range convention.
+        # snapshot / quote-check corpus (Markdown rendered to plain text first).
         native_path = output_dir / source.local_path.name
         shutil.copy2(source.local_path, native_path)
         snapshot_text = native_path.read_text(encoding="utf-8")
         if source.source_type == "md":
-            snapshot_text = markdown_to_text(snapshot_text)
+            snapshot_text, blocks = _markdown_snapshot(snapshot_text)
+        else:
+            blocks = _plain_headings(snapshot_text)
         snapshot_path = output_dir / "snapshot.txt"
         snapshot_path.write_text(snapshot_text, encoding="utf-8")
-        chunks = _html_chunks(snapshot_path, len(snapshot_text))
+        chunks = (_html_chunks(snapshot_path, len(snapshot_text)) if legacy_fixed_width
+                  else _paragraph_chunks(snapshot_path, snapshot_text, blocks))
         document_date = extract_pdf_text_date(snapshot_text)
         if source.source_type == "md" and source.pdf_path is not None:
             # The paired PDF's flagged pages are read as rendered pages after
@@ -548,9 +643,13 @@ def create_snapshot(
             printed_pdf = True
         else:
             native_path = html_path
-            text = trafilatura.extract(html, include_tables=True) or ""
+            if legacy_fixed_width:
+                text = trafilatura.extract(html, include_tables=True) or ""
+                chunks = _html_chunks(snapshot_path, len(text))
+            else:
+                text, blocks = _html_snapshot(html)
+                chunks = _paragraph_chunks(snapshot_path, _universal_newlines(text), blocks)
             snapshot_path.write_text(text, encoding="utf-8")
-            chunks = _html_chunks(snapshot_path, len(text))
 
     # The source CSV's date is unreliable (client instruction) and is discarded
     # here: the run's Date comes only from the document itself, or stays blank.
@@ -1132,6 +1231,127 @@ def _html_chunks(
     return chunks
 
 
+def _universal_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _html_snapshot(html: str) -> tuple[str, list[_TextBlock]]:
+    """Render Trafilatura's plain text and retain the extracted block positions."""
+    document = trafilatura.bare_extraction(html, output_format="txt", include_tables=True)
+    if document is None:
+        return "", []
+    body = xmltotxt(document.body, False)
+    text = body
+    if document.commentsbody is not None:
+        text = f"{body}\n{xmltotxt(document.commentsbody, False)}".strip()
+    text = normalize("NFC", text)
+    snapshot = _universal_newlines(text)
+    blocks = _html_text_blocks(document.body, snapshot)
+    if document.commentsbody is not None:
+        blocks.extend(_html_text_blocks(document.commentsbody, snapshot, len(_universal_newlines(
+            normalize("NFC", body.strip())
+        ))))
+    return text, blocks
+
+
+def _html_text_blocks(tree, text: str, cursor: int = 0) -> list[_TextBlock]:
+    blocks = []
+    for node in tree.iter(*_HTML_BLOCK_TAGS):
+        if next(node.iterancestors(*_HTML_BLOCK_TAGS), None) is not None:
+            continue  # The enclosing table, list or paragraph owns the nested text.
+        block_node = copy(node)
+        block_node.tail = None
+        rendered = _universal_newlines(normalize("NFC", xmltotxt(block_node, False))).strip()
+        if not rendered:
+            continue
+        # Match in extraction order and require a complete text block. A
+        # fallback which discarded a heading or paragraph need not map it.
+        pattern = r"(?m)^" + re.escape(rendered) + r"$"
+        match = re.compile(pattern).search(text, cursor)
+        if match is None:
+            continue
+        level = node.get("rend", "")
+        level = int(level[1]) if node.tag == "head" and re.fullmatch(r"h[1-6]", level) else 0
+        blocks.append(_TextBlock(*match.span(), level))
+        cursor = match.end()
+    return blocks
+
+
+def _nonblank_block(text: str, start: int, end: int, heading_level: int = 0) -> _TextBlock | None:
+    if end <= start:
+        return None
+    fragment = text[start:end]
+    if not fragment.strip():
+        return None
+    start += len(fragment) - len(fragment.lstrip())
+    end -= len(fragment) - len(fragment.rstrip())
+    return _TextBlock(start, end, heading_level)
+
+
+def _paragraph_blocks(text: str, structural_blocks: list[_TextBlock]):
+    """Fill the unstructured ranges between headings or known HTML blocks."""
+    start = 0
+    for next_block in [*structural_blocks, _TextBlock(len(text), len(text))]:
+        for separator in _BLANK_LINE.finditer(text, start, next_block.start):
+            if block := _nonblank_block(text, start, separator.start()):
+                yield block
+            start = separator.end()
+        if block := _nonblank_block(text, start, next_block.start):
+            yield block
+        if next_block.start < next_block.end:
+            yield next_block
+        start = next_block.end
+
+
+def _paragraph_chunks(
+    snapshot_path: Path,
+    text: str,
+    structural_blocks: list[_TextBlock],
+    *,
+    chunk_size: int = HTML_CHAR_CHUNK_SIZE,
+) -> list[Chunk]:
+    """Pack adjacent paragraphs up to the target. An oversized paragraph is
+    its own new-text unit so its claims and qualifications stay together.
+    Heading and carry context are sourced separately from the new range."""
+    chunks = []
+    headings: list[_TextBlock] = []
+    previous: tuple[int, int] | None = None
+    chunk_start = 0
+    chunk_headings: tuple[tuple[int, int], ...] = ()
+    chunk_carry: tuple[int, int] | None = None
+    has_paragraph = False
+    next_heading_start: int | None = None
+
+    def save_chunk(end: int) -> None:
+        locator = f"char:{chunk_start}-{end}"
+        chunks.append(Chunk(locator, locator, snapshot_path, kind="text_chars",
+                            char_start=chunk_start, char_end=end,
+                            heading_spans=chunk_headings, carry_span=chunk_carry,
+                            paragraph_chunk=True))
+
+    for block in _paragraph_blocks(text, structural_blocks):
+        if block.heading_level:
+            while headings and headings[-1].heading_level >= block.heading_level:
+                headings.pop()
+            headings.append(block)
+            if next_heading_start is None:
+                next_heading_start = block.start
+            continue
+        if has_paragraph and block.end - chunk_start > chunk_size:
+            boundary = block.start if next_heading_start is None else next_heading_start
+            save_chunk(boundary)
+            chunk_start = boundary
+            has_paragraph = False
+        if not has_paragraph and chunk_start:
+            chunk_headings = tuple(heading.span for heading in headings if heading.end <= chunk_start)
+            chunk_carry = previous
+        has_paragraph = True
+        previous = block.span
+        next_heading_start = None
+    save_chunk(len(text))
+    return chunks
+
+
 def _request_get_with_retries(url: str, *, session=None):
     """GET with bounded retries for transient network and 5xx failures.
 
@@ -1207,9 +1427,15 @@ def _browser_fetch_with_retries(url: str, *, browser_fetcher=None) -> str:
     raise RuntimeError("browser retry helper exhausted without a response")
 
 
-def _chunk_to_dict(chunk: Chunk) -> dict[str, str]:
-    return {
+def _chunk_to_dict(chunk: Chunk) -> dict[str, object]:
+    record: dict[str, object] = {
         "chunk_id": chunk.chunk_id,
         "locator": chunk.locator,
         "source_path": str(chunk.source_path),
     }
+    if chunk.paragraph_chunk:
+        record.update(
+            paragraph_chunk=True, char_start=chunk.char_start, char_end=chunk.char_end,
+            heading_spans=chunk.heading_spans, carry_span=chunk.carry_span,
+        )
+    return record

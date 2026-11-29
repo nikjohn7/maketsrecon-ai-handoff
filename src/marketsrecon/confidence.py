@@ -109,6 +109,13 @@ EVIDENCE_CONTEXT_CHAR_CAP = 1200
 # at least two newlines). Per-page text is joined with "\n\n" in src/ingest, so
 # page breaks are also paragraph breaks.
 _PARAGRAPH_BREAK = re.compile(r"\n[^\S\n]*\n\s*")
+# Formatting a table row as a quote can add connectors and change separators.
+# Keep even one-character stance codes, symbols and numeric units as evidence.
+_ARTIFACT_TOKEN = re.compile(
+    r"(?:[+-][ \t]*)?\d+(?:[.,]\d+)*(?:[ \t]*(?:%|bps?\b))?|[^\W\d_]+"
+    r"|(?<!-)-(?=[ \t]*(?:\||$))|[^\w\s-]",
+    re.MULTILINE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +227,7 @@ class ConfidenceResult:
 _DASH_VARIANTS = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
 
 
-def normalize_quote_text(value: str) -> str:
+def normalize_quote_text(value: str, *, preserve_tokens: bool = False) -> str:
     """Normalize source and quote text before deterministic quote matching.
 
     Folds typographic and PDF-extraction seams SYMMETRICALLY on both quote and
@@ -230,7 +237,9 @@ def normalize_quote_text(value: str) -> str:
     "AI-related" and "AIrelated" must compare equal in either direction). Exotic
     spaces (NBSP etc.) are already handled by NFKC and the whitespace collapse
     below, so they are not repeated here. Word content and order are untouched,
-    so stitched, reordered, or paraphrased quotes still fail.
+    so stitched, reordered, or paraphrased quotes still fail. For text chunks,
+    preserve_tokens keeps standalone symbols and in-line hyphens because they
+    can encode a view, a sign, or a value range.
     """
     text = unicodedata.normalize("NFKC", value)
     text = text.translate(
@@ -244,11 +253,18 @@ def normalize_quote_text(value: str) -> str:
             }
         )
     )
-    text = "\n".join(line for line in text.splitlines() if re.search(r"[A-Za-z0-9]", line))
+    if not preserve_tokens:
+        text = "\n".join(line for line in text.splitlines() if re.search(r"[A-Za-z0-9]", line))
     text = re.sub(f"[{_DASH_VARIANTS}]", "-", text)
-    text = re.sub(r"(\w)-\s*\n\s*(\w)", r"\1\2", text)  # hyphen consumed by a line break
+    if preserve_tokens:
+        # Join only letters separated by a line-break hyphen. Numeric signs
+        # and ranges must survive even if a line break interrupts them.
+        text = re.sub(r"([^\W\d_])-[ \t]*\n[ \t]*([^\W\d_])", r"\1\2", text)
+    else:
+        text = re.sub(r"(\w)-\s*\n\s*(\w)", r"\1\2", text)  # hyphen consumed by a line break
     text = re.sub(r"\s+", " ", text)
-    text = re.sub(r"(?<=\w)-(?=\w)", "", text)  # intra-word hyphens are unreliable in extractions
+    if not preserve_tokens:
+        text = re.sub(r"(?<=\w)-(?=\w)", "", text)  # intra-word hyphens are unreliable in extractions
     return text.strip()
 
 
@@ -277,6 +293,7 @@ def evidence_passes(
     scrambled_pages is the source's set of column-interleaved page numbers; a
     prose call citing one of them falls back to the key-token overlap check.
     """
+    snapshot_text = _evidence_corpus(candidate, snapshot_text)
     if not snapshot_text or not snapshot_text.strip():
         return EvidenceCheck(False, HARD_FAILURE_EVIDENCE, "snapshot text is empty")
     if candidate.evidence_kind == "prose":
@@ -325,6 +342,16 @@ def evidence_passes(
     )
 
 
+def _evidence_corpus(candidate: CandidateCall, snapshot_text: str) -> str:
+    """Use the ingest-owned new-text range when a chunk carries prior context."""
+    if not candidate.paragraph_chunk:
+        return snapshot_text
+    start, end = candidate.chunk_char_start, candidate.chunk_char_end
+    if start is None or end is None or not 0 <= start <= end <= len(snapshot_text):
+        return ""
+    return snapshot_text[start:end]
+
+
 def evidence_context(
     candidate: CandidateCall,
     snapshot_text: str,
@@ -350,7 +377,8 @@ def evidence_context(
     """
     if candidate.evidence_kind != "prose":
         return EvidenceContext("none")
-    if not snapshot_text or not snapshot_text.strip():
+    corpus = _evidence_corpus(candidate, snapshot_text)
+    if not corpus or not corpus.strip():
         return EvidenceContext("none")
 
     cited_page = next(iter(candidate.cited_pages), None)
@@ -362,14 +390,17 @@ def evidence_context(
         # an exact hit sits in column-interleaved / OCR text we must not trust.
         return EvidenceContext("degraded", cited_page=cited_page)
 
-    check = _prose_evidence_passes(candidate, snapshot_text)
+    check = _prose_evidence_passes(candidate, corpus)
     if not check.passed:
         return EvidenceContext("none")
     if check.quote_match in ("exact", "normalized"):
-        located = _locate_primary_span(candidate, snapshot_text, check.quote_match)
+        located = _locate_primary_span(candidate, corpus, check.quote_match)
         if located is None:
             return EvidenceContext("none")
         source, start, end = located
+        if candidate.paragraph_chunk and check.quote_match == "exact":
+            offset = candidate.chunk_char_start
+            source, start, end = snapshot_text, offset + start, offset + end
         window = _extract_context_window(source, start, end)
         return EvidenceContext("clean", text=window) if window else EvidenceContext("none")
 
@@ -392,13 +423,13 @@ def _locate_primary_span(
         return None
     if quote_match == "exact":
         primary = raw_spans[0]
-        index = snapshot_text.find(primary)
+        index = find_text_quote(snapshot_text, primary) if candidate.paragraph_chunk else snapshot_text.find(primary)
         return (snapshot_text, index, index + len(primary)) if index != -1 else None
-    source = normalize_quote_text(snapshot_text)
-    primary = normalize_quote_text(raw_spans[0])
+    source = normalize_quote_text(snapshot_text, preserve_tokens=candidate.paragraph_chunk)
+    primary = normalize_quote_text(raw_spans[0], preserve_tokens=candidate.paragraph_chunk)
     if not primary:
         return None
-    index = source.find(primary)
+    index = find_text_quote(source, primary) if candidate.paragraph_chunk else source.find(primary)
     return (source, index, index + len(primary)) if index != -1 else None
 
 
@@ -668,13 +699,17 @@ def _prose_evidence_passes(candidate: CandidateCall, snapshot_text: str) -> Evid
 
     Tier 1 is raw exact substring matching. Tier 2a is symmetric deterministic
     normalization. Tier 2b is an ordered token subsequence with bounded injected
-    noise between quote tokens and a bounded total window. A single span keeps
+    noise between quote tokens and a bounded total window. Paragraph chunks
+    use exact and token-preserving normalized matches. A single span keeps
     the original contiguous-quote contract through tiers 1-2a; multiple spans
     still obey the join guardrails so a paraphrase or reversed stitch cannot
     slip by.
     """
     raw_spans = [span.strip() for span in candidate.evidence_spans if span.strip()]
-    spans = [normalized for span in raw_spans if (normalized := normalize_quote_text(span))]
+    spans = [
+        normalized for span in raw_spans
+        if (normalized := normalize_quote_text(span, preserve_tokens=candidate.paragraph_chunk))
+    ]
     if not spans:
         return EvidenceCheck(False, HARD_FAILURE_QUOTE, "prose quote is empty")
     if len(spans) > MAX_PROSE_SPANS:
@@ -688,7 +723,7 @@ def _prose_evidence_passes(candidate: CandidateCall, snapshot_text: str) -> Evid
                     False, HARD_FAILURE_QUOTE, "a prose quote span is too short to verify"
                 )
 
-    exact = _spans_in_order(snapshot_text, raw_spans)
+    exact = _spans_in_order(snapshot_text, raw_spans, complete_tokens=candidate.paragraph_chunk)
     if exact == "matched":
         return EvidenceCheck(True, quote_match="exact")
     if exact == "out_of_order":
@@ -696,8 +731,8 @@ def _prose_evidence_passes(candidate: CandidateCall, snapshot_text: str) -> Evid
             False, HARD_FAILURE_QUOTE, "prose quote spans are out of document order"
         )
 
-    source = normalize_quote_text(snapshot_text)
-    normalized = _spans_in_order(source, spans)
+    source = normalize_quote_text(snapshot_text, preserve_tokens=candidate.paragraph_chunk)
+    normalized = _spans_in_order(source, spans, complete_tokens=candidate.paragraph_chunk)
     if normalized == "matched":
         return EvidenceCheck(True, quote_match="normalized")
     if normalized == "out_of_order":
@@ -705,7 +740,7 @@ def _prose_evidence_passes(candidate: CandidateCall, snapshot_text: str) -> Evid
             False, HARD_FAILURE_QUOTE, "prose quote spans are out of document order"
         )
 
-    if _spans_match_ordered_subsequence(source, spans):
+    if not candidate.paragraph_chunk and _spans_match_ordered_subsequence(source, spans):
         return EvidenceCheck(
             True,
             message=(
@@ -718,17 +753,44 @@ def _prose_evidence_passes(candidate: CandidateCall, snapshot_text: str) -> Evid
             quote_match="subsequence",
         )
 
-    return EvidenceCheck(False, HARD_FAILURE_QUOTE, "prose quote was not found")
+    where = " in the current chunk" if candidate.paragraph_chunk else ""
+    return EvidenceCheck(False, HARD_FAILURE_QUOTE, f"prose quote was not found{where}")
 
 
-def _spans_in_order(source: str, spans: list[str]) -> str:
+def find_text_quote(source: str, span: str, start: int = 0, end: int | None = None) -> int:
+    """Find a contiguous quote without matching part of a word or amount."""
+    if not span:
+        return -1
+    unsigned_amount = re.match(r"[.,]?\d", span)
+    if unsigned_amount or re.match(rf"[+{_DASH_VARIANTS}-][ \t]*[.,]?\d", span):
+        before = rf"(?<![\w.+$€£¥{_DASH_VARIANTS}-])"
+    else:
+        before = r"(?<!\w)" if span[0].isalnum() else ""
+    if span[-1].isdigit():
+        after = r"(?!\w|[.,]\d|[ \t]*(?:[%％]|(?i:bps?)\b))"
+    else:
+        after = r"(?!\w)" if span[-1].isalnum() else ""
+    pattern = re.compile(f"{before}{re.escape(span)}{after}")
+    for match in pattern.finditer(source, start, len(source) if end is None else end):
+        if unsigned_amount:
+            prior = match.start() - 1
+            while prior >= 0 and source[prior] in " \t\u00a0":
+                prior -= 1
+            if prior >= 0 and source[prior] in f"+-{_DASH_VARIANTS}":
+                continue
+        return match.start()
+    return -1
+
+
+def _spans_in_order(source: str, spans: list[str], *, complete_tokens: bool = False) -> str:
+    find = find_text_quote if complete_tokens else str.find
     cursor = 0
     for span in spans:
-        index = source.find(span, cursor)
+        index = find(source, span, cursor)
         if index == -1:
             # Present but only before the cursor => the spans are stitched out of
             # document order; genuinely absent => a paraphrase or fabrication.
-            if span in source:
+            if find(source, span) >= 0:
                 return "out_of_order"
             return "missing"
         cursor = index + len(span)
@@ -831,6 +893,14 @@ def _table_or_visual_evidence_passes(
             "table/visual evidence needs page plus table, figure, grid, caption, or heading",
         )
 
+    if candidate.paragraph_chunk:
+        if artifact_quote_locations(normalize_artifact_text(snapshot_text), candidate.evidence_spans):
+            return EvidenceCheck(True)
+        return EvidenceCheck(
+            False, HARD_FAILURE_EVIDENCE,
+            "table/visual evidence tokens were not found in order in the current chunk",
+        )
+
     if not _meaningful_tokens(candidate.evidence_quote):
         return EvidenceCheck(False, HARD_FAILURE_EVIDENCE, "table/visual evidence is empty")
     if not _key_tokens_overlap(candidate.evidence_quote, snapshot_text):
@@ -850,6 +920,47 @@ def _table_or_visual_evidence_passes(
             "table/visual evidence tokens were not found in snapshot text",
         )
     return EvidenceCheck(True)
+
+
+def normalize_artifact_text(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    return re.sub(f"[{_DASH_VARIANTS}]", "-", normalized)
+
+
+def _artifact_tokens(normalized: str):
+    """Retain finance-bearing words, signs and glyphs while folding separators."""
+    for match in _ARTIFACT_TOKEN.finditer(normalized):
+        token = match[0]
+        if token in ("vs", "versus", "|", "~"):
+            continue
+        if len(token) == 1 and not (token.isalnum() or token in "%+-" or unicodedata.category(token).startswith("S")):
+            continue
+        token = token.replace(" ", "").replace("\t", "")
+        token = token.removesuffix("s") if token.endswith("bps") else token
+        yield f"\0{token}\0", match.start(), match.end()
+
+
+def artifact_quote_locations(normalized: str, spans: tuple[str, ...]) -> list[tuple[int, int]]:
+    """Match formatted spans in order and return their normalized source offsets."""
+    tokens = []
+    starts, ends = {}, {}
+    offset = 0
+    for token, start, end in _artifact_tokens(normalized):
+        tokens.append(token)
+        starts[offset] = start
+        offset += len(token)
+        ends[offset] = end
+    corpus = "".join(tokens)
+    locations = []
+    cursor = 0
+    for span in spans:
+        quote = "".join(token for token, _, _ in _artifact_tokens(normalize_artifact_text(span)))
+        index = corpus.find(quote, cursor)
+        if not quote or index < 0:
+            return []
+        cursor = index + len(quote)
+        locations.append((starts[index], ends[cursor]))
+    return locations
 
 
 def _key_tokens_overlap(evidence_quote: str, snapshot_text: str) -> bool:

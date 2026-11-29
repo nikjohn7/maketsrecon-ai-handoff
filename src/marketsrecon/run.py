@@ -591,6 +591,7 @@ def analyze_source(
             replace(candidate, source_id=source.source_id, chunk_id=chunk.chunk_id,
                     chunk_kind=chunk.kind or None, chunk_pages=chunk.pages,
                     chunk_char_start=chunk.char_start, chunk_char_end=chunk.char_end,
+                    paragraph_chunk=chunk.paragraph_chunk,
                     document_version_id=document_version_id, model_attempt=model_attempt(call_result.record_paths))
             for candidate in call_result.candidates
         ]
@@ -1178,7 +1179,7 @@ def _chunk_content(ingested: IngestedSource, chunk: Chunk) -> str:
             "tables, positioning/view grids, arrows, and dial gauges as printed, not "
             "only the extracted text. Cite what you actually see on the page."
         )
-    text = _html_chunk_text(chunk)
+    text = _paragraph_chunk_content(chunk) if chunk.paragraph_chunk else _html_chunk_text(chunk)
     origin = ingested.source.resolved_url or ingested.native_source_path.name
     conversion_note = (
         "This text is a Markdown conversion of the document, rendered to plain "
@@ -1206,6 +1207,22 @@ def _html_chunk_text(chunk: Chunk) -> str:
     if match:
         return text[int(match.group(1)) : int(match.group(2))]
     return text
+
+
+def _paragraph_chunk_content(chunk: Chunk) -> str:
+    """Label supplemental text separately from the source range under analysis."""
+    snapshot = chunk.source_path.read_text(encoding="utf-8")
+    parts = []
+    if chunk.heading_spans:
+        headings = "\n".join(snapshot[start:end] for start, end in chunk.heading_spans)
+        parts.append(f"### Governing headings (context only)\n{headings}")
+    if chunk.carry_span is not None:
+        start, end = chunk.carry_span
+        parts.append(f"### Previous paragraph (context only)\n{snapshot[start:end]}")
+    parts.append(
+        f"### Current chunk (new evidence)\n{snapshot[chunk.char_start:chunk.char_end]}"
+    )
+    return "\n\n".join(parts)
 
 
 def _memory_header(source: SourceRecord) -> str:

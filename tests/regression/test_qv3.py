@@ -133,7 +133,7 @@ def test_d6_ingest(qv3, scratch, split):
     from marketsrecon.ingest import create_snapshot
     differences = []
     for source in sources(qv3, split):
-        create_snapshot(source, scratch)
+        create_snapshot(source, scratch, legacy_fixed_width=True)
         relative = RUNS / "work" / SPLITS[split-1] / source.source_id
         expected, actual = qv3 / relative, scratch / source.source_id
         for name in ("snapshot.txt", "pdf_snapshot.txt"):

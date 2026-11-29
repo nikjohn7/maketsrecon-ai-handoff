@@ -96,6 +96,7 @@ class CandidateCall:
     region_label: str = field(default="", repr=False, compare=False, metadata={"record": False})
     region_specific: bool = field(default=False, repr=False, compare=False, metadata={"record": False})
     _parsed_locator: str | None = field(default=None, repr=False, compare=False, metadata={"record": False})
+    paragraph_chunk: bool = field(default=False, repr=False, compare=False, metadata={"record": False})
 
     def __post_init__(self) -> None:
         # The model-visible locator is parsed exactly once at intake. These

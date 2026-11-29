@@ -144,6 +144,8 @@ def replay_upstream(live: Path, replay: Path, sources: Path) -> None:
         pipeline = partial(run.run_pipeline, analyze_prompt=paths["analyze"],
                            brain_text=inserts["brain_examples"], conventions_text=inserts["conventions"])
         patches.enter_context(patch.object(run, "run_pipeline", pipeline))
+        snapshot = partial(run.create_snapshot, legacy_fixed_width=True)
+        patches.enter_context(patch.object(run, "create_snapshot", snapshot))
         for stage, path in paths.items():
             if stage != "analyze":
                 module, attribute = PROMPT_TARGETS[stage]

@@ -1,0 +1,183 @@
+import json
+import subprocess
+from dataclasses import replace
+
+import pytest
+
+from marketsrecon import assemble, confidence, results
+from marketsrecon.ingest import SourceRecord
+from marketsrecon.run import run_pipeline
+from marketsrecon.schemas import CandidateCall, SourceInfo
+from marketsrecon.source_records import parse_source_records
+from marketsrecon.taxonomy import load_taxonomy
+
+
+def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path):
+    previous = "We are underweight European corporate bonds."
+    repeated = "We are overweight Japanese government bonds."
+    first = f"{previous} {repeated} " + ("Market background. " * 405).rstrip()
+    current = f"{repeated} " + "Current market background. " * 30
+    source_path = tmp_path / "outlook.md"
+    source_path.write_text(f"# Fixed income\n\n{first}\n\n{current}\n", encoding="utf-8")
+    source = SourceRecord("s", "Fixture Firm", "", "Outlook", "", "", "md", source_path)
+    extraction_calls = []
+
+    def runner(command, prompt):
+        inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
+        if "candidates" in inputs:
+            verdicts = [
+                dict(index=item["index"], supports_view="pass", forward_looking="pass",
+                     asset_match="pass", evidence_strength="decisive")
+                for item in inputs["candidates"]
+            ]
+            output = {"verdicts": verdicts}
+        else:
+            extraction_calls.append(inputs["chunk_id"])
+            calls = []
+            if "### Previous paragraph (context only)" in prompt:
+                prior, body = prompt.split("### Current chunk (new evidence)\n", 1)
+                assert "### Governing headings (context only)\nFixed income" in prior
+                assert f"### Previous paragraph (context only)\n{first}" in prior
+                assert body.lstrip().startswith(current.rstrip())
+                assert previous not in body
+                base = dict(source_id="s", chunk_id="char:0-11", view="O",
+                            sub_asset_raw="Duration", sub_asset_class="Duration",
+                            taxonomy_match="exact", call_language="explicit_stance",
+                            evidence_kind="prose", locator=inputs["chunk_id"],
+                            reasoning="The house states a stance.", paragraph_chunk=False,
+                            chunk_char_start=0, chunk_char_end=len(first))
+                calls = [dict(base, evidence_quote=repeated),
+                         dict(base, evidence_quote=previous),
+                         dict(base, evidence_quote=[previous, repeated])]
+            output = {"summary": "Fixed income outlook", "candidates": calls}
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(output), stderr="")
+
+    result, chunk_failures, run_dir = run_pipeline(
+        sources=[source], run_id="synthetic", engine="claude", model="sonnet",
+        checker_engine="claude", checker_model="sonnet",
+        runner=runner, out_root=tmp_path, evidence_gate=False,
+    )
+    assert len(extraction_calls) == 2
+    assert not chunk_failures
+    assert [call.candidate.evidence_quote for call in result.scored_calls] == [repeated]
+    assert [failure.reason_code for failure in result.failures] == ["quote_not_found"] * 2
+    records = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
+    [passage] = records.passages
+    chunk = records.candidates[0].chunk
+    assert chunk.chunk_id == extraction_calls[1]
+    expected_start = len(f"Fixed income\n\n{first}\n\n")
+    assert passage.locator.char_span == results.CharSpan(expected_start, expected_start + len(repeated))
+    assert records.validated_calls[0].read_quality_ok
+
+
+def test_text_only_quote_cannot_be_rescued_by_linked_pdf(tmp_path):
+    prior = "We are overweight Japanese government bonds."
+    body = "Our Japanese government bond holdings changed little."
+    snapshot = f"{prior}\n\n{body}"
+    text_start = len(prior) + 2
+    text = CandidateCall(
+        "s", f"char:{text_start}-{len(snapshot)}", "Duration", "Duration",
+        "exact", "O", "explicit_stance", "prose", (prior,), "p.2", "reason",
+        chunk_kind="text_chars", chunk_char_start=text_start,
+        chunk_char_end=len(snapshot), paragraph_chunk=True,
+    )
+    pdf = replace(text, chunk_id="pdf:p2-2", chunk_kind="paired_pdf_pages",
+                  chunk_pages=(2,), chunk_char_start=None, chunk_char_end=None,
+                  paragraph_chunk=False)
+    linked = tmp_path / "linked.pdf"
+    calls = []
+
+    def verify(candidate, source, path):
+        calls.append((candidate, path))
+        return "present_verbatim"
+
+    result = assemble.assemble_candidates(
+        [text, pdf], sources={"s": SourceInfo("s", "Fixture Firm", "", "Outlook", "")},
+        taxonomy=load_taxonomy(), snapshots={("s", text.chunk_id): snapshot,
+                                             ("s", pdf.chunk_id): "A low-quality PDF text layer."},
+        native_source_paths={"s": linked, ("s", pdf.chunk_id): linked}, quote_visual_verifier=verify,
+    )
+    assert calls == [(pdf, linked)]
+    assert [call.candidate for call in result.scored_calls] == [pdf]
+    [failure] = result.failures
+    assert (failure.chunk_id, failure.reason_code) == (text.chunk_id, "quote_not_found")
+
+
+def test_formatted_artifact_quote_requires_its_stance_and_numbers_in_the_current_text():
+    prior = "US equities | Underweight | 4%"
+    body = "UK equities\n\nOverweight | 7%"
+    snapshot = f"{prior}\n\n{body}"
+    start = len(prior) + 2
+    candidate = CandidateCall(
+        "s", f"char:{start}-{len(snapshot)}", "UK Equities", "UK Equities",
+        "exact", "O", "explicit_stance", "table", ("US equities: Underweight, 4%",),
+        "p.2 - Positions table", "reason", chunk_kind="text_chars", paragraph_chunk=True,
+        chunk_char_start=start, chunk_char_end=len(snapshot),
+    )
+    assert not confidence.evidence_passes(candidate, snapshot).passed
+    assert not confidence.evidence_passes(replace(candidate, evidence_spans=("US equities: Overweight, 7%",)),
+                                          snapshot).passed
+    assert confidence.evidence_passes(replace(candidate, evidence_spans=("UK equities: Overweight, 7%",)),
+                                      snapshot).passed
+    assert not confidence.evidence_passes(replace(candidate, evidence_spans=("7%, Overweight: UK equities",)),
+                                          snapshot).passed
+
+
+@pytest.mark.parametrize(("earlier", "current"), [
+    ("ow", "uw"),
+    ("O", "U"),
+    ("↑", "↓"),
+    ("+", "−"),
+    ("25%", "25 bp"),
+    ("−1.25%", "+1.25%"),
+    ("Overweight", "not Overweight"),
+])
+@pytest.mark.parametrize("kind", ["table", "visual"])
+def test_formatted_evidence_preserves_contrary_stance_symbols_and_units(earlier, current, kind):
+    prior = f"European duration | {earlier}"
+    body = f"European duration | {current}"
+    snapshot = f"{prior}\n\n{body}"
+    start = len(prior) + 2
+    candidate = CandidateCall(
+        "s", f"char:{start}-{len(snapshot)}", "Duration", "Duration", "exact", "O",
+        "explicit_stance", kind, (f"European duration: {earlier}",), "p.2 - Positioning grid",
+        "reason", chunk_kind="text_chars", paragraph_chunk=True,
+        chunk_char_start=start, chunk_char_end=len(snapshot),
+    )
+    assert not confidence.evidence_passes(candidate, snapshot).passed
+    assert confidence.evidence_passes(replace(candidate, evidence_spans=(f"European duration: {current}",)),
+                                      snapshot).passed
+
+
+@pytest.mark.parametrize(("earlier", "current"), [
+    ("Target 25%", "Target 25 bp"),
+    ("Target +1.25%", "Target −1.25%"),
+    ("1% below consensus", "−1% below consensus"),
+    ("1% below consensus", "–1% below consensus"),
+    ("25", "25 BPS"),
+    ("Stance Overweight", "Stance not Overweight"),
+    ("Current stance\n↑", "Current stance\n↓"),
+])
+def test_prose_quotes_cannot_drop_signs_negation_or_standalone_stance_symbols(earlier, current):
+    snapshot = f"{earlier}\n\n{current}"
+    start = len(earlier) + 2
+    candidate = CandidateCall(
+        "s", f"char:{start}-{len(snapshot)}", "Duration", "Duration", "exact", "O",
+        "explicit_stance", "prose", (earlier,), "p.2", "reason",
+        chunk_kind="text_chars", paragraph_chunk=True, chunk_char_start=start,
+        chunk_char_end=len(snapshot),
+    )
+    assert not confidence.evidence_passes(candidate, snapshot).passed
+    assert confidence.evidence_passes(replace(candidate, evidence_spans=(current,)), snapshot).passed
+
+
+def test_prose_quotes_allow_whitespace_folding_and_explicit_ordered_elisions():
+    body = "We favor\nJapanese corporate bonds.\n\nMarket background.\n\nWe expect elevated inflation volatility."
+    spans = ("We favor Japanese corporate bonds.", "We expect elevated inflation volatility.")
+    candidate = CandidateCall(
+        "s", f"char:0-{len(body)}", "Duration", "Duration", "exact", "O",
+        "explicit_stance", "prose", spans, "p.2", "reason", chunk_kind="text_chars",
+        paragraph_chunk=True, chunk_char_start=0, chunk_char_end=len(body),
+    )
+    assert confidence.evidence_passes(candidate, body).quote_match == "normalized"
+    assert not confidence.evidence_passes(replace(candidate, evidence_spans=spans[::-1]), body).passed
