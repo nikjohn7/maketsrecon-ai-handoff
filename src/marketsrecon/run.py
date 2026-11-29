@@ -15,7 +15,7 @@ from marketsrecon.assemble import (
     validation_key,
     write_run_outputs,
 )
-from marketsrecon.checker_sources import paragraph_bounds, pdf_passages, text_passages
+from marketsrecon.checker_sources import paragraph_bounds, pdf_passages, text_passages, with_peer_passages
 from marketsrecon.confidence import evidence_passes
 from marketsrecon.ingest import (
     IngestedSource,
@@ -639,6 +639,7 @@ def _check_candidates(
         )
         for index, candidate in enumerate(candidates)
     ]
+    _add_peer_passages(candidates, fields, related_limit=related_limit)
     visual_scopes = [
         (tuple(item["source_pdf_pages"]), set(candidate.cited_pages))
         for candidate, item in zip(candidates, fields)
@@ -665,6 +666,45 @@ def _check_candidates(
         source_work_dir=source_work_dir, input_files=input_files, visual=visual,
         attempt_ref_sink=attempt_ref_sink,
     )
+
+
+def _candidate_chunk_pages(candidate: CandidateCall) -> tuple[int, ...]:
+    """The PDF pages a candidate's chunk read; empty for a text chunk."""
+    chunk_pages = candidate.chunk_pages or pdf_chunk_pages(candidate.chunk_id)
+    if not chunk_pages and candidate.chunk_kind is None and re.fullmatch(r"p\d+-\d+", candidate.chunk_id):
+        chunk_pages = pdf_chunk_pages("pdf:" + candidate.chunk_id)
+    return tuple(chunk_pages)
+
+
+def _add_peer_passages(candidates: list[CandidateCall], fields: list[dict], *, related_limit: int) -> None:
+    """Show each call the located source text behind the source's other calls
+    on the same leaf, so support or contradiction phrased in other words is
+    not lost to word matching. Only located primaries are shared: an unlocated
+    quote's fallback window is not evidence. Text and PDF-page evidence stay
+    separate, as for word-matched passages. A cited page whose quote was not
+    located keeps the page image as its only evidence."""
+    text_route = [not _candidate_chunk_pages(candidate) for candidate in candidates]
+    located = [
+        [passage for passage in item["source_passages"] if passage["role"] == "primary"]
+        if item["source_quote_located"] else []
+        for item in fields
+    ]
+    for index, (candidate, item) in enumerate(zip(candidates, fields)):
+        peers = [
+            passage
+            for other_index, other in enumerate(candidates)
+            if other_index != index and other.sub_asset_class == candidate.sub_asset_class
+            and text_route[other_index] == text_route[index]
+            for passage in located[other_index]
+        ]
+        if not peers:
+            continue
+        excluded = frozenset(
+            f"p. {page}" for page in candidate.cited_pages
+        ) if not item["source_quote_located"] else frozenset()
+        item["source_passages"] = with_peer_passages(
+            item["source_passages"], peers, related_limit=related_limit, excluded_locators=excluded,
+        )
 
 
 def _checker_candidate_fields(
@@ -694,9 +734,7 @@ def _checker_candidate_fields(
         "source_pdf_pages": [],
         "source_quote_located": False,
     }
-    chunk_pages = candidate.chunk_pages or pdf_chunk_pages(candidate.chunk_id)
-    if not chunk_pages and candidate.chunk_kind is None and re.fullmatch(r"p\d+-\d+", candidate.chunk_id):
-        chunk_pages = pdf_chunk_pages("pdf:" + candidate.chunk_id)
+    chunk_pages = _candidate_chunk_pages(candidate)
     if not chunk_pages:
         fields["source_passages"], fields["source_quote_located"] = text_passages(
             candidate, snapshot, paragraphs, related_limit=related_limit,

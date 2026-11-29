@@ -184,6 +184,64 @@ def text_passages(
     return located, bool(matches)
 
 
+def _passage_position(passage: dict[str, str]) -> tuple[int, int, int, int]:
+    """Sort key: text offsets first, then physical PDF pages; primary before related."""
+    role = 0 if passage["role"] == "primary" else 1
+    chunk = _TEXT_CHUNK.fullmatch(passage["locator"])
+    if chunk is not None:
+        return 0, int(chunk.group(1)), int(chunk.group(2)), role
+    return 1, int(passage["locator"].removeprefix("p.").strip()), 0, role
+
+
+def _covered(passage: dict[str, str], other: dict[str, str]) -> bool:
+    """Whether `other` already shows all of `passage`. A partial overlap still
+    adds text, which may be the very sentence that matters."""
+    first, second = _TEXT_CHUNK.fullmatch(passage["locator"]), _TEXT_CHUNK.fullmatch(other["locator"])
+    if first is not None and second is not None:
+        return int(second.group(1)) <= int(first.group(1)) and int(first.group(2)) <= int(second.group(2))
+    if first is None and second is None and passage["locator"] == other["locator"]:
+        return passage["text"] in other["text"]
+    return False
+
+
+def _touches(passage: dict[str, str], primary: dict[str, str]) -> bool:
+    first, second = _TEXT_CHUNK.fullmatch(passage["locator"]), _TEXT_CHUNK.fullmatch(primary["locator"])
+    if first is None or second is None:
+        return False
+    return first.group(2) == second.group(1) or first.group(1) == second.group(2)
+
+
+def with_peer_passages(
+    passages: list[dict[str, str]],
+    peers: list[dict[str, str]],
+    *,
+    related_limit: int,
+    excluded_locators: frozenset[str] = frozenset(),
+) -> list[dict[str, str]]:
+    """Put other located evidence for the same leaf ahead of word matches.
+
+    `peers` are the located primary passages of the source's other proposed
+    calls on this leaf, as verbatim source text. Only their text and location
+    are passed on, never the other calls' views, so the checker still judges
+    what the source says. Text continuing a primary passage across its chunk
+    edge stays first; peers then fill the related allowance before the
+    word-matched passages, which keep their original order.
+    """
+    kept = [passage for passage in passages if passage["role"] == "primary"]
+    others = [passage for passage in passages if passage["role"] == "related"]
+    adjacent = [passage for passage in others if any(_touches(passage, primary) for primary in kept)]
+    related: list[dict[str, str]] = []
+    for passage in [*adjacent, *peers, *(p for p in others if p not in adjacent)]:
+        if len(related) >= related_limit:
+            break
+        if passage["locator"] in excluded_locators:
+            continue
+        if any(_covered(passage, other) for other in (*kept, *related)):
+            continue
+        related.append({"locator": passage["locator"], "text": passage["text"], "role": "related"})
+    return sorted([*kept, *related], key=_passage_position)
+
+
 def _pdf_quote_spans(
     candidate: CandidateCall,
     page_texts: dict[int, str],

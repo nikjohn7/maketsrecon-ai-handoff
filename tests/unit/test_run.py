@@ -535,6 +535,68 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
         self.assertEqual(6, len(related))
         self.assertIn("IG credit reference 7.", related[-1]["text"])
 
+    def _two_chunk_inputs(self, second_asset: str, *, checker_context: bool = False) -> list[dict]:
+        prompts: list[str] = []
+        first = "We are overweight the segment."
+        # The second passage never names the asset words, so only the
+        # same-leaf call can surface it for the first candidate.
+        second = "We have now cut that position to underweight."
+        filler = "Unrelated macro commentary. " * 40
+        snapshot = first + "\n\n" + filler + "\n\n" + second
+        split = len(first) + 2 + len(filler)
+        base = _call_candidate()
+        candidates = [
+            replace(base, chunk_id=f"char:0-{split}"),
+            replace(base, chunk_id=f"char:{split}-{len(snapshot)}", view="U",
+                    sub_asset_class=second_asset, evidence_spans=(second,)),
+        ]
+        _check_candidates(
+            _md_source("test", "Synthetic", "Synthetic outlook"),
+            candidates,
+            engine="codex",
+            model=None,
+            effort="high",
+            runner=self._verdict_runner(prompts),
+            checker_context=checker_context,
+            snapshot_text=snapshot,
+            context=self.recording_context,
+        )
+        return json.loads(prompts[0].split("## Machine-readable inputs\n", 1)[1])["candidates"]
+
+    def test_checker_sees_same_leaf_evidence_phrased_without_asset_words(self) -> None:
+        first, second = self._two_chunk_inputs("Emerging Markets Equities")
+        related = [item for item in first["source_passages"] if item["role"] == "related"]
+        self.assertEqual(1, len(related))
+        self.assertIn("We have now cut that position to underweight.", related[0]["text"])
+        self.assertTrue(related[0]["locator"].startswith("char:"))
+        # Text and location only: the other call's view and label stay hidden.
+        self.assertEqual({"locator", "role", "text"}, set(related[0]))
+        self.assertTrue(any(
+            "We are overweight the segment." in item["text"]
+            for item in second["source_passages"] if item["role"] == "related"
+        ))
+
+    def test_checker_does_not_share_evidence_across_leaves(self) -> None:
+        first, _ = self._two_chunk_inputs("Japan Equities")
+        self.assertEqual([], [item for item in first["source_passages"] if item["role"] == "related"])
+
+    def test_peer_passages_respect_related_limit(self) -> None:
+        from marketsrecon.checker_sources import with_peer_passages
+
+        primary = {"locator": "char:0-10", "text": "x" * 10, "role": "primary"}
+        peers = [{"locator": f"char:{n * 20}-{n * 20 + 5}", "text": "peer", "role": "primary"} for n in range(1, 6)]
+        words = [{"locator": "char:500-505", "text": "word", "role": "related"}]
+        merged = with_peer_passages([primary, *words], peers, related_limit=3)
+        self.assertEqual(["char:0-10", "char:20-25", "char:40-45", "char:60-65"], [p["locator"] for p in merged])
+        self.assertEqual(["primary", "related", "related", "related"], [p["role"] for p in merged])
+
+    def test_unlocated_cited_page_keeps_page_image_only(self) -> None:
+        from marketsrecon.checker_sources import with_peer_passages
+
+        peer = {"locator": "p. 3", "text": "We favor IG credit.", "role": "primary"}
+        merged = with_peer_passages([], [peer], related_limit=3, excluded_locators=frozenset({"p. 3"}))
+        self.assertEqual([], merged)
+
     def test_checker_context_unreadable_page_attaches_visual_scope(self) -> None:
         prompts: list[str] = []
         _check_candidates(
