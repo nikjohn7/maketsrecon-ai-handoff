@@ -2,7 +2,8 @@
 
 Status — Implemented and verified on a local Task 18 branch based on
 `35f4368`. Rebase and integrated verification await the source-grounded
-checker on `main`. Live comparison awaits separate authorization.
+checker on `main`. The live comparison is unexecuted and awaits separate
+authorization.
 
 ## Scope
 
@@ -40,8 +41,6 @@ Preserve PDF page selection, PDF reads, locked taxonomy, and deterministic scori
 - Obtain independent review of the integrated diff, including the historical paths.
 
 ```sh
-env PYTHONPATH=src "$product_root/.venv/bin/python" -B -m pytest -q tests/unit \
-  -k 'not test_print_saved_html_rejects_a_blank_pdf and not test_print_saved_html_to_pdf'
 env PYTHONPATH=src "$product_root/.venv/bin/python" -B scripts/check_seed_assets.py
 env PYTHONPATH=src MR_POC_ROOT="$product_root/../poc" \
   "$product_root/.venv/bin/python" -B scripts/check_qv3_acceptance.py
@@ -59,24 +58,24 @@ approved Task 04 `20261028-corrected01` directory. Keep both references read-onl
   updates are in `7fba5be`. Both commits are local. The checker integration
   was exercised separately in a disposable preview and remains pending on the
   delivery branch.
-- The unit command above passed 1,105 tests and 588 subtests. It excluded two
-  offline Chromium smoke tests after the sandbox denied the browser's
-  `bootstrap_check_in` call. The seed asset and current hash check passed.
-- All 24 qv3 regression checks and both reference failure checks passed.
-  The checks cover 199 pinned artifacts and 32 intake documents. The unset
-  and tampered reference checks failed with the expected integrity errors.
-  The frozen wrapper repeat reported zero changed entries in the delivery
-  checkout and zero in the POC. The wrapper exited 1 because the sandbox
-  prevented the two Chromium smoke tests from launching. Its unit stage
-  reported 1,105 passed, 588 subtests passed and 2 failed.
+- The seed asset and current hash check passed. The full acceptance wrapper
+  above exited 0 on delivery revision `7a99a9d`, with host permissions for
+  the two offline Chromium tests whose launch the shell sandbox denied.
+  It passed all 24 qv3 checks and 1,107 unit tests plus 588 subtests without
+  POC access during the unit stage. The unset and tampered reference gates
+  each produced the expected 24 setup errors. The frozen run reported zero
+  changed entries in the delivery checkout and POC, and D1 reverified all
+  199 pinned artifacts and 32 intake documents.
 - Corrected-control replay matched 42 recorded requests, configurations and
   judgments, 19 legacy upstream files and nine projections with zero model
   calls. The authoritative contract validated 101 results and 99 failures.
   Three retained citations, the two client columns and the declared review
   flag change matched. The control and POC were unchanged.
-- The checker preview passed 120 focused tests and 30 subtests. It located
-  duplicates and formatted evidence in the current raw text and supplied
-  carried headings and the previous paragraph as bounded related context.
+- The disposable checker preview passed 1,118 unit tests and 588 subtests.
+  Its corrected-control replay matched 42 recorded requests with zero model
+  calls. The preview located duplicates and formatted evidence in the current
+  raw text and supplied carried headings and the previous paragraph as bounded
+  related context.
   The reviewed patch [marketsrecon-paragraph-checker-integration.patch](/private/tmp/marketsrecon-paragraph-checker-integration.patch)
   applies after the checker lands on `main`. It was checked against a
   disposable copy of the checker draft. Check it against the actual merged
