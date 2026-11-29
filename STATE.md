@@ -11,8 +11,9 @@ lineage and review status in validated `<batch>/reconciled/results.json`.
 Exports and summaries consume those authoritative results. Extraction retains
 its rolling memory. The checker judges each proposed call against captured
 source excerpts, with permission to inspect cited physical PDF pages when
-needed. Related excerpts use bounded lexical selection, with up to three by
-default or six with `--checker-context`. All 11 model stages retain atomic
+needed. Related excerpts come first from adjacent text, then from the
+located evidence of other calls on the same leaf, then from asset-label word
+matches, with up to three by default or six with `--checker-context`. All 11 model stages retain atomic
 attempt artifacts and record unknown usage as null. The mandatory qv3 checks
 verify 199 artifacts and 32 documents, preserve bounded 225-row saved-output
 compatibility and fail on missing or altered references. The corrected-control
@@ -23,6 +24,7 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-11-30: The checker's related excerpts now include the located source text behind other calls on the same leaf, ahead of word matches. Views and labels stay hidden, and Markdown and PDF evidence stay separate. This catches support or contradiction worded differently from the asset label. The unit suite passed 1,086 tests and 588 subtests, all qv3 gates passed and the corrected-control replay passed with zero model calls.
 - 2026-11-30: Task 17 verified source-grounded checker inputs and the retained legacy replay boundary. The unit suite passed 1,082 tests and 588 subtests, all 24 qv3 checks and both negative gates passed, and the corrected-control harness validated 101 results and 99 failures with zero model calls.
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-30: Task 16 deferred the 25% raster-area rule and phrase-coverage alternatives. Paired-PDF ingest records production selections and shadow additions, and visual attempts record request scope. An October holdout page contained a stance marker absent from Markdown.

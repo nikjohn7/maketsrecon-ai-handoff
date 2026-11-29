@@ -26,10 +26,22 @@ permission to inspect that page.
 
 Source passages are supplied by default. The default permits up to three
 related excerpts per candidate, and `--checker-context` raises the limit to
-six. Related text comes from adjacent passages or matches to whole words in
-the proposed asset labels. The selection can miss paraphrases, abbreviations
-and relevant evidence outside the excerpts. The checker verifies individual
-candidates within the supplied scope.
+six. Related text is filled in this order:
+1. passages adjacent to the primary passage;
+2. the located primary passages of the source's other proposed calls on the
+   same leaf;
+3. matches to whole words in the proposed asset labels.
+
+Same-leaf passages carry only source text and location, never the other
+call's view or label. They also stay within the same evidence route:
+Markdown candidates receive Markdown text and paired-PDF candidates receive
+PDF page text. An unlocated quote's fallback window is never shared, and a
+cited page whose quote was not located keeps its page image as the only
+evidence. Same-leaf passages catch support or contradiction worded
+differently from the asset label, but only where the extractor proposed a
+call. The selection can still miss paraphrases, abbreviations and relevant
+evidence outside the excerpts. The checker verifies individual candidates
+within the supplied scope.
 
 The corrected-control harness reconstructs the exact recorded legacy checker
 request with context off and matches it to the saved response. That offline
@@ -134,6 +146,11 @@ has been launched for the comparison.
   from the adjudicated sample. Distinguish requested physical pages from
   verified page openings. The comparison measures checker judgments on
   fixed candidates.
+- Report contradiction handling separately. List every candidate the old arm
+  failed or marked unclear because of evidence elsewhere in the document, and
+  state whether the new arm received that evidence as a related passage and
+  how it judged the candidate. This measures what bounded selection loses
+  relative to the rolling memory.
 
 ## Done when
 
@@ -191,6 +208,12 @@ child exit 1. The unit suite passed 1,082 tests and 588 subtests in 47.84
 seconds. The wrapper reverified 199 artifacts and 32 intake documents
 and found zero changes in the product or POC entries. Engineering
 verification made zero model calls.
+
+A follow-up change added same-leaf passages to related selection, ahead of
+word matches. The unit suite then passed 1,086 tests and 588 subtests. All
+24 positive qv3 checks and both negative gates passed, with zero changed
+product or POC entries. The corrected-control replay matched 42 recorded
+requests and validated 101 results and 99 failures. It made zero model calls.
 
 The written comparison plan is complete. Manifest preparation, dry-run,
 dispatch and reporting have yet to start. Rebase the paragraph-chunking
