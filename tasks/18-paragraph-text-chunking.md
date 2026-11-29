@@ -77,9 +77,22 @@ approved Task 04 `20261028-corrected01` directory. Keep both references read-onl
   raw text and supplied carried headings and the previous paragraph as bounded
   related context.
   The reviewed patch [marketsrecon-paragraph-checker-integration.patch](/private/tmp/marketsrecon-paragraph-checker-integration.patch)
-  applies after the checker lands on `main`. It was checked against a
-  disposable copy of the checker draft. Check it against the actual merged
-  revision and repeat the integrated gates on the rebased branch.
+  was first checked against a disposable copy of the checker draft.
+
+### Combined checkout at the Task 17 tip
+
+- A separate temporary checkout combined Task 18 with the official Task 17
+  tip `330feb7`. Both prompt revisions, the combined registry hash and all
+  other asset pins passed the seed asset check.
+- The full acceptance wrapper above exited 0 with all 24 qv3 checks, 1,120
+  unit tests and 588 subtests passing. Both negative fixture gates produced
+  the expected 24 setup errors. The temporary checkout and POC showed zero
+  changed entries, and D1 reverified 199 artifacts and 32 intake documents.
+- The strict corrected-control replay above matched 42 recorded requests,
+  configurations and judgments with zero model calls. It validated 101
+  results, 99 failures and nine projections. The control and POC were unchanged.
+- The delivery branch still awaits the local `main` fast-forward and Task 18
+  rebase. Repeat the integrated checks on the rebased branch.
 
 ## Old-versus-new extraction comparison
 
