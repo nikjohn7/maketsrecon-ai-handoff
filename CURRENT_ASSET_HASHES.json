@@ -1,9 +1,9 @@
 {
-  "src/marketsrecon/prompts/REGISTRY.md": "cfc72f0bc1d0dc031f1d4bd394cd9fbdd7a3c0be04b50f54f298ba7f192a334b",
+  "src/marketsrecon/prompts/REGISTRY.md": "ea97a26cee6a58dd8862856a64588593a65e67aee81c27e44a2332c54b31fdd9",
   "src/marketsrecon/prompts/analyze_chunk.md": "3db6fceb5ffecf9453c4c69511383135919673974fdf57a206a728035ad1ac37",
   "src/marketsrecon/prompts/arbitrate_conflict.md": "35f0693151688e8441dab7db7caf013f35ceb4e50c14b3a8c6ac4018a6ca7439",
   "src/marketsrecon/prompts/brain.md": "8427f22f76291ea0193f0a6a0ce275b385e0a3bf834deaadabfd8890f74a3ac6",
-  "src/marketsrecon/prompts/check_candidates.md": "cc3139857a0e91cc187ee6c01b1d1379f43f0ff6cd2fdbb4291826e2172b0e7a",
+  "src/marketsrecon/prompts/check_candidates.md": "098c720c720956f0bb8174e7d395d32b4afdb0d6d0447fd16857dc82b94f749f",
   "src/marketsrecon/prompts/conventions.md": "0996d878fd396e5258a76b24a16b58af5faaa0e4bf4a129dda2779757cd746f9",
   "src/marketsrecon/prompts/preflight_content_check.md": "2de221d5dd18d01e27c348ae4e8d1ab4663d91fdcb13bf19ea31e98780d1eebd",
   "src/marketsrecon/prompts/reconcile_nearleaf.md": "8ad30b8d9a19185cd2768f740a49058a7ade95b6ca47f21a5643adc63597d8c0",
