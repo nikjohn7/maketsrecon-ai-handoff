@@ -30,6 +30,7 @@ MIN_CHART_RECTS = 10  # unflagged L&G p.6 lost bar heights despite full label co
 MIN_ROUND_MARKS = 7
 MIN_VECTOR_AREA = 0.08
 MIN_CHART_IMAGE_AREA = 0.05
+SHADOW_MIN_IMAGE_AREA = 0.25
 MIN_TEXT_COVERAGE = 0.90
 MIN_PAGE_WORDS = 40
 BODY_TOP = 0.08
@@ -74,6 +75,12 @@ class PageReport:
     graphics_heavy: bool
     low_coverage: bool
     flagged: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PdfInventorySelection:
+    selected_pages: tuple[int, ...]
+    shadow_addition_pages: tuple[int, ...]
 
 
 def _words(text: str) -> list[str]:
@@ -171,9 +178,22 @@ def page_reports(md_path: Path, pdf_path: Path) -> tuple[PageReport, ...]:
     return tuple(reports)
 
 
+def inventory_selection(md_path: Path, pdf_path: Path) -> PdfInventorySelection:
+    """Compute production flags and the additional raster-area flags from one scan."""
+    reports = page_reports(md_path, pdf_path)
+    return PdfInventorySelection(
+        selected_pages=tuple(report.page for report in reports if report.flagged),
+        shadow_addition_pages=tuple(
+            report.page for report in reports
+            if not report.flagged and report.excluded != "boilerplate"
+            and report.image_area >= SHADOW_MIN_IMAGE_AREA
+        ),
+    )
+
+
 def flagged_pages(md_path: Path, pdf_path: Path) -> tuple[int, ...]:
     """Sorted, 1-indexed physical PDF pages shortlisted for a visual read."""
-    return tuple(report.page for report in page_reports(md_path, pdf_path) if report.flagged)
+    return inventory_selection(md_path, pdf_path).selected_pages
 
 
 def main(argv: list[str] | None = None) -> int:

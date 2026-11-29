@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import html as html_lib
 import json
 import re
@@ -23,6 +24,7 @@ import trafilatura
 from htmldate import find_date
 
 
+from marketsrecon.recording import atomic_json
 from marketsrecon.resources import invocation_root
 
 PDF_PAGE_CHUNK_SIZE = 5
@@ -461,6 +463,8 @@ def create_snapshot(
     overrides the remote-PDF fetch (both for tests)."""
     output_dir = Path(work_dir) / source.source_id
     output_dir.mkdir(parents=True, exist_ok=True)
+    inventory_audit_path = output_dir / "pdf_inventory_audit.json"
+    inventory_audit_path.unlink(missing_ok=True)
 
     page_count: int | None = None
     visual_markup: dict[str, int] | None = None
@@ -475,6 +479,7 @@ def create_snapshot(
     pdf_snapshot_path: Path | None = None
     pdf_page_count: int | None = None
     flagged: tuple[int, ...] = ()
+    shadow_additions: tuple[int, ...] = ()
     pdf_scrambled: tuple[int, ...] = ()
     pdf_ocr: tuple[int, ...] = ()
     pdf_ocr_note = ""
@@ -496,7 +501,7 @@ def create_snapshot(
             # The paired PDF's flagged pages are read as rendered pages after
             # the Markdown chunks, so the rolling memory already holds the
             # text's calls. Imported here: pdfinventory imports this module.
-            from marketsrecon.pdfinventory import flagged_pages
+            from marketsrecon.pdfinventory import inventory_selection
 
             pdf_native_path = output_dir / source.pdf_path.name
             shutil.copy2(source.pdf_path, pdf_native_path)
@@ -505,7 +510,9 @@ def create_snapshot(
             )
             pdf_snapshot_path = output_dir / "pdf_snapshot.txt"
             pdf_snapshot_path.write_text(pdf_text, encoding="utf-8")
-            flagged = flagged_pages(native_path, pdf_native_path)
+            selection = inventory_selection(native_path, pdf_native_path)
+            flagged = selection.selected_pages
+            shadow_additions = selection.shadow_addition_pages
             chunks += _flagged_pdf_chunks(pdf_native_path, flagged)
     elif source.source_type == "pdf":
         native_path = _copy_pdf(source, output_dir, downloader=downloader)
@@ -580,6 +587,19 @@ def create_snapshot(
         ),
         encoding="utf-8",
     )
+    if pdf_native_path is not None:
+        with native_path.open("rb") as markdown, pdf_native_path.open("rb") as pdf:
+            source_sha256 = hashlib.file_digest(markdown, "sha256").hexdigest()
+            pdf_sha256 = hashlib.file_digest(pdf, "sha256").hexdigest()
+        atomic_json(inventory_audit_path, {
+            "schema_version": 1,
+            "source_id": source.source_id,
+            "source_sha256": source_sha256,
+            "pdf_sha256": pdf_sha256,
+            "pdf_page_count": pdf_page_count,
+            "selected_pages": flagged,
+            "shadow_addition_pages": shadow_additions,
+        })
     return IngestedSource(
         source,
         snapshot_path,
