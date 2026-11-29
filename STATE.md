@@ -32,7 +32,7 @@ deployment, production API adapter or client application exists.
 
 ## Recent Changes
 
-- 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the declared Task 14 flag change across CSV and XLSX. Summary-control planning uses the same upstream replay.
+- 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the declared Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-28: Integrated Task 12 with Task 14. The output guide (Markdown and PDF) now gives the adopted view codes (conventions v1.6) and states that `UNCERTAIN` alone is not flagged. A test fixture now sets checker answers before the review status is derived, as Task 14's validator requires.
 - 2026-11-27: Task 14 adopted the client's stance and evidence rules (conventions v1.6) and a review flag product rule: a flag means the checker or a gate doubts the result, and `UNCERTAIN` alone is informational. The six-document comparison went from 48.9% to 24.8% flagged in a no-model replay. Six client decisions remain unresolved. A second prompt attempt (14b) failed acceptance and was reverted.
 - 2026-11-27: Task 13 renders saved HTML sources to private PDFs so their figures can serve as paired visual evidence, and rejects blank renders.
