@@ -157,7 +157,7 @@ def test_review_flag_delta_requires_exact_output_and_client_cells(tmp_path, monk
     from openpyxl import load_workbook
 
     live, replayed = tmp_path / "old", tmp_path / "new"
-    expected = {replay.SOURCE_OUTPUT, replay.RESULT_OUTPUT}
+    expected = {replay.SOURCE_OUTPUT, replay.RESULT_OUTPUT, replay.PAGE_AUDIT}
     expected.update(f"{directory}/output-client.{extension}" for directory in replay.CLIENT_DIRS
                     for extension in ("csv", "xlsx"))
     monkeypatch.setattr(replay, "EXPECTED_LEGACY_FILES", expected)
@@ -179,6 +179,7 @@ def test_review_flag_delta_requires_exact_output_and_client_cells(tmp_path, monk
     if tamper == "missing":
         new[0]["review_flag"] = "review"
     for root, rows in ((live, old), (replayed, new)):
+        write_csv(root / replay.PAGE_AUDIT, replay.pagecheck.AUDIT_COLUMNS, [])
         for output in (replay.SOURCE_OUTPUT, replay.RESULT_OUTPUT):
             write_csv(root / output, tuple(target), rows, spreadsheet_safe=False)
         for directory in replay.CLIENT_DIRS:
