@@ -223,6 +223,22 @@ def call_parsed(
             "parser": f"{parser.__module__}.{parser.__qualname__}",
         }
         metadata["configuration_hash"] = content_hash(metadata["configuration"])
+        if context.visual_pdf is not None:
+            visual_pdf = context.visual_pdf
+            pdf_path = str(visual_pdf.pdf_path.resolve())
+            if pdf_path not in input_file_hashes:
+                raise ValueError("visual PDF must be included in the recorded input files")
+            # This CLI adapter passes a path in the prompt. Its output contains
+            # no reliable page-open events, including when rendering succeeds.
+            metadata["visual_pdf"] = {
+                "pdf_path": pdf_path,
+                "pdf_sha256": input_file_hashes[pdf_path],
+                "transport": "pdf_path",
+                "requested_pages": visual_pdf.requested_pages,
+                "page_scope_complete": visual_pdf.page_scope_complete,
+                "attached_pages": [],
+                "opened_pages": None,
+            }
     except (OSError, TypeError, ValueError) as exc:
         raise RecordingError(f"could not capture model-call inputs: {exc}") from exc
     runner = runner or _default_runner

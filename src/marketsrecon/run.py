@@ -36,9 +36,11 @@ from marketsrecon.llm import (
     parse_verdicts,
 )
 from marketsrecon import provenance, sharedevidence
+from marketsrecon.pagecheck import cited_pages
 from marketsrecon.recording import (
     RecordingContext,
     RecordingError,
+    VisualPdfRequest,
     atomic_json,
     jsonable,
     manifest_lines as recording_lines,
@@ -535,6 +537,10 @@ def analyze_source(
     candidate_factory = CandidateFactory()
     failures: list[FailureRecord] = []
     for chunk_number, chunk in enumerate(ingested.chunks):
+        visual_pdf = None
+        if _reads_pdf_pages(ingested, chunk):
+            pages = chunk.pages or tuple(page for page in cited_pages(chunk.locator) if page >= 1)
+            visual_pdf = VisualPdfRequest(Path(chunk.source_path), pages, bool(pages))
         template_vars = {
             "taxonomy": taxonomy_block,
             "brain_examples": brain_text,
@@ -554,7 +560,7 @@ def analyze_source(
                 template_vars=template_vars,
                 context=context.for_stage(
                     "analyze", source_id=source.source_id, chunk_id=chunk.chunk_id,
-                    input_files=(Path(chunk.source_path),),
+                    input_files=(Path(chunk.source_path),), visual_pdf=visual_pdf,
                 ),
             )
         except RecordingError:
@@ -648,6 +654,7 @@ def _check_candidates(
         "checker", source_id=source.source_id, chunk_id=None,
         upstream_lineage=(source.source_id,),
         input_files=(Path(native_source_path),) if native_source_path else (),
+        visual_pdf=None,
     )
     native_pdf = _native_pdf_path(native_source_path)
     inputs = {
@@ -681,6 +688,15 @@ def _check_candidates(
             for index, candidate in enumerate(candidates)
         ],
     }
+    if native_pdf is not None:
+        visual_scopes = [
+            candidate.cited_pages
+            for candidate, fields in zip(candidates, inputs["candidates"])
+            if fields["text_unverifiable_visual"] or fields.get("context_unreliable")
+        ]
+        if visual_scopes:
+            pages = tuple(dict.fromkeys(page for scope in visual_scopes for page in scope))
+            context = replace(context, visual_pdf=VisualPdfRequest(native_pdf, pages, all(visual_scopes)))
     try:
         result = call_parsed(
             CHECK_PROMPT,
@@ -981,14 +997,17 @@ def _make_quote_visual_verifier(
     context = require_context(context)
 
     def verifier(candidate: CandidateCall, source: SourceInfo, native_source_path: Path | None) -> str:
-        call_context = context.for_stage("visual_verifier", source_id=source.source_id, chunk_id=candidate.chunk_id,
-            input_files=((Path(native_source_path),) if native_source_path else ()))
         if stats is not None:
             stats["attempted"] = stats.get("attempted", 0) + 1
         if native_source_path is None or native_source_path.suffix.lower() != ".pdf":
             if stats is not None:
                 stats["absent"] = stats.get("absent", 0) + 1
             return "absent"
+        call_context = context.for_stage(
+            "visual_verifier", source_id=source.source_id, chunk_id=candidate.chunk_id,
+            input_files=(native_source_path,),
+            visual_pdf=VisualPdfRequest(native_source_path, candidate.cited_pages, bool(candidate.cited_pages)),
+        )
         inputs = {
             "source_id": source.source_id,
             "firm": source.firm,
@@ -1099,10 +1118,17 @@ def _resolve_groups(
     return groups, warnings
 
 
+def _paired_pdf_chunk(chunk: Chunk) -> bool:
+    return chunk.kind == "paired_pdf_pages" if chunk.kind else bool(pdf_chunk_pages(chunk.chunk_id))
+
+
+def _reads_pdf_pages(ingested: IngestedSource, chunk: Chunk) -> bool:
+    return ingested.source.source_type == "pdf" or ingested.printed_pdf or _paired_pdf_chunk(chunk)
+
+
 def _chunk_content(ingested: IngestedSource, chunk: Chunk) -> str:
     """Render the chunk the model must read: native PDF pages, or HTML text."""
-    paired_pdf = chunk.kind == "paired_pdf_pages" if chunk.kind else bool(pdf_chunk_pages(chunk.chunk_id))
-    if ingested.source.source_type == "pdf" or ingested.printed_pdf or paired_pdf:
+    if _reads_pdf_pages(ingested, chunk):
         pages = chunk.locator.replace("p.", "")
         capture_note = (
             f"(This PDF is a print-to-PDF capture of the web page at "
@@ -1110,7 +1136,7 @@ def _chunk_content(ingested: IngestedSource, chunk: Chunk) -> str:
             if ingested.printed_pdf
             else ""
         )
-        if paired_pdf:
+        if _paired_pdf_chunk(chunk):
             capture_note = (
                 "(These pages were flagged because the Markdown conversion of this "
                 "document may have lost their graphics: report the house ratings "

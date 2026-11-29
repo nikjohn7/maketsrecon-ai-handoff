@@ -25,6 +25,19 @@ class RecordingError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
+class VisualPdfRequest:
+    """PDF and explicit page references in a model request.
+
+    Page scope is incomplete when any instructed locator has no physical page
+    reference. The references record instructions, independently of delivery.
+    """
+
+    pdf_path: Path
+    requested_pages: tuple[int, ...]
+    page_scope_complete: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RecordingContext:
     run_id: str
     record_dir: Path
@@ -34,6 +47,7 @@ class RecordingContext:
     upstream_lineage: tuple[str, ...] = ()
     input_files: tuple[Path, ...] = ()
     invocation_id: str = field(default_factory=lambda: uuid4().hex)
+    visual_pdf: VisualPdfRequest | None = None
 
     def __post_init__(self) -> None:
         if not self.run_id.strip() or not self.stage.strip():

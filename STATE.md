@@ -14,7 +14,7 @@ column-read matches, merge/supersede/distinct lineage and recorded judgment
 references are produced at their decision points. Visual locator intake
 matches whole terms, and replay verifies the results timestamp against the
 file write time. All 11 model stages retain atomic attempt artifacts, with
-unknown usage left null. The unit suite passes 1,061 tests and 588 subtests.
+unknown usage left null. The unit suite passes 1,077 tests and 588 subtests.
 The 24 mandatory qv3 checks verify 199 artifacts and 32 documents in the
 unchanged POC, preserve the existing bounded
 225-row compatibility checks and fail visibly for missing/altered references.
@@ -33,6 +33,7 @@ deployment, production API adapter or client application exists.
 ## Recent Changes
 
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the declared Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
+- 2026-11-30: Task 16 deferred the 25% raster-area rule and phrase-coverage alternatives. Paired-PDF ingest records production selections and shadow additions, and visual attempts record request scope. An unrelated photograph triggered inclusion of an October holdout page with a scorecard stance marker absent from the Markdown. Agent page readings measured neither extraction recall nor final-output changes.
 - 2026-11-28: Integrated Task 12 with Task 14. The output guide (Markdown and PDF) now gives the adopted view codes (conventions v1.6) and states that `UNCERTAIN` alone is not flagged. A test fixture now sets checker answers before the review status is derived, as Task 14's validator requires.
 - 2026-11-27: Task 14 adopted the client's stance and evidence rules (conventions v1.6) and a review flag product rule: a flag means the checker or a gate doubts the result, and `UNCERTAIN` alone is informational. The six-document comparison went from 48.9% to 24.8% flagged in a no-model replay. Six client decisions remain unresolved. A second prompt attempt (14b) failed acceptance and was reverted.
 - 2026-11-27: Task 13 renders saved HTML sources to private PDFs so their figures can serve as paired visual evidence, and rejects blank renders.
@@ -48,6 +49,7 @@ deployment, production API adapter or client application exists.
 
 ## Next / Open
 
+- The 105-source audit in `tasks/16-pdf-inventory-coverage.md` needs a frozen page frame, confirmed delivery evidence and independent reviewers. Final-output comparison requires the separately authorized batch.
 - Task 15 is optional and can now run, since Task 14 has merged. The current 20-source limit blocks scheduling the 105-source run until the capacity check in `PRODUCT_PLAN.md` §15 passes.
 - The analyst action set and review organization remain undecided, so Task 10's action step and firm-grouping helpers are blocked.
 - Source CSVs and `source_records.json` are processing diagnostics, not a second authoritative result. The sidecar retains failed-companion group dates; final results retain the resulting precedence decision. Legacy CSV adapters remain for saved-output compatibility. Rebuild experimental results predating the raw-span version fix before using analyst targets.

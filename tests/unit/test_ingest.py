@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pdfplumber
@@ -1110,6 +1112,7 @@ class MarkdownIngestTest(unittest.TestCase):
             native = ingested.native_source_path.read_bytes()
             snapshot_text = ingested.snapshot_text_path.read_text(encoding="utf-8")
             meta = json.loads((work_dir / source.source_id / "ingest_meta.json").read_text(encoding="utf-8"))
+            self.assertFalse((work_dir / source.source_id / "pdf_inventory_audit.json").exists())
 
         self.assertEqual(self.BODY.encode("utf-8"), native)
         self.assertEqual("House View\n\nPublished 8 October 2026. We are overweight European equities.\n", snapshot_text)
@@ -1129,26 +1132,107 @@ class MarkdownIngestTest(unittest.TestCase):
                 local_path=doc, pdf_path=pdf,
             )
             work_dir = Path(temp_dir) / "work"
-            pdf_text = ("page text", 12, (5,), (12,), "")
+            pdf_text = ("page text", 13, (5,), (12,), "")
+            covered = "We are overweight European equities. " * 10
+            missing = "Forecasts improved markedly. " * 14
+            raster_box = {"x0": 0, "x1": 100, "top": 0, "bottom": 25}
+            one_eighth = dict(raster_box, x1=50)
+            overlapping_large_box = dict(raster_box, bottom=80)
+            page_specs = [
+                # Clipping makes the first box cover exactly 25% of the page.
+                (covered, [dict(raster_box, x0=-50, x1=50, bottom=50)]),
+                ("Chart 2", [raster_box]),
+                (covered, [dict(raster_box, x0=-100, x1=99)]),
+                (missing, []),
+                *[("Chart", [raster_box])] * 5,
+                # Overlapping boxes are counted by the existing capped sum.
+                ("Sparse text", [one_eighth, one_eighth]),
+                ("Important legal information\n" + covered, [dict(raster_box, bottom=100)]),
+                ("", [one_eighth]),
+                (covered, [overlapping_large_box, overlapping_large_box]),
+            ]
+            pages = [
+                SimpleNamespace(
+                    page_number=number, width=100, height=100, curves=[], lines=[], rects=[],
+                    images=images, extract_text=lambda content=text: content, close=lambda: None,
+                )
+                for number, (text, images) in enumerate(page_specs, start=1)
+            ]
             with patch("marketsrecon.ingest._extract_pdf_text", return_value=pdf_text), patch(
-                "marketsrecon.pdfinventory.flagged_pages", return_value=(2, 4, 5, 6, 7, 8, 9, 12)
-            ):
+                "marketsrecon.pdfinventory.pdfplumber.open"
+            ) as inventory_open:
+                inventory_open.return_value.__enter__.return_value.pages = pages
                 ingested = create_snapshot(source, work_dir)
-            meta = json.loads((work_dir / source.source_id / "ingest_meta.json").read_text(encoding="utf-8"))
+            source_dir = work_dir / source.source_id
+            inventory_open.assert_called_once_with(source_dir / pdf.name)
+            audit = json.loads((source_dir / "pdf_inventory_audit.json").read_text(encoding="utf-8"))
+            meta = json.loads((source_dir / "ingest_meta.json").read_text(encoding="utf-8"))
+            chunk_records = json.loads((source_dir / "chunks.json").read_text(encoding="utf-8"))
             pdf_snapshot = ingested.pdf_snapshot_text_path.read_text(encoding="utf-8")
+            expected_sha256 = hashlib.sha256(pdf.read_bytes()).hexdigest()
+            expected_source_sha256 = hashlib.sha256(doc.read_bytes()).hexdigest()
 
-        self.assertEqual(
-            ["char:0-75", "pdf:p2-2", "pdf:p4-8", "pdf:p9-9", "pdf:p12-12"],
-            [c.chunk_id for c in ingested.chunks],
-        )
+        expected_chunk_ids = ["char:0-75", "pdf:p2-2", "pdf:p4-8", "pdf:p9-9", "pdf:p12-12"]
+        self.assertEqual(expected_chunk_ids, [c.chunk_id for c in ingested.chunks])
+        self.assertEqual(expected_chunk_ids, [record["chunk_id"] for record in chunk_records])
         self.assertEqual("p.4-8", ingested.chunks[2].locator)
         self.assertEqual(work_dir / source.source_id / "house-view.pdf", ingested.chunks[1].source_path)
         self.assertEqual("page text", pdf_snapshot)
         # PDF page issues stay off the source-level (Markdown) fields.
         self.assertEqual(((), ()), (ingested.scrambled_pages, ingested.ocr_pages))
         self.assertEqual(((5,), (12,)), (ingested.pdf_scrambled_pages, ingested.pdf_ocr_pages))
-        self.assertEqual(12, meta["pdf_page_count"])
+        self.assertEqual(13, meta["pdf_page_count"])
         self.assertEqual([2, 4, 5, 6, 7, 8, 9, 12], meta["flagged_pages"])
+        self.assertNotIn("shadow_addition_pages", meta)
+        self.assertEqual({
+            "schema_version": 1,
+            "source_id": source.source_id,
+            "source_sha256": expected_source_sha256,
+            "pdf_sha256": expected_sha256,
+            "pdf_page_count": 13,
+            "selected_pages": meta["flagged_pages"],
+            "shadow_addition_pages": [1, 10, 13],
+        }, audit)
+
+    def test_paired_pdf_inventory_records_empty_selection(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            doc = root / "outlook.md"
+            doc.write_text(self.BODY, encoding="utf-8")
+            source = SourceRecord(
+                source_id="outlook", firm="Synthetic Firm", date="", source="Outlook",
+                url="", resolved_url="", source_type="md", local_path=doc, pdf_path=FIXTURE_PRINTED_PDF,
+            )
+            with patch("marketsrecon.ingest._ocr_pdf_pages", return_value=({}, "")):
+                ingested = create_snapshot(source, root / "work")
+            audit_path = ingested.native_source_path.parent / "pdf_inventory_audit.json"
+            audit = json.loads(audit_path.read_text(encoding="utf-8"))
+            create_snapshot(replace(source, pdf_path=None), root / "work")
+            self.assertFalse(audit_path.exists())
+
+        self.assertEqual(1, audit["pdf_page_count"])
+        self.assertEqual([], audit["selected_pages"])
+        self.assertEqual([], audit["shadow_addition_pages"])
+        self.assertEqual(["char:0-75"], [chunk.chunk_id for chunk in ingested.chunks])
+
+    def test_failed_paired_pdf_ingest_invalidates_previous_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            doc = root / "outlook.md"
+            doc.write_text(self.BODY, encoding="utf-8")
+            source = SourceRecord(
+                source_id="outlook", firm="Synthetic Firm", date="", source="Outlook",
+                url="", resolved_url="", source_type="md", local_path=doc, pdf_path=FIXTURE_PRINTED_PDF,
+            )
+            work_dir = root / "work"
+            with patch("marketsrecon.ingest._ocr_pdf_pages", return_value=({}, "")):
+                create_snapshot(source, work_dir)
+            audit_path = work_dir / source.source_id / "pdf_inventory_audit.json"
+            self.assertTrue(audit_path.is_file())
+
+            with self.assertRaises(FileNotFoundError):
+                create_snapshot(replace(source, pdf_path=root / "missing.pdf"), work_dir)
+            self.assertFalse(audit_path.exists())
 
 
 if __name__ == "__main__":
