@@ -15,7 +15,8 @@ from marketsrecon.assemble import (
     validation_key,
     write_run_outputs,
 )
-from marketsrecon.confidence import evidence_context, evidence_passes
+from marketsrecon.checker_sources import paragraph_bounds, pdf_passages, text_passages, with_peer_passages
+from marketsrecon.confidence import evidence_passes
 from marketsrecon.ingest import (
     IngestedSource,
     Chunk,
@@ -263,17 +264,13 @@ def run_pipeline(
             if ingested.pdf_snapshot_text_path is not None
             else ""
         )
-        pdf_page_spans = (
-            _pdf_page_spans(
-                pdf_text,
-                _pdf_page_texts(ingested.pdf_native_path),
-                frozenset(ingested.pdf_ocr_pages),
-            )
+        paired_pdf_pages = (
+            _pdf_page_texts(ingested.pdf_native_path)
             if ingested.pdf_native_path is not None
-            and any(chunk.kind == "paired_pdf_pages" if chunk.kind else bool(pdf_chunk_pages(chunk.chunk_id))
-                    for chunk in ingested.chunks)
+            and any(_paired_pdf_chunk(chunk) for chunk in ingested.chunks)
             else None
         )
+        pdf_page_spans = _pdf_page_spans(pdf_text, paired_pdf_pages, frozenset(ingested.pdf_ocr_pages))
         pdf_chunk_texts: dict[str, str] = {}
         for chunk in ingested.chunks:
             chunk_pages = (chunk.pages if chunk.kind == "paired_pdf_pages" else
@@ -335,11 +332,9 @@ def run_pipeline(
             document_version_id=document.document_version_id,
             document_record=document, processing_id=processing.processing_id,
         )
-        # The source's rolling memory is complete once every chunk is analyzed;
-        # it seeds the group ledger (grouped sources) and is handed to the
-        # checker as whole-file context for this same source.
-        source_memory = (work_dir / source.source_id / "memory.md").read_text(encoding="utf-8")
         if group_id:
+            # Only companion extractors use the completed rolling ledger.
+            source_memory = (work_dir / source.source_id / "memory.md").read_text(encoding="utf-8")
             group_ledgers[group_id] = (
                 "\n## Companion document already analyzed in this grouped source set\n"
                 "Report this document's own stances normally - corroboration and\n"
@@ -356,34 +351,39 @@ def run_pipeline(
                 snapshot_text=snapshot_text,
                 visual_pages=source_visual_pages,
             )
-            pdf_context = None
+            native_pdf = _native_pdf_path(ingested.pdf_native_path or ingested.native_source_path)
             if ingested.pdf_native_path is not None:
                 visual_unverified |= _pdf_visual_unverified_candidate_indexes(
                     candidates, chunk_texts=pdf_chunk_texts, visual_pages=visual_pages
                 )
-                pdf_context = (
-                    pdf_chunk_texts,
-                    frozenset(ingested.pdf_scrambled_pages),
-                    frozenset(ingested.pdf_ocr_pages),
-                )
+                allowed_pages = {page for chunk in ingested.chunks if _paired_pdf_chunk(chunk)
+                                 for page in chunk.pages or pdf_chunk_pages(chunk.chunk_id)}
+                degraded_pages = set(ingested.pdf_scrambled_pages) | set(ingested.pdf_ocr_pages)
+                page_texts = paired_pdf_pages
+            elif native_pdf is not None:
+                allowed_pages = set(range(1, (ingested.page_count or 0) + 1))
+                degraded_pages = set(ingested.scrambled_pages) | set(ingested.ocr_pages)
+                page_texts = _pdf_page_texts(native_pdf)
+            else:
+                allowed_pages, degraded_pages, page_texts = set(), set(), None
+            readable_pdf_pages = {
+                page: text for page, text in enumerate(page_texts or (), start=1)
+                if text and page in allowed_pages and page not in degraded_pages
+            }
             source_verdicts, checker_failure = _check_candidates(
                 source,
                 candidates,
-                memory_text=source_memory,
                 conventions=conventions,
                 engine=checker_engine,
                 model=checker_model,
                 effort=checker_effort,
                 runner=runner, context=context, source_work_dir=Path(work_dir) / source.source_id,
-                # A paired PDF is the page image the checker can open; only
-                # `pdf:` candidates are routed to it (pdf_context).
                 native_source_path=ingested.pdf_native_path or ingested.native_source_path,
                 visual_unverified=visual_unverified,
                 checker_context=checker_context,
                 snapshot_text=snapshot_text,
-                scrambled_pages=frozenset(scrambled_pages.get(source.source_id, set())),
-                ocr_pages=frozenset(ocr_pages.get(source.source_id, set())),
-                pdf_context=pdf_context,
+                snapshot_path=ingested.snapshot_text_path,
+                pdf_page_texts=readable_pdf_pages,
                 attempt_ref_sink=checker_attempts,
             )
             verdicts.update(
@@ -465,7 +465,7 @@ def run_pipeline(
         "model": model,
         "effort": effort,
         "checker": f"{checker_engine}/{checker_model}/{checker_effort}",
-        "checker context": "on" if checker_context else "off",
+        "checker context": f"source excerpts (up to {6 if checker_context else 3} related)",
         "arbiter": f"{arbiter_engine}/{arbiter_model}/{arbiter_effort}",
         "quote visual verifier": (
             f"{quote_visual_engine}/{quote_visual_model}/{quote_visual_effort}"
@@ -611,7 +611,6 @@ def _check_candidates(
     source,
     candidates: list[CandidateCall],
     *,
-    memory_text: str = "",
     conventions: str = "",
     engine: str,
     model: str | None,
@@ -623,80 +622,160 @@ def _check_candidates(
     visual_unverified: set[int] | None = None,
     checker_context: bool = False,
     snapshot_text: str = "",
-    scrambled_pages: frozenset[int] = frozenset(),
-    ocr_pages: frozenset[int] = frozenset(),
-    pdf_context: tuple[dict[str, str], frozenset[int], frozenset[int]] | None = None,
+    snapshot_path: Path | None = None,
+    pdf_page_texts: dict[int, str] | None = None,
     attempt_ref_sink: dict[str, tuple[str, int] | None] | None = None,
 ) -> tuple[dict[int, CheckVerdict], FailureRecord | None]:
-    """One second-reader call for all of a source's candidates.
-
-    Returns {local candidate index: verdict}. A failed checker call returns no
-    verdicts plus a failure record - candidates then proceed capped and
-    flagged for review, never silently promoted.
-
-    memory_text is the source's complete rolling memory (the same ledger built
-    during analyze). It is injected as whole-file context so the checker can see
-    whether a candidate is corroborated or contradicted elsewhere in the file -
-    but it never relaxes the per-candidate evidence bar (the prompt says so).
-
-    When checker_context is on, each candidate is deterministically routed
-    (src/confidence.evidence_context) to either a text context window
-    (`evidence_context`) or a visual fallback (`context_unreliable: true`,
-    reusing native_source_path + the cited page). Routing never fails a run or
-    blocks a candidate.
-
-    pdf_context is ({`pdf:` chunk id: that chunk's PDF page text}, scrambled
-    pages, OCR pages) for a Markdown source
-    with a paired PDF: `pdf:` candidates are routed on it with the PDF page
-    image, Markdown candidates on the Markdown text with no page image.
-    """
-    context = require_context(context).for_stage(
-        "checker", source_id=source.source_id, chunk_id=None,
-        upstream_lineage=(source.source_id,),
-        input_files=(Path(native_source_path),) if native_source_path else (),
-        visual_pdf=None,
-    )
+    """Check proposed calls against located passages or the cited PDF pages."""
     native_pdf = _native_pdf_path(native_source_path)
+    paragraphs = paragraph_bounds(snapshot_text)
+    related_limit = 6 if checker_context else 3
+    fields = [
+        _checker_candidate_fields(
+            index, candidate, snapshot_text, paragraphs, pdf_page_texts or {},
+            native_pdf_available=native_pdf is not None,
+            visual_unverified=index in (visual_unverified or ()),
+            related_limit=related_limit,
+        )
+        for index, candidate in enumerate(candidates)
+    ]
+    _add_peer_passages(candidates, fields, related_limit=related_limit)
+    visual_scopes = [
+        (tuple(item["source_pdf_pages"]), set(candidate.cited_pages))
+        for candidate, item in zip(candidates, fields)
+        if item.get("context_unreliable") or item["text_unverifiable_visual"]
+    ]
+    pages = tuple(dict.fromkeys(page for scope, _ in visual_scopes for page in scope))
+    visual = None
+    if native_pdf is not None and visual_scopes:
+        complete = all(scope and set(scope) == cited for scope, cited in visual_scopes)
+        visual = VisualPdfRequest(native_pdf, pages, complete)
+    input_files = tuple(dict.fromkeys(
+        Path(path) for path in (native_source_path, snapshot_path) if path is not None
+    ))
     inputs = {
         "source_id": source.source_id,
         "firm": source.firm,
         "source_title": source.source,
-        "native_source_path": str(native_source_path) if native_source_path else "",
-        "candidates": [
-            {
-                "index": index,
-                "sub_asset_raw": candidate.sub_asset_raw,
-                "sub_asset_class": candidate.sub_asset_class,
-                "view": candidate.view,
-                "call_language": candidate.call_language,
-                "evidence_kind": candidate.evidence_kind,
-                "evidence_quote": candidate.evidence_quote,
-                "locator": candidate.locator,
-                "reasoning": candidate.reasoning,
-                "basis": candidate.basis,
-                "text_unverifiable_visual": index in (visual_unverified or set()),
-                **_candidate_context_fields(
-                    candidate,
-                    enabled=checker_context,
-                    snapshot_text=snapshot_text,
-                    scrambled_pages=scrambled_pages,
-                    ocr_pages=ocr_pages,
-                    native_pdf_available=native_pdf is not None,
-                    pdf_context=pdf_context,
-                ),
-            }
-            for index, candidate in enumerate(candidates)
-        ],
+        "native_source_path": str(native_pdf) if pages else "",
+        "candidates": fields,
     }
-    if native_pdf is not None:
-        visual_scopes = [
-            candidate.cited_pages
-            for candidate, fields in zip(candidates, inputs["candidates"])
-            if fields["text_unverifiable_visual"] or fields.get("context_unreliable")
+    return _run_checker(
+        source.source_id, inputs, template_vars={"conventions": conventions},
+        engine=engine, model=model, effort=effort, runner=runner, context=context,
+        source_work_dir=source_work_dir, input_files=input_files, visual=visual,
+        attempt_ref_sink=attempt_ref_sink,
+    )
+
+
+def _candidate_chunk_pages(candidate: CandidateCall) -> tuple[int, ...]:
+    """The PDF pages a candidate's chunk read; empty for a text chunk."""
+    chunk_pages = candidate.chunk_pages or pdf_chunk_pages(candidate.chunk_id)
+    if not chunk_pages and candidate.chunk_kind is None and re.fullmatch(r"p\d+-\d+", candidate.chunk_id):
+        chunk_pages = pdf_chunk_pages("pdf:" + candidate.chunk_id)
+    return tuple(chunk_pages)
+
+
+def _add_peer_passages(candidates: list[CandidateCall], fields: list[dict], *, related_limit: int) -> None:
+    """Show each call the located source text behind the source's other calls
+    on the same leaf, so support or contradiction phrased in other words is
+    not lost to word matching. Only located primaries are shared: an unlocated
+    quote's fallback window is not evidence. Text and PDF-page evidence stay
+    separate, as for word-matched passages. A cited page whose quote was not
+    located keeps the page image as its only evidence."""
+    text_route = [not _candidate_chunk_pages(candidate) for candidate in candidates]
+    located = [
+        [passage for passage in item["source_passages"] if passage["role"] == "primary"]
+        if item["source_quote_located"] else []
+        for item in fields
+    ]
+    for index, (candidate, item) in enumerate(zip(candidates, fields)):
+        peers = [
+            passage
+            for other_index, other in enumerate(candidates)
+            if other_index != index and other.sub_asset_class == candidate.sub_asset_class
+            and text_route[other_index] == text_route[index]
+            for passage in located[other_index]
         ]
-        if visual_scopes:
-            pages = tuple(dict.fromkeys(page for scope in visual_scopes for page in scope))
-            context = replace(context, visual_pdf=VisualPdfRequest(native_pdf, pages, all(visual_scopes)))
+        if not peers:
+            continue
+        excluded = frozenset(
+            f"p. {page}" for page in candidate.cited_pages
+        ) if not item["source_quote_located"] else frozenset()
+        item["source_passages"] = with_peer_passages(
+            item["source_passages"], peers, related_limit=related_limit, excluded_locators=excluded,
+        )
+
+
+def _checker_candidate_fields(
+    index: int,
+    candidate: CandidateCall,
+    snapshot: str,
+    paragraphs: list[tuple[int, int]],
+    pdf_page_texts: dict[int, str],
+    *,
+    native_pdf_available: bool,
+    visual_unverified: bool,
+    related_limit: int,
+) -> dict:
+    fields = {
+        "index": index,
+        "sub_asset_raw": candidate.sub_asset_raw,
+        "sub_asset_class": candidate.sub_asset_class,
+        "view": candidate.view,
+        "call_language": candidate.call_language,
+        "evidence_kind": candidate.evidence_kind,
+        "evidence_quote": candidate.evidence_quote,
+        "locator": candidate.locator,
+        "basis": candidate.basis,
+        "source_chunk_id": candidate.chunk_id,
+        "text_unverifiable_visual": visual_unverified,
+        "source_passages": [],
+        "source_pdf_pages": [],
+        "source_quote_located": False,
+    }
+    chunk_pages = _candidate_chunk_pages(candidate)
+    if not chunk_pages:
+        fields["source_passages"], fields["source_quote_located"] = text_passages(
+            candidate, snapshot, paragraphs, related_limit=related_limit,
+        )
+        return fields
+    cited_scope = candidate.cited_pages if set(candidate.cited_pages).issubset(chunk_pages) else ()
+    prose_scope = ()
+    if (candidate.evidence_kind == "prose" and not visual_unverified
+            and set(cited_scope) == set(candidate.cited_pages)
+            and all(page in pdf_page_texts for page in cited_scope)):
+        prose_scope = cited_scope
+    fields["source_passages"], fields["source_quote_located"] = pdf_passages(
+        candidate, pdf_page_texts, prose_scope, related_limit=related_limit,
+    )
+    if not fields["source_quote_located"]:
+        fields["context_unreliable"] = True
+        if native_pdf_available:
+            fields["source_pdf_pages"] = cited_scope
+    return fields
+
+
+def _run_checker(
+    source_id: str,
+    inputs: dict,
+    *,
+    template_vars: dict[str, str],
+    engine: str,
+    model: str | None,
+    effort: str | None,
+    runner,
+    context: RecordingContext | None,
+    source_work_dir: Path | None,
+    input_files: tuple[Path, ...],
+    visual: VisualPdfRequest | None,
+    attempt_ref_sink: dict[str, tuple[str, int] | None] | None,
+) -> tuple[dict[int, CheckVerdict], FailureRecord | None]:
+    """Record checker attempts and return verdicts for submitted candidates."""
+    context = require_context(context).for_stage(
+        "checker", source_id=source_id, chunk_id=None,
+        upstream_lineage=(source_id,), input_files=input_files, visual_pdf=visual,
+    )
     try:
         result = call_parsed(
             CHECK_PROMPT,
@@ -705,22 +784,22 @@ def _check_candidates(
             model=model,
             effort=effort,
             runner=runner,
-            template_vars={"conventions": conventions, "memory": memory_text},
+            template_vars=template_vars,
             parser=parse_verdicts, context=context,
         )
     except RecordingError:
         raise
     except CHUNK_CALL_ERRORS as exc:
         if attempt_ref_sink is not None:
-            attempt_ref_sink[source.source_id] = model_attempt(getattr(exc, "record_paths", ()))
+            attempt_ref_sink[source_id] = model_attempt(getattr(exc, "record_paths", ()))
         failure = FailureRecord.from_chunk(
-            "checker_error", str(exc)[:300], source.source_id, "checker"
+            "checker_error", str(exc)[:300], source_id, "checker"
         )
         return {}, failure
     if attempt_ref_sink is not None:
-        attempt_ref_sink[source.source_id] = model_attempt(result.record_paths)
+        attempt_ref_sink[source_id] = model_attempt(result.record_paths)
     atomic_json(
-        (source_work_dir or context.record_dir.parent / source.source_id) / "checker-verdicts.json",
+        (source_work_dir or context.record_dir.parent / source_id) / "checker-verdicts.json",
         {
             "verdicts": jsonable(result.payload),
             "raw_response": result.raw_response,
@@ -730,7 +809,7 @@ def _check_candidates(
     verdict_map = {
         verdict.index: replace(verdict, model_attempt=model_attempt(result.record_paths))
         for verdict in result.payload
-        if 0 <= verdict.index < len(candidates)
+        if 0 <= verdict.index < len(inputs["candidates"])
     }
     return verdict_map, None
 
@@ -776,8 +855,7 @@ def _pdf_visual_unverified_candidate_indexes(
 
 
 def _pdf_page_texts(pdf_path: str | Path | None) -> list[str] | None:
-    """Per-page pdfplumber text of a paired PDF (the same extraction ingest
-    joins into the PDF snapshot), or None when the file cannot be read."""
+    """Read physical-page text using the same PDF extraction as ingest."""
     if pdf_path is None:
         return None
     try:
@@ -849,27 +927,6 @@ def _pdf_chunk_text(
     return pdf_text[start:end]
 
 
-def _candidate_context_fields(
-    candidate: CandidateCall,
-    *,
-    pdf_context: tuple[dict[str, str], frozenset[int], frozenset[int]] | None,
-    native_pdf_available: bool,
-    **fields,
-) -> dict[str, object]:
-    """_context_fields on the candidate's own route when a paired PDF is in play."""
-    if pdf_context is None:
-        return _context_fields(candidate, native_pdf_available=native_pdf_available, **fields)
-    if pdf_chunk_pages(candidate.chunk_id):
-        chunk_texts, scrambled, ocr = pdf_context
-        fields.update(
-            snapshot_text=chunk_texts.get(candidate.chunk_id, ""),
-            scrambled_pages=scrambled,
-            ocr_pages=ocr,
-        )
-        return _context_fields(candidate, native_pdf_available=native_pdf_available, **fields)
-    return _context_fields(candidate, native_pdf_available=False, **fields)
-
-
 def _native_pdf_path(native_source_path: str | Path | None) -> Path | None:
     """The native source path when it is a PDF a checker can open a page image
     from, else None (a visual fallback needs a page image)."""
@@ -877,37 +934,6 @@ def _native_pdf_path(native_source_path: str | Path | None) -> Path | None:
         return None
     path = Path(native_source_path)
     return path if path.suffix.lower() == ".pdf" else None
-
-
-def _context_fields(
-    candidate: CandidateCall,
-    *,
-    enabled: bool,
-    snapshot_text: str,
-    scrambled_pages: frozenset[int],
-    ocr_pages: frozenset[int],
-    native_pdf_available: bool,
-) -> dict[str, object]:
-    """The candidate's evidence-context fields for the checker input.
-
-    Empty (no fields) unless --checker-context is on. A CLEAN route adds
-    `evidence_context` (the text window); a DEGRADED route adds
-    `context_unreliable: true` - but only when there is a PDF page image to open
-    (native PDF present and a cited page), otherwise nothing is attached and the
-    candidate is judged exactly as today. Never raises."""
-    if not enabled:
-        return {}
-    context = evidence_context(
-        candidate,
-        snapshot_text,
-        scrambled_pages=scrambled_pages,
-        ocr_pages=ocr_pages,
-    )
-    if context.route == "clean" and context.text:
-        return {"evidence_context": context.text}
-    if context.route == "degraded" and native_pdf_available and context.cited_page is not None:
-        return {"context_unreliable": True}
-    return {}
 
 
 def _make_arbiter(
@@ -1268,10 +1294,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--checker-context",
         action="store_true",
-        help="attach a deterministically routed evidence-context window to each "
-        "checked candidate: the quote's surrounding paragraphs on a clean page, "
-        "or a visual-fallback flag on a scrambled/OCR/subsequence page (opt-in; "
-        "off by default pending A/B validation)",
+        help="include up to six additional same-asset source passages per "
+        "candidate (default three); quoted source context is always checked",
     )
     parser.add_argument(
         "--arbiter-engine",
