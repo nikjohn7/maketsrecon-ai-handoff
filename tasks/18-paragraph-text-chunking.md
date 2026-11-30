@@ -1,8 +1,8 @@
 # Task 18 — Paragraph-boundary text chunking
 
-Status — Implemented and verified on a local Task 18 branch based on
-`35f4368`. Rebase and integrated verification await the source-grounded
-checker on `main`. The live comparison is unexecuted and awaits separate
+Status — Paragraph chunking and the source-grounded checker are integrated and
+verified on `task/18-paragraph-text-chunking`, based on the merged Task 17
+checker at `e284a00`. The live comparison is unexecuted and awaits separate
 authorization.
 
 ## Scope
@@ -15,12 +15,27 @@ Chunk IDs, locators and context ranges use half-open character offsets in the
 captured text snapshot. A call requires evidence in the current chunk.
 Preserve PDF page selection, PDF reads, locked taxonomy, and deterministic scoring.
 
+The checker locates prose and formatted table or visual evidence in the
+current captured text. The checker may receive a proposal whose prose quote is
+outside the current chunk with `source_quote_located=false`. The assembler
+rejects the unsupported quote as `quote_not_found` before the checker verdict
+can affect the result.
+
+Carried headings and the previous paragraph are marked related context in
+the checker request. A long previous paragraph supplies its last 600
+characters with its original snapshot offsets. The related budget remains
+three excerpts by default and six with `--checker-context`. When slots are
+tight, the nearest governing heading, previous paragraph and an eligible
+same-leaf peer take priority over broader ancestors. Extraction keeps the
+full governing heading path available in its chunk context.
+
 ## Dependencies
 
 - Start the branch from `main` after the corrected-control replay fix. The fix
   merged as `4f8b2e4` and is in the starting commit `35f4368`.
-- Rebase after the source-grounded checker merges. Review its passage lookup and
-  checker input alongside the new chunk evidence gate, then rerun the gates below.
+- The source-grounded checker merged and Task 18 rebased onto `e284a00`.
+  Independent review checked passage lookup, peer context, and current-chunk
+  evidence validation on the rebased branch.
 - Complete the checker-only comparison before scheduling the chunking comparison.
   Get explicit approval of its inputs, model settings, budget, launch limits, and
   private output location before any live calls.
@@ -54,10 +69,9 @@ approved Task 04 `20261028-corrected01` directory. Keep both references read-onl
 
 ### Pre-checker branch evidence
 
-- The source and replay changes are in `58d8a5d`. The analyze prompt and hash
-  updates are in `7fba5be`. Both commits are local. The checker integration
-  was exercised separately in a disposable preview and remains pending on the
-  delivery branch.
+- The first delivery verified the source and replay changes at `58d8a5d`
+  and the analyze prompt and hash updates at `7fba5be`. The checker
+  integration was first exercised in a disposable preview.
 - The seed asset and current hash check passed. The full acceptance wrapper
   above exited 0 on delivery revision `7a99a9d`, with host permissions for
   the two offline Chromium tests whose launch the shell sandbox denied.
@@ -76,8 +90,6 @@ approved Task 04 `20261028-corrected01` directory. Keep both references read-onl
   calls. The preview located duplicates and formatted evidence in the current
   raw text and supplied carried headings and the previous paragraph as bounded
   related context.
-  The reviewed patch [marketsrecon-paragraph-checker-integration.patch](/private/tmp/marketsrecon-paragraph-checker-integration.patch)
-  was first checked against a disposable copy of the checker draft.
 
 ### Combined checkout at the Task 17 tip
 
@@ -91,8 +103,33 @@ approved Task 04 `20261028-corrected01` directory. Keep both references read-onl
 - The strict corrected-control replay above matched 42 recorded requests,
   configurations and judgments with zero model calls. It validated 101
   results, 99 failures and nine projections. The control and POC were unchanged.
-- The delivery branch still awaits the local `main` fast-forward and Task 18
-  rebase. Repeat the integrated checks on the rebased branch.
+
+### Rebased checker integration
+
+Commit `2744606` adds original-snapshot quote lookup, marked carry and heading
+passages, and their allocation alongside same-leaf peers. Fake-runner tests
+verified exact offsets, the default and expanded related budgets, and
+rejection of carried-only quotes. Independent review passed.
+
+```sh
+.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_paragraph_evidence.py tests/unit/test_run.py tests/unit/test_visual_pdf_recording.py
+env PYTHONPATH=src /Users/nikhil/Documents/nik-coding/marketsRecon/product/.venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc /Users/nikhil/Documents/nik-coding/marketsRecon/product/.venv/bin/python -B scripts/check_qv3_acceptance.py
+env PYTHONPATH=src /Users/nikhil/Documents/nik-coding/marketsRecon/product/.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+```
+
+- Focused tests passed 98 tests and two subtests. The seed asset check
+  verified all 15 pins.
+- The full wrapper exited 0. The unit suite passed 1,126 tests and 588
+  subtests in 50.77 seconds. All 24 qv3 checks passed in 118.39 seconds.
+  Both negative fixture gates passed. The wrapper reported zero metadata
+  changes in product or POC and reverified 199 artifacts and 32 intake
+  documents.
+- Strict corrected-control replay matched 42 recorded requests,
+  configurations and judgments. It reproduced 49 parsed replays, checked
+  19 legacy upstream files and nine projections, and validated 101 results
+  and 99 failures. The control and POC were unchanged. Verification made
+  zero model calls.
 
 ## Old-versus-new extraction comparison
 
