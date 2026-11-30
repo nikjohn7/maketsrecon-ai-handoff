@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from functools import partial
 
-from marketsrecon.confidence import EVIDENCE_CONTEXT_CHAR_CAP, normalize_quote_text
+from marketsrecon.confidence import (
+    EVIDENCE_CONTEXT_CHAR_CAP,
+    artifact_quote_locations,
+    find_text_quote,
+    normalize_artifact_text,
+    normalize_quote_text,
+)
 from marketsrecon.confidence import _paragraphs as paragraph_bounds
 from marketsrecon.schemas import CandidateCall
 
@@ -12,6 +20,9 @@ from marketsrecon.schemas import CandidateCall
 _TEXT_CHUNK = re.compile(r"char:(\d+)-(\d+)")
 _ASSET_WORD = re.compile(r"[^\W_]+")
 _OTHER_PASSAGE_CHAR_CAP = 600
+_CHUNK_HEADING = "chunk_start_heading"
+_PREVIOUS_PARAGRAPH = "previous_chunk_paragraph"
+_normalize_paragraph_quote = partial(normalize_quote_text, preserve_tokens=True)
 
 
 def _normalized_location(text: str, quote: str, start: int, end: int) -> tuple[int, int] | None:
@@ -37,9 +48,12 @@ def _normalized_location(text: str, quote: str, start: int, end: int) -> tuple[i
 
 
 def _locate_spans(
-    text: str, spans: tuple[str, ...], start: int, end: int
+    text: str, spans: tuple[str, ...], start: int, end: int, *, preserve_tokens: bool = False,
 ) -> list[tuple[int, int]]:
     """Locate the proposed spans in order without substituting text from elsewhere."""
+    if preserve_tokens:
+        raw_matches = _locate_text_spans(text, spans, start, end, normalized=False)
+        return raw_matches or _locate_text_spans(text, spans, start, end, normalized=True)
     cursor = start
     matches = []
     for raw_span in spans:
@@ -58,6 +72,85 @@ def _locate_spans(
                 return []
             position, cursor = located
         matches.append((position, cursor))
+    return matches
+
+
+def _locate_text_spans(
+    text: str, spans: tuple[str, ...], start: int, end: int, *, normalized: bool,
+) -> list[tuple[int, int]]:
+    cursor = start
+    matches = []
+    for raw_span in spans:
+        span = raw_span.strip()
+        if normalized:
+            span = normalize_quote_text(span, preserve_tokens=True)
+            located = _normalized_text_location(text, span, cursor, end)
+            if located is None:
+                return []
+            position, cursor = located
+        else:
+            position = find_text_quote(text, span, cursor, end)
+            if position < 0:
+                return []
+            cursor = position + len(span)
+        matches.append((position, cursor))
+    return matches
+
+
+def _normalized_text_location(text: str, quote: str, start: int, end: int) -> tuple[int, int] | None:
+    """Locate a whole-token normalized match and recover its raw offsets."""
+    normalized = _normalize_paragraph_quote(text[start:end])
+    position = find_text_quote(normalized, quote)
+    if position < 0:
+        return None
+    return _raw_location(text, start, end, normalized, position, position + len(quote), _normalize_paragraph_quote)
+
+
+def _raw_location(
+    text: str, start: int, end: int, normalized: str, position: int, target_end: int,
+    normalize: Callable[[str], str],
+) -> tuple[int, int] | None:
+    quote = normalized[position:target_end]
+    match_start = _prefix_at_normalized_offset(text, start, end, position + 1, normalize) - 1
+    match_end = _prefix_at_normalized_offset(text, start, end, target_end, normalize)
+    if normalize(text[match_start:match_end]) == quote:
+        return match_start, match_end
+
+    # A combining character can change the final normalized character
+    # without changing the prefix's normalized length.
+    if target_end < len(normalized):
+        match_end = _prefix_at_normalized_offset(text, start, end, target_end + 1, normalize) - 1
+    else:
+        match_end = end
+    match_end = match_start + len(text[match_start:match_end].rstrip())
+    if normalize(text[match_start:match_end]) != quote:
+        return None
+    return match_start, match_end
+
+
+def _prefix_at_normalized_offset(
+    text: str, start: int, end: int, target: int, normalize: Callable[[str], str],
+) -> int:
+    low, high = start, end
+    while low < high:
+        middle = (low + high) // 2
+        if len(normalize(text[start:middle])) >= target:
+            high = middle
+        else:
+            low = middle + 1
+    return low
+
+
+def _locate_artifact_spans(
+    text: str, spans: tuple[str, ...], start: int, end: int,
+) -> list[tuple[int, int]]:
+    normalized = normalize_artifact_text(text[start:end])
+    matches = []
+    for left, right in artifact_quote_locations(normalized, spans):
+        mapped = _raw_location(text, start, end, normalized, left, right, normalize_artifact_text)
+        if mapped is None:
+            return []
+        matches.append(mapped)
     return matches
 
 
@@ -149,6 +242,8 @@ def text_passages(
     paragraphs: list[tuple[int, int]],
     *,
     related_limit: int,
+    heading_spans: tuple[tuple[int, int], ...] = (),
+    carry_span: tuple[int, int] | None = None,
 ) -> tuple[list[dict[str, str]], bool]:
     """Locate the quote in its analyzed chunk and select nearby and same-asset text."""
     start, end = candidate.chunk_char_start, candidate.chunk_char_end
@@ -160,7 +255,12 @@ def text_passages(
         end = min(end, len(snapshot))
     if not 0 <= start < end <= len(snapshot):
         return [], False
-    matches = _locate_spans(snapshot, candidate.evidence_spans, start, end)
+    if candidate.paragraph_chunk and candidate.evidence_kind != "prose":
+        matches = _locate_artifact_spans(snapshot, candidate.evidence_spans, start, end)
+    else:
+        matches = _locate_spans(
+            snapshot, candidate.evidence_spans, start, end, preserve_tokens=candidate.paragraph_chunk,
+        )
     windows = _local_passages(paragraphs, matches)
     if not windows:
         windows = [(start, min(end, start + EVIDENCE_CONTEXT_CHAR_CAP))]
@@ -172,16 +272,51 @@ def text_passages(
         adjacent.append((leftmost, start))
     if end < rightmost:
         adjacent.append((end, rightmost))
-    matches_elsewhere = list(_related_passages(snapshot, paragraphs, windows, _asset_pattern(candidate)))
-    related = adjacent + _sample_related(matches_elsewhere, related_limit - len(adjacent))
-    located = [
-        {"locator": f"char:{left}-{right}", "text": snapshot[left:right], "role": role}
-        for left, right, role in sorted(set(
-            [(left, right, "primary") for left, right in local]
-            + [(left, right, "related") for left, right in related]
-        ))
-    ]
+    carried_context = {}
+    if candidate.paragraph_chunk:
+        carried_context = _carried_passages(heading_spans, carry_span, start, related_limit)
+        adjacent = [
+            (max(left, right - _OTHER_PASSAGE_CHAR_CAP), right) if right <= start
+            else (left, min(right, left + _OTHER_PASSAGE_CHAR_CAP))
+            for adjacent_start, adjacent_end in adjacent
+            for left, right in _uncovered(adjacent_start, adjacent_end, sorted(carried_context))
+        ]
+        adjacent = [(left, right) for left, right in adjacent if snapshot[left:right].strip()][
+            :related_limit - len(carried_context)
+        ]
+    excluded = windows + list(carried_context)
+    matches_elsewhere = list(_related_passages(snapshot, paragraphs, excluded, _asset_pattern(candidate)))
+    related = list(carried_context) + adjacent
+    related += _sample_related(matches_elsewhere, related_limit - len(related))
+    ranges = sorted(set(
+        [(left, right, "primary") for left, right in local]
+        + [(left, right, "related") for left, right in related]
+    ))
+    located = []
+    for left, right, role in ranges:
+        entry = {"locator": f"char:{left}-{right}", "text": snapshot[left:right], "role": role}
+        if kind := carried_context.get((left, right)):
+            entry["context_kind"] = kind
+        located.append(entry)
     return located, bool(matches)
+
+
+def _carried_passages(
+    heading_spans: tuple[tuple[int, int], ...], carry_span: tuple[int, int] | None,
+    chunk_start: int, limit: int,
+) -> dict[tuple[int, int], str]:
+    if limit <= 0:
+        return {}
+    context = {}
+    if carry_span is not None:
+        left, right = carry_span
+        if 0 <= left < right <= chunk_start:
+            context[(max(left, right - _OTHER_PASSAGE_CHAR_CAP), right)] = _PREVIOUS_PARAGRAPH
+    headings = [(left, min(right, left + _OTHER_PASSAGE_CHAR_CAP))
+                for left, right in heading_spans if 0 <= left < right <= chunk_start]
+    first_heading = max(0, len(headings) - (limit - len(context)))
+    context.update(dict.fromkeys(headings[first_heading:], _CHUNK_HEADING))
+    return context
 
 
 def _passage_position(passage: dict[str, str]) -> tuple[int, int, int, int]:
@@ -223,22 +358,34 @@ def with_peer_passages(
     `peers` are the located primary passages of the source's other proposed
     calls on this leaf, as verbatim source text. Only their text and location
     are passed on, never the other calls' views, so the checker still judges
-    what the source says. Text continuing a primary passage across its chunk
-    edge stays first; peers then fill the related allowance before the
-    word-matched passages, which keep their original order.
+    what the source says. Keep the nearest governing heading and previous
+    paragraph alongside an eligible peer when the budget allows. Additional
+    headings can yield a slot under pressure. Adjacent excerpts take priority
+    over peers, and peers get preference over word matches.
     """
     kept = [passage for passage in passages if passage["role"] == "primary"]
     others = [passage for passage in passages if passage["role"] == "related"]
-    adjacent = [passage for passage in others if any(_touches(passage, primary) for primary in kept)]
+    carried = [passage for passage in others if "context_kind" in passage]
+    nearby = [passage for passage in others if "context_kind" not in passage]
+    adjacent = [passage for passage in nearby if any(_touches(passage, primary) for primary in kept)]
+    ancestors = [passage for passage in carried if passage["context_kind"] == _CHUNK_HEADING][:-1]
+    if ancestors and len(carried) + len(adjacent) == related_limit and any(
+        passage["locator"] not in excluded_locators
+        and not any(_covered(passage, other) for other in (*kept, *carried, *adjacent))
+        for passage in peers
+    ):
+        carried.remove(ancestors[0])
     related: list[dict[str, str]] = []
-    for passage in [*adjacent, *peers, *(p for p in others if p not in adjacent)]:
+    for passage in [*carried, *adjacent, *peers, *(p for p in nearby if p not in adjacent)]:
         if len(related) >= related_limit:
             break
         if passage["locator"] in excluded_locators:
             continue
         if any(_covered(passage, other) for other in (*kept, *related)):
             continue
-        related.append({"locator": passage["locator"], "text": passage["text"], "role": "related"})
+        related.append(passage if passage in carried else {
+            "locator": passage["locator"], "text": passage["text"], "role": "related",
+        })
     return sorted([*kept, *related], key=_passage_position)
 
 

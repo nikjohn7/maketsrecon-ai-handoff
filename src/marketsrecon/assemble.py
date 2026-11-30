@@ -624,7 +624,8 @@ def assemble_candidates(
             # EvidenceFailure carries the human-readable message (e.g. the
             # scrambled-page degraded-fallback note); other reasons echo the code.
             message = getattr(exc, "message", reason)
-            if reason == HARD_FAILURE_QUOTE and quote_visual_verifier is not None:
+            if (reason == HARD_FAILURE_QUOTE and quote_visual_verifier is not None
+                    and not candidate.paragraph_chunk):
                 source_info = sources.get(candidate.source_id)
                 native_path = (native_source_paths or {}).get(key)
                 if source_info is not None:

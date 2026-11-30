@@ -1168,7 +1168,9 @@ def test_pipeline_checker_uses_located_source_without_local_or_companion_ledgers
         evidence_gate=False, out_root=tmp_path / "out", runner=runner,
     )
     assert not failures
-    assert [item.reason_code for item in result.failures] == ["checker_sign_mismatch"]
+    # The misattributed quote lies outside its chunk, so the chunk-anchored
+    # evidence gate rejects it before the checker's verdict can apply.
+    assert [item.reason_code for item in result.failures] == ["quote_not_found"]
     assert len(subsequent_extractors) == 2
     assert all("extractor-only-summary-companion-" in prompt for prompt in subsequent_extractors)
     assert "extractor-only-summary-outlook-char:0-" in subsequent_extractors[1]
@@ -1185,7 +1187,9 @@ def test_pipeline_checker_uses_located_source_without_local_or_companion_ledgers
     assert companion_quote not in captured["outlook"][0]
     present, misplaced = captured["outlook"][1]["candidates"]
     assert present["source_quote_located"] is True
-    assert present["source_chunk_id"] == f"char:0-{HTML_CHAR_CHUNK_SIZE}"
+    # Paragraph packing ends the first chunk at a paragraph break within the size limit.
+    first_end = int(present["source_chunk_id"].removeprefix("char:0-"))
+    assert 0 < first_end <= HTML_CHAR_CHUNK_SIZE
     assert any(original_quote in item["text"] and item["role"] == "primary" for item in present["source_passages"])
     related = [item["text"] for item in present["source_passages"] if item["role"] == "related"]
     assert all(any(passage in excerpt for excerpt in related) for passage in (support, contradiction))

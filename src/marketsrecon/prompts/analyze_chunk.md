@@ -13,6 +13,15 @@ reading: real calls, exact evidence, precise locators.
 
 ## The chunk to analyze
 
+When present, **Governing headings (context only)** and **Previous paragraph
+(context only)** are verbatim excerpts carried forward to clarify scope and
+continuity. Read **Current chunk (new evidence)** for every call. Each call
+must be supported there, and all evidence quotes must come from that section.
+Use a governing heading to interpret the scope of a stance expressed in the
+current text. A stance found only in the carried-forward excerpts cannot
+supply a call. For inputs without these sections, use the supplied chunk as
+the evidence source.
+
 {{chunk_content}}
 
 ## What has already been read (rolling memory)
@@ -133,7 +142,8 @@ only; never emit or reason about numeric confidence.
     meaningful words at least, not a stray fragment). Do NOT write one string
     with "..." between the passages, and do NOT reorder the spans. If a single
     contiguous quote already supports the call, keep `evidence_quote` a single
-    string.
+    string. For inputs with marked context, each span must occur in the current
+    chunk's new evidence, including a heading cited as a span.
 - `evidence_kind: table` - the call comes from a house-stance table (see
   "Positions, not inputs"). In `evidence_quote` give the row/column labels and
   cell value you read (e.g. "US Duration - Underweight"); for an allocation
@@ -144,6 +154,9 @@ only; never emit or reason about numeric confidence.
   "Euro Govt Bonds dial needle in the Underweight segment"). The `locator`
   must name the specific figure, by its caption or printed title where it has
   one.
+- For table or visual evidence available as text in a marked chunk, quote the
+  printed labels and stance or values in their current-text order. Preserve
+  codes, symbols, signs and units. Use the wording visible in the current text.
 - **Text inside a designed layout artifact is `visual`, not `prose`.** A
   callout box, sidebar, banner, stat panel, or infographic column counts as
   `visual` even when it contains full sentences: quote the text you see, and

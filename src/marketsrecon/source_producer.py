@@ -9,7 +9,7 @@ import re
 
 from . import results as rc
 from .commentary import PDF_READ_MARKER, display_locator
-from .confidence import ConfidenceResult, snapshot_read_quality
+from .confidence import ConfidenceResult, find_text_quote, snapshot_read_quality
 from .pagecheck import SegmentCheck
 from .schemas import CandidateCall, CheckVerdict
 from .ingest import IngestedSource, date_provenance
@@ -125,11 +125,14 @@ def validated_record(candidate: rc.Candidate, document: rc.DocumentVersion,
         before = f"{before} {PDF_READ_MARKER}".strip()
     char_span = None
     if origin == "markdown" and scored.evidence_check.quote_match == "exact" and candidate.evidence_kind == "prose":
-        cursor = 0
+        cursor, end = 0, len(snapshot)
+        if scored.candidate.paragraph_chunk:
+            cursor, end = candidate.chunk.char_start, candidate.chunk.char_end
         start = None
+        find = find_text_quote if scored.candidate.paragraph_chunk else str.find
         for raw in candidate.evidence_spans:
             span = raw.strip()
-            index = snapshot.find(span, cursor)
+            index = find(snapshot, span, cursor, end)
             if index < 0:
                 start = None
                 break

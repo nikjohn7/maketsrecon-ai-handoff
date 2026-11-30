@@ -384,6 +384,7 @@ def run_pipeline(
                 snapshot_text=snapshot_text,
                 snapshot_path=ingested.snapshot_text_path,
                 pdf_page_texts=readable_pdf_pages,
+                paragraph_chunks={chunk.chunk_id: chunk for chunk in ingested.chunks if chunk.paragraph_chunk},
                 attempt_ref_sink=checker_attempts,
             )
             verdicts.update(
@@ -591,6 +592,7 @@ def analyze_source(
             replace(candidate, source_id=source.source_id, chunk_id=chunk.chunk_id,
                     chunk_kind=chunk.kind or None, chunk_pages=chunk.pages,
                     chunk_char_start=chunk.char_start, chunk_char_end=chunk.char_end,
+                    paragraph_chunk=chunk.paragraph_chunk,
                     document_version_id=document_version_id, model_attempt=model_attempt(call_result.record_paths))
             for candidate in call_result.candidates
         ]
@@ -624,6 +626,7 @@ def _check_candidates(
     snapshot_text: str = "",
     snapshot_path: Path | None = None,
     pdf_page_texts: dict[int, str] | None = None,
+    paragraph_chunks: dict[str, Chunk] | None = None,
     attempt_ref_sink: dict[str, tuple[str, int] | None] | None = None,
 ) -> tuple[dict[int, CheckVerdict], FailureRecord | None]:
     """Check proposed calls against located passages or the cited PDF pages."""
@@ -636,6 +639,7 @@ def _check_candidates(
             native_pdf_available=native_pdf is not None,
             visual_unverified=index in (visual_unverified or ()),
             related_limit=related_limit,
+            paragraph_chunk=(paragraph_chunks or {}).get(candidate.chunk_id),
         )
         for index, candidate in enumerate(candidates)
     ]
@@ -717,6 +721,7 @@ def _checker_candidate_fields(
     native_pdf_available: bool,
     visual_unverified: bool,
     related_limit: int,
+    paragraph_chunk: Chunk | None = None,
 ) -> dict:
     fields = {
         "index": index,
@@ -738,6 +743,8 @@ def _checker_candidate_fields(
     if not chunk_pages:
         fields["source_passages"], fields["source_quote_located"] = text_passages(
             candidate, snapshot, paragraphs, related_limit=related_limit,
+            heading_spans=paragraph_chunk.heading_spans if paragraph_chunk else (),
+            carry_span=paragraph_chunk.carry_span if paragraph_chunk else None,
         )
         return fields
     cited_scope = candidate.cited_pages if set(candidate.cited_pages).issubset(chunk_pages) else ()
@@ -1178,7 +1185,7 @@ def _chunk_content(ingested: IngestedSource, chunk: Chunk) -> str:
             "tables, positioning/view grids, arrows, and dial gauges as printed, not "
             "only the extracted text. Cite what you actually see on the page."
         )
-    text = _html_chunk_text(chunk)
+    text = _paragraph_chunk_content(chunk) if chunk.paragraph_chunk else _html_chunk_text(chunk)
     origin = ingested.source.resolved_url or ingested.native_source_path.name
     conversion_note = (
         "This text is a Markdown conversion of the document, rendered to plain "
@@ -1206,6 +1213,22 @@ def _html_chunk_text(chunk: Chunk) -> str:
     if match:
         return text[int(match.group(1)) : int(match.group(2))]
     return text
+
+
+def _paragraph_chunk_content(chunk: Chunk) -> str:
+    """Label supplemental text separately from the source range under analysis."""
+    snapshot = chunk.source_path.read_text(encoding="utf-8")
+    parts = []
+    if chunk.heading_spans:
+        headings = "\n".join(snapshot[start:end] for start, end in chunk.heading_spans)
+        parts.append(f"### Governing headings (context only)\n{headings}")
+    if chunk.carry_span is not None:
+        start, end = chunk.carry_span
+        parts.append(f"### Previous paragraph (context only)\n{snapshot[start:end]}")
+    parts.append(
+        f"### Current chunk (new evidence)\n{snapshot[chunk.char_start:chunk.char_end]}"
+    )
+    return "\n\n".join(parts)
 
 
 def _memory_header(source: SourceRecord) -> str:

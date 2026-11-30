@@ -285,6 +285,13 @@ convention, the convention-blind checker failed it as a sign mismatch.
 Checker independence is preserved: it still never sees the source and judges
 only the presented fields; it now judges them under the same law.
 
+### `analyze_chunk.md` - v1.10 (2026-11-30)
+
+v1.10 gives carried headings and the immediately preceding paragraph explicit
+context roles. Marked text chunks require call support and all evidence quotes
+from the new evidence section, including source-ordered table labels and values.
+Unmarked text and PDF chunks keep their existing evidence scope.
+
 ### `analyze_chunk.md` - v1.9 (2026-11-19)
 
 v1.9 distinguishes stated neutral from unsupported direction, keeps caveats

@@ -91,11 +91,16 @@ def test_upstream_replay_loads_hashed_recorded_prompts_and_checks_request(tmp_pa
         record["template_variables_hash"] = content_hash(record["template_variables"])
     path.write_text(json.dumps(record), encoding="utf-8")
 
+    def fake_snapshot(*, legacy_fixed_width=False):
+        return legacy_fixed_width
+
     def fake_pipeline(*, runner, analyze_prompt, brain_text, conventions_text):
+        assert replay.run.create_snapshot() is True
         text = analyze_prompt.read_text(encoding="utf-8")
         text = text.replace("{{brain_examples}}", brain_text).replace("{{conventions}}", conventions_text)
         assert runner(["codex", text], text).stdout == "synthetic reply"
 
+    monkeypatch.setattr(replay.run, "create_snapshot", fake_snapshot)
     monkeypatch.setattr(replay.run, "run_pipeline", fake_pipeline)
     monkeypatch.setattr(replay, "run_control_reconciliation",
                         lambda output, sources, runner: replay.run.run_pipeline(runner=runner))
@@ -105,6 +110,7 @@ def test_upstream_replay_loads_hashed_recorded_prompts_and_checks_request(tmp_pa
     else:
         replay.replay_upstream(live, replayed, live / "sources.csv")
         assert (replayed / "recorded-prompts/analyze_chunk.md").read_text(encoding="utf-8") == template
+    assert replay.run.create_snapshot() is False
 
 
 def test_only_the_two_expected_new_record_files_are_allowed(tmp_path, monkeypatch):
