@@ -1,9 +1,9 @@
 # Task 17 - Verify candidates against original source evidence
 
-Status: Engineering complete. The comparison plan is written. Comparison
-preparation and execution require separate approval.
+Status: Engineering and the separately approved checker comparison are complete.
 Baseline: Repository base `main` at `35f4368`, including corrected-control
 replay fix `4938053` merged through `4f8b2e4`.
+Comparison baseline: `280b72b`, using the original recorded chunk assignments.
 
 ## Scope
 
@@ -57,9 +57,8 @@ paired comparison.
 
 ## Checker comparison plan
 
-The plan is proposed for a later approval. No private comparison manifests
-have been created, no comparison dry-run has been executed and no checker
-has been launched for the comparison.
+The following plan defined the control. See the comparison execution and
+completion evidence below for the approved scope and realized coverage.
 
 ### Freeze and dry-run
 
@@ -115,11 +114,10 @@ has been launched for the comparison.
   launches when reusing the saved old arm, or 12 logical requests and 36
   launches when running both arms. A failed preflight or an incomplete run
   does not authorize extra launches.
-- This brief authorizes zero model launches. Comparison preparation and
-  dispatch require separate approval. Obtain approval of the frozen plan
-  and launch cap before dispatch. Use subscription authentication with an
-  approved billing preflight and confirm that no other live run is in
-  progress before dispatch. The comparison
+- Obtain separate approval of preparation, the frozen plan and the launch
+  cap before dispatch. Use subscription authentication with an approved
+  billing preflight and confirm that no other live run is in progress before
+  dispatch. The comparison
   excludes extraction, downstream stages and API fallback. Read historical
   materials in place and keep all private evidence and attempts outside Git.
 
@@ -215,6 +213,141 @@ word matches. The unit suite then passed 1,086 tests and 588 subtests. All
 product or POC entries. The corrected-control replay matched 42 recorded
 requests and validated 101 results and 99 failures. It made zero model calls.
 
-The written comparison plan is complete. Manifest preparation, dry-run,
-dispatch and reporting have yet to start. Rebase the paragraph-chunking
-branch after the user merges Task 17.
+## Comparison execution
+
+The user approved the exact frozen two-arm comparison and its private
+destination before dispatch. The authorization and confirmation of no other
+live run were recorded privately at the time. The dispatch used the verified
+first-party Max subscription with extra usage disabled and a $0 incremental
+spend ceiling. Both live arms used the same pinned checker model
+(`claude-opus-5-5`, high effort), archived conventions and candidate order.
+The old arm rebuilt the exact archived prompt with its rolling memory. The
+new arm used the source-grounded prompt and bounded passages with
+`--checker-context` off. The archive served as a historical reference. Its
+differences from the contemporaneous old arm include time and run variability
+and a change in the scope of PDF tool access.
+
+The dry-run matched all 12 request manifests with zero model launches. Each
+live arm judged all 263 candidates from the same 49 original chunk sidecars
+across six documents. The frozen set included 67 paired-PDF-origin candidates,
+69 with visual evidence and zero text-unverifiable visual cases. A synthetic
+test exercised that absent live route. All 12 initial requests completed
+against the 36-launch ceiling. There were zero repairs, missing verdicts,
+extraction launches and downstream launches. The private control captures
+provider-reported usage and cost. Actual expenditure was unreported.
+
+The harness and its synthetic tests are in Git. The original and amended
+manifests, authorization, attempts, evidence and case-level report are in the
+approved private control. The amended harness verifies the preexisting
+original manifest at the pinned checkout path. Recreating a manifest with
+the amended script produces a different digest because the manifest pins
+the harness bytes. The recorded comparison can be verified with the frozen
+artifacts and CLI binary in place:
+
+```sh
+PYTHONPATH=src .venv/bin/python -B scripts/compare_task17_checkers.py verify-amendment \
+  --root "$comparison_root" --plan-sha256 "$original_plan_sha256" \
+  --amended-plan-sha256 "$amended_plan_sha256"
+```
+
+Independent checks before and after dispatch matched both prompt manifests
+and all frozen inputs. Each used a subprocess guard that allowed only 39 Git
+commands. The post-dispatch check verified that the private control entries
+were unchanged.
+
+## Comparison completion evidence
+
+Two blinded readers reviewed each of 132 cases. A third independent reader
+adjudicated 42 disputed axes across 34 cases. The private comparison report
+holds the evidence locators, candidate-level dispositions and protected-case
+coverage.
+
+The contemporaneous arms differed on at least one checker axis or evidence
+strength for 87 of 263 candidates. The table counts every checker outcome.
+
+| Arm | Pass | Unclear | Fail | Missing |
+| --- | ---: | ---: | ---: | ---: |
+| Archived old | 182 | 77 | 4 | 0 |
+| Old, current run | 179 | 81 | 3 | 0 |
+| Source-grounded, current run | 160 | 95 | 8 | 0 |
+
+The new arm moved 26 passes to unclear, seven unclear to pass, and five
+unclear to fail. Isolated assembly flagged 32 of 257 eligible old-arm
+candidates and 52 of 252 new-arm candidates. Of 252 jointly eligible cases,
+32 gained a flag and nine lost one. Five candidates lost eligibility, three
+of which previously carried a flag. The archived old arm differed from the
+contemporaneous old arm on 35 of 263 cases and flagged 28 of 256 eligible
+candidates in isolated assembly.
+
+The directional contradiction screen covered all 110 relevant cases. An
+elsewhere-in-document contradiction drove 10 old-arm failures or unclear
+judgments. The new arm failed six of those cases, returned unclear on four,
+and passed zero. Its supplied text contained the contradiction in related
+passages for five cases, including two also covered by primary passages.
+Primary passages alone carried it for the other five. None of the 26 old
+passes that the new arm declined was driven by a confirmed contradiction
+elsewhere in the document. Actual PDF page openings are unknown.
+
+One of the 132 adjudicated cases had an unresolved reference judgment. On
+the remaining 131, the matched contemporary results were:
+
+| Arm | Correct | False support | False rejection | Unclear |
+| --- | ---: | ---: | ---: | ---: |
+| Old | 72 | 1 | 0 | 58 |
+| Source-grounded | 55 | 3 | 1 | 72 |
+
+Thirty-seven of 38 protected case labels mapped to 43 distinct candidates.
+The source-grounded arm regressed on two distinct protected candidates
+against the contemporaneous old arm. The contemporaneous old arm had zero
+protected regressions against the archive.
+
+The blinded review covered disagreements and selected agreements. The
+adjudicated counts describe that sample. The comparison held extraction
+fixed and measured checker judgments and isolated assembly on those inputs.
+The control fell short of the evidence needed for promotion.
+
+The focused command passed 163 tests and two subtests. The seed asset check
+verified all 15 pins. The full qv3 wrapper
+exited 0 with 1,138 unit tests, 588 subtests, 24 positive checks and both
+expected-negative fixture gates. It reverified 199 pinned artifacts and 32
+intake documents. The corrected-control replay matched 42 recorded requests
+and nine projections, validated 101 results and 99 failures, and made zero
+model calls. The POC and the replay control stayed unchanged.
+
+```sh
+.venv/bin/python -m pytest -q tests/unit/test_task17_checker_comparison.py tests/unit/test_run.py tests/unit/test_visual_pdf_recording.py tests/unit/test_stage_recording.py tests/unit/test_authoritative_replay.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT="$poc_root" .venv/bin/python -B scripts/check_qv3_acceptance.py
+.venv/bin/python -B scripts/check_authoritative_replay.py --root "$control_root" --poc-root "$poc_root"
+```
+
+The [Task 18 comparison](18-paragraph-text-chunking.md) is the next planned
+quality check and requires its own authorization.
+
+### Preflight retry review fix
+
+The dispatch setup created `live/` before billing preflight, so a failed
+check left the started marker and made a retry fail. The harness now runs
+preflight under the dispatch lock before creating `live/` and uses a
+temporary private directory for authentication. It checks the started
+marker again after acquiring the lock. Historical verification of the
+completed comparison requires the original harness bytes pinned in its
+amended plan.
+
+The regression test reproduced the leftover directories on the original
+code, then verified a failed authentication preflight, a successful retry
+with a fake dispatcher, and rejection of a duplicate start. Independent
+review found no blocking issues. The focused suite passed 164 tests and two
+subtests. The qv3 wrapper passed 1,139 unit tests, 588 subtests, 24 positive
+checks and both expected-negative fixture gates. It reported zero changed
+product or POC entries and reverified 199 artifacts and 32 intake documents.
+All 15 seed asset pins matched. Corrected-control replay matched 42
+requests, validated 101 results and 99 failures, and verified that its
+control and the POC were unchanged. Verification made zero model calls.
+
+```sh
+.venv/bin/python -m pytest -q tests/unit/test_task17_checker_comparison.py tests/unit/test_run.py tests/unit/test_visual_pdf_recording.py tests/unit/test_stage_recording.py tests/unit/test_authoritative_replay.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=../poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+.venv/bin/python -B scripts/check_authoritative_replay.py --root ../private-controls/task04/20261028-corrected01 --poc-root ../poc
+```

@@ -27,6 +27,12 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) completed the
+  checker-only comparison on 263 fixed candidates from six documents. In
+  the blinded sample, the source-grounded checker made fewer correct
+  judgments and returned more unclear judgments. The control fell short of
+  the evidence needed for promotion. Failed billing, authentication or
+  concurrency preflight leaves the comparison eligible for retry.
 - 2026-12-01: Task 16 froze 105 sources, 1,605 physical PDF pages and a
   451-page representative sample in
   `../private-controls/pdf-inventory-coverage/q4-2026-audit-freeze-v1`.
@@ -58,8 +64,8 @@ dashboard and deployment are future milestones.
 
 ## Next / Open
 
-- [Task 18](tasks/18-paragraph-text-chunking.md) has a written extraction comparison plan. It runs only after the Task 17 checker-only comparison, and each needs separate authorization.
-- Task 17 has a written checker comparison plan. Manifest preparation, dry-run and live dispatch await separate approval.
+- [Task 18](tasks/18-paragraph-text-chunking.md) has a written extraction
+  comparison plan. Its live run requires separate authorization.
 - Prepare the live 105-source batch brief and obtain separate authorization.
   Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
