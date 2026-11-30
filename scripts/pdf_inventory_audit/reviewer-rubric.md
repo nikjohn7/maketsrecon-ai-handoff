@@ -161,13 +161,19 @@ area below 10%, and zero raster area. The shadow stratum can include sparse
 pages. Preserve the original PDF and saved HTML render origin split.
 
 Census strata of up to 10 pages. Draw the other strata by independent
-simple random sampling without replacement. Use the frozen seed derived
-from the UTF-8/ASCII label `marketsrecon-task16-page-audit-v1`, the recorded
-Python version and sorted page IDs. Each page's inclusion probability is
-its stratum sample size divided by its stratum population. Reuse these
-pages for the paired comparisons. Flagged allocation targets a nominal
-95% planning margin of 10 percentage points per origin using variance at
-50% and the finite-population correction. Report achieved intervals.
+simple random sampling without replacement. Compute the master seed as the
+big-endian integer from the first six SHA-256 digest bytes of the ASCII label
+`marketsrecon-task16-page-audit-v1`. Use each stratum name from the sampling
+plan, serialized as `origin:risk`. Compute SHA-256 of the ASCII string
+`seed:origin:risk` with `seed` in decimal. Pass the 32 raw digest bytes to
+`random.Random`.
+Use the Python version recorded in `sampling.json`. Call
+`.sample(sorted_page_ids, n)` on that generator with the stratum's page IDs
+in ascending order and its recorded sample size `n`. Each page's inclusion
+probability is its stratum sample size divided by its stratum population.
+Reuse these pages for the paired comparisons. Flagged allocation targets
+a nominal 95% planning margin of 10 percentage points per origin using
+variance at 50% and the finite-population correction. Report achieved intervals.
 
 Size the inventory-negative sample against at least a 95% chance of
 observing a positive page if at least 1% of known inventory-negative pages

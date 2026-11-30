@@ -122,8 +122,10 @@ yet to establish endpoint outcomes.
 | `reviewer-rubric.md` | `ee6a93e65e5bc762f7bde485e46d1008a4a5014500dda9d2785f9ac2d07aae7e` |
 
 Run from the primary product checkout. Set `product_root` to its
-absolute path and `audit_worktree` to the checkout of the delivered audit
-revision. Use the pinned runtime in the project virtual environment.
+absolute path and `audit_worktree` to a checkout of
+`5d4a8dffb4d8cc3f1953b51a294fc941b324af58`, which contains the rubric bytes
+embedded in the frozen v1 bundle. Use the pinned runtime in the project
+virtual environment.
 Set `source_list` and `render_audit` to the approved private Task 13
 inputs, `new_freeze_dir` to a fresh owner-private destination, and
 `freeze_dir` to the absolute path of the published freeze above.
