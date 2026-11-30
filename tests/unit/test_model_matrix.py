@@ -63,7 +63,6 @@ class RunCliMatrixTest(unittest.TestCase):
 
         with patch.object(run, "run_pipeline", side_effect=capture), \
                 patch.object(run, "load_sources", return_value=[]), \
-                patch.object(run, "enforce_source_limit"), \
                 patch("sys.argv", ["run", "--sources", "sources.csv", "--run-id", "x"]):
             with self.assertRaises(SystemExit):
                 run.main()

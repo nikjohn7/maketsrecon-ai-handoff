@@ -34,7 +34,6 @@ PDF_PAGE_CHUNK_SIZE = 5
 # Chunk-id prefix for a Markdown source's paired-PDF pages (flagged pages only).
 PDF_CHUNK_PREFIX = "pdf:"
 HTML_CHAR_CHUNK_SIZE = 8000
-MAX_SOURCES_PER_RUN = 20
 
 _BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -368,11 +367,6 @@ def load_target_sources(path: str | Path) -> list[SourceRecord]:
             )
         )
     return sources
-
-
-def enforce_source_limit(sources: list[SourceRecord], *, limit: int = MAX_SOURCES_PER_RUN) -> None:
-    if len(sources) > limit:
-        raise ValueError(f"run has {len(sources)} sources; max is {limit}")
 
 
 def resolve_url(raw_url: str) -> str:

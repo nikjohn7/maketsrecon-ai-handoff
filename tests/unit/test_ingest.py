@@ -29,7 +29,6 @@ from marketsrecon.ingest import (
     create_snapshot,
     detect_scrambled_page,
     detect_source_type,
-    enforce_source_limit,
     extract_html_date,
     extract_pdf_text_date,
     markdown_to_text,
@@ -182,14 +181,6 @@ class IngestTest(unittest.TestCase):
         self.assertEqual("html", sources[0].source_type)
         self.assertEqual("pdf", sources[1].source_type)
         self.assertEqual("synthetic-0.pdf", sources[1].local_path.name)
-
-
-    def test_source_limit_is_enforced(self) -> None:
-        sources = _synthetic_source_records()
-
-        enforce_source_limit(sources, limit=7)
-        with self.assertRaises(ValueError):
-            enforce_source_limit(sources, limit=6)
 
     def test_synthetic_source_ids_and_local_names_are_stable(self) -> None:
         resolved = {
@@ -446,7 +437,7 @@ class LocalFileLoaderTest(unittest.TestCase):
         self.assertIn(".docx", str(ctx.exception))
         self.assertIn("Word Doc", str(ctx.exception))
 
-    def test_arbitrary_pilot_format_csv_loads_and_respects_the_limit(self) -> None:
+    def test_arbitrary_pilot_format_csv_loads(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             body = "".join(
                 f"Firm {n},4/2/2026,Doc {n},https://example.test/{n}.html,\n" for n in range(3)
@@ -455,9 +446,6 @@ class LocalFileLoaderTest(unittest.TestCase):
             sources = load_sources(csv_path)
 
         self.assertEqual(3, len(sources))
-        enforce_source_limit(sources, limit=3)
-        with self.assertRaises(ValueError):
-            enforce_source_limit(sources, limit=2)
 
     def test_same_firm_documents_map_to_distinct_local_pdfs(self) -> None:
         records = [source for source in _synthetic_source_records() if source.firm == "Synthetic Firm 0"]
