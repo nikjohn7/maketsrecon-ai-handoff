@@ -5,6 +5,12 @@ verified on `task/18-paragraph-text-chunking`, based on the merged Task 17
 checker at `e284a00`. The live comparison is unexecuted and awaits separate
 authorization.
 
+**2026-12-01 production update.** [Task 17](17-source-grounded-checker.md)
+restored the rolling-memory checker. The source-grounded passage rules below
+describe the earlier integration. Paragraph extraction, carried headings and
+previous-paragraph context remain active. Assembly still rejects unsupported
+out-of-chunk prose quotes as `quote_not_found`.
+
 ## Scope
 
 Markdown, transcripts and non-rendered HTML use a soft 8,000-character target

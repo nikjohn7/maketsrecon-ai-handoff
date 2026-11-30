@@ -8,15 +8,13 @@ The installable Python 3.11 engine retains the locked 396-leaf taxonomy,
 deterministic confidence and separate Markdown/PDF evidence. Source
 processing writes typed diagnostics, and reconciliation owns final calls,
 lineage and review status in validated `<batch>/reconciled/results.json`.
-Exports and summaries consume those authoritative results. Extraction retains
-its rolling memory. The checker judges each proposed call against captured
-source excerpts, with permission to inspect cited physical PDF pages when
-needed. The checker accepts up to three related excerpts by default or six
-with `--checker-context`. Paragraph-mode requests prioritize the nearest
-governing heading and previous paragraph. Adjacent excerpts come before
-same-leaf peers, and a broader heading can yield a slot for a peer that
-adds evidence. An oversized previous paragraph contributes its last 600
-characters as verbatim checker context. All 11 model stages retain atomic
+Exports and summaries consume those authoritative results. Paragraph extraction
+preserves governing headings and the previous paragraph, and assembly still
+requires current-chunk evidence for prose calls. The production checker uses
+the candidate quote and extraction ledger. The optional `--checker-context`
+adds a nearby quote window or directs the checker to the cited PDF page when
+the extracted text is unreliable. The source-grounded checker remains
+available for historical comparison. All 11 model stages retain atomic
 attempt artifacts and record unknown usage as null. The mandatory qv3 checks
 verify 199 artifacts and 32 documents, preserve bounded 225-row saved-output
 compatibility and fail on missing or altered references. The corrected-control
@@ -27,12 +25,14 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) restored the
+  previous production checker. The follow-up memory caution fell short on
+  correct judgments and review flags, so the original prompt stays in use.
 - 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) completed the
   checker-only comparison on 263 fixed candidates from six documents. In
   the blinded sample, the source-grounded checker made fewer correct
   judgments and returned more unclear judgments. The control fell short of
-  the evidence needed for promotion. Failed billing, authentication or
-  concurrency preflight leaves the comparison eligible for retry.
+  the evidence needed for promotion.
 - 2026-12-01: Task 16 froze 105 sources, 1,605 physical PDF pages and a
   451-page representative sample in
   `../private-controls/pdf-inventory-coverage/q4-2026-audit-freeze-v1`.
@@ -44,23 +44,12 @@ dashboard and deployment are future milestones.
   One synthetic batch accounted for 105 sources, including two ingest
   failures, and published 102 final calls with cross-boundary merge lineage
   in a validated results file. Unit and qv3 gates passed with zero live calls.
-- 2026-12-01: Task 18 integrated paragraph chunking with the source-grounded
-  checker. The checker can receive an out-of-chunk prose proposal with
-  `source_quote_located=false`. The assembler rejects its unsupported quote
-  as `quote_not_found` before the checker verdict can affect the result.
-  The adjacency review fix preserves nearby qualifications under the related
-  passage cap. All 1,131 unit tests, 588 subtests, 24 qv3 checks and both
-  negative gates passed. Corrected-control replay matched 42 requests with
-  zero model calls.
-- 2026-11-30: Task 17 verified source-grounded checker inputs and retained
-  the legacy replay boundary. Related excerpts include located text behind
-  other calls on the same leaf, ahead of word matches. Views and labels stay
-  hidden, and Markdown and PDF evidence stay separate.
+- 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) added paragraph
+  chunking with verbatim carried context and current-chunk evidence validation.
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-30: Task 16 deferred the 25% raster-area rule and phrase-coverage alternatives. Paired-PDF ingest records production selections and shadow additions, and visual attempts record request scope. An October holdout page contained a stance marker absent from Markdown.
 - 2026-11-28: The output guide records the adopted view codes and definitions for Basis and Checker doubt. The export retains cited pages marked as lacking text verification and omits Stance doubt on `UNCERTAIN`.
 - 2026-11-27: Task 14 adopted conventions v1.6 and made `UNCERTAIN` alone informational. No-model replay reduced review flags from 48.9% to 24.8% on the six-document set. Six client decisions remain unresolved.
-- 2026-11-27: Task 13 renders saved HTML to private PDFs that can supply paired visual evidence and rejects blank renders.
 
 ## Next / Open
 
