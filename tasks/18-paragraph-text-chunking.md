@@ -24,10 +24,11 @@ can affect the result.
 Carried headings and the previous paragraph are marked related context in
 the checker request. A long previous paragraph supplies its last 600
 characters with its original snapshot offsets. The related budget remains
-three excerpts by default and six with `--checker-context`. When slots are
-tight, the nearest governing heading, previous paragraph and an eligible
-same-leaf peer take priority over broader ancestors. Extraction keeps the
-full governing heading path available in its chunk context.
+three excerpts by default and six with `--checker-context`. The checker
+prioritizes the nearest governing heading and previous paragraph. Adjacent
+excerpts come before same-leaf peers. A broader heading can yield a slot to
+a distinct eligible peer. Extraction keeps the full governing heading path
+available in its chunk context.
 
 ## Dependencies
 
@@ -130,6 +131,28 @@ env PYTHONPATH=src /Users/nikhil/Documents/nik-coding/marketsRecon/product/.venv
   19 legacy upstream files and nine projections, and validated 101 results
   and 99 failures. The control and POC were unchanged. Verification made
   zero model calls.
+
+### Adjacent evidence review follow-up
+
+The review finding was valid. A reserved same-leaf peer could consume the
+last related slot ahead of an adjacent qualification. A quote at the start
+of a new chunk could also leave a blank separator in the available slots
+after the carried paragraph was excluded.
+
+Commit `121878f` restores adjacent precedence and discards blank residuals
+before allocating slots. It releases a broader heading only when a distinct
+peer can use the space. Synthetic regressions cover the default and expanded
+budgets, quote-first boundaries, and an adjacent excerpt that already covers
+the peer. Independent review passed.
+
+The same focused command above passed 103 tests and two subtests. The same
+acceptance wrapper exited 0 with 1,131 unit tests and 588 subtests in 50.01
+seconds, all 24 qv3 checks in 118.62 seconds, and both expected negative
+fixture gates. It reported zero metadata changes in the product or POC and
+reverified 199 artifacts and 32 intake documents. The seed asset check
+passed all 15 pins, and strict corrected-control replay matched 42 recorded
+requests, configurations and judgments with zero model calls. The live
+comparison remains unexecuted.
 
 ## Old-versus-new extraction comparison
 
