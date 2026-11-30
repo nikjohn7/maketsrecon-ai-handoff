@@ -280,7 +280,10 @@ def text_passages(
             else (left, min(right, left + _OTHER_PASSAGE_CHAR_CAP))
             for adjacent_start, adjacent_end in adjacent
             for left, right in _uncovered(adjacent_start, adjacent_end, sorted(carried_context))
-        ][:related_limit - len(carried_context)]
+        ]
+        adjacent = [(left, right) for left, right in adjacent if snapshot[left:right].strip()][
+            :related_limit - len(carried_context)
+        ]
     excluded = windows + list(carried_context)
     matches_elsewhere = list(_related_passages(snapshot, paragraphs, excluded, _asset_pattern(candidate)))
     related = list(carried_context) + adjacent
@@ -357,28 +360,23 @@ def with_peer_passages(
     are passed on, never the other calls' views, so the checker still judges
     what the source says. Keep the nearest governing heading and previous
     paragraph alongside an eligible peer when the budget allows. Additional
-    headings can yield a slot under pressure. Adjacent excerpts retain their
-    priority over other peers, and peers get preference over word matches.
+    headings can yield a slot under pressure. Adjacent excerpts take priority
+    over peers, and peers get preference over word matches.
     """
     kept = [passage for passage in passages if passage["role"] == "primary"]
     others = [passage for passage in passages if passage["role"] == "related"]
     carried = [passage for passage in others if "context_kind" in passage]
     nearby = [passage for passage in others if "context_kind" not in passage]
     adjacent = [passage for passage in nearby if any(_touches(passage, primary) for primary in kept)]
-    reserved = []
-    if carried and len(carried) + len(adjacent) >= related_limit:
-        peer = next((
-            passage for passage in peers
-            if passage["locator"] not in excluded_locators
-            and not any(_covered(passage, other) for other in (*kept, *carried))
-        ), None)
-        if peer is not None:
-            ancestors = [passage for passage in carried if passage["context_kind"] == _CHUNK_HEADING][:-1]
-            if len(carried) >= related_limit and ancestors:
-                carried.remove(ancestors[0])
-            reserved.append(peer)
+    ancestors = [passage for passage in carried if passage["context_kind"] == _CHUNK_HEADING][:-1]
+    if ancestors and len(carried) + len(adjacent) == related_limit and any(
+        passage["locator"] not in excluded_locators
+        and not any(_covered(passage, other) for other in (*kept, *carried, *adjacent))
+        for passage in peers
+    ):
+        carried.remove(ancestors[0])
     related: list[dict[str, str]] = []
-    for passage in [*carried, *reserved, *adjacent, *peers, *(p for p in nearby if p not in adjacent)]:
+    for passage in [*carried, *adjacent, *peers, *(p for p in nearby if p not in adjacent)]:
         if len(related) >= related_limit:
             break
         if passage["locator"] in excluded_locators:

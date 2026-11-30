@@ -163,6 +163,67 @@ def test_checker_keeps_carried_context_and_same_leaf_peer_within_budget(tmp_path
             assert peer_quote not in passage["text"]
 
 
+@pytest.mark.parametrize(("limit", "peer_inside_adjacent", "expected"), [
+    (3, False, ["heading", "carry", "adjacent overlap"]),
+    (4, False, ["heading", "carry", "adjacent overlap", "peer"]),
+    (4, True, ["ancestor", "heading", "carry", "adjacent overlap"]),
+])
+def test_checker_related_budget_preserves_adjacent_excerpt(limit, peer_inside_adjacent, expected):
+    from marketsrecon.checker_sources import with_peer_passages
+
+    def passage(start, text, role="related", **metadata):
+        return dict(locator=f"char:{start}-{start + len(text)}", text=text, role=role, **metadata)
+
+    primary = passage(100, "current", role="primary")
+    heading = passage(60, "heading", context_kind="chunk_start_heading")
+    carry = passage(80, "carry", context_kind="previous_chunk_paragraph")
+    adjacent = passage(107, "adjacent overlap")
+    related = [heading, carry, adjacent]
+    if limit == 4:
+        related.insert(0, passage(30, "ancestor", context_kind="chunk_start_heading"))
+    peer = passage(116, "overlap", role="primary") if peer_inside_adjacent else passage(200, "peer", role="primary")
+
+    passages = with_peer_passages([primary, *related], [peer], related_limit=limit)
+
+    assert [item["text"] for item in passages if item["role"] == "related"] == expected
+    assert primary in passages
+    assert heading in passages
+    assert carry in passages
+
+
+@pytest.mark.parametrize("related_limit", [3, 6])
+def test_checker_skips_separator_when_quote_opens_chunk(related_limit):
+    from marketsrecon.checker_sources import paragraph_bounds, text_passages, with_peer_passages
+
+    heading = "Sovereign holdings"
+    previous = "We have increased duration since June."
+    quote = "We would add to that position."
+    qualification = "Only if valuations improve at month end."
+    peer_text = "Other maturities remain attractive."
+    snapshot = "\n\n".join((heading, previous, quote, qualification, peer_text))
+    start, end = snapshot.index(quote), snapshot.index(qualification)
+    candidate = CandidateCall(
+        "s", f"char:{start}-{end}", "Duration", "Duration", "exact", "O",
+        "explicit_stance", "prose", (quote,), f"char:{start}-{end}", "reason",
+        chunk_kind="text_chars", chunk_char_start=start, chunk_char_end=end, paragraph_chunk=True,
+    )
+    previous_start = snapshot.index(previous)
+    passages, located = text_passages(
+        candidate, snapshot, paragraph_bounds(snapshot), related_limit=related_limit,
+        heading_spans=((0, len(heading)),), carry_span=(previous_start, previous_start + len(previous)),
+    )
+    peer_start = snapshot.index(peer_text)
+    peer = {"locator": f"char:{peer_start}-{len(snapshot)}", "text": peer_text, "role": "primary"}
+    combined = with_peer_passages(passages, [peer], related_limit=related_limit)
+    related = [item["text"] for item in combined if item["role"] == "related"]
+
+    assert located
+    assert related == [heading, previous, qualification] + ([peer_text] if related_limit == 6 else [])
+    for item in combined:
+        left, right = map(int, item["locator"].removeprefix("char:").split("-"))
+        assert item["text"] == snapshot[left:right]
+
+
 def test_text_only_quote_cannot_be_rescued_by_linked_pdf(tmp_path):
     prior = "We are overweight Japanese government bonds."
     body = "Our Japanese government bond holdings changed little."
