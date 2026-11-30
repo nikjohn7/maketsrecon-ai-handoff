@@ -22,7 +22,6 @@ from marketsrecon.ingest import (
     Chunk,
     SourceRecord,
     create_snapshot,
-    enforce_source_limit,
     load_sources as load_source_csv,
 )
 from marketsrecon.llm import (
@@ -110,7 +109,6 @@ def run_pipeline(
     free-text pairing notes into an explicit, saved grouping plan once, before
     any analysis).
     """
-    enforce_source_limit(sources)
     # Captured before any model call, so a mid-run edit is not recorded as
     # having produced the whole run.
     run_provenance = provenance.collect()
@@ -1264,7 +1262,7 @@ def _conventions_text() -> str:
 
 
 def load_sources(spec: str) -> list[SourceRecord]:
-    """Load an explicit source CSV; source limits are enforced by the caller."""
+    """Load an explicit source CSV."""
     return load_source_csv(spec)
 
 
@@ -1280,7 +1278,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="path to a source CSV (canonical columns "
         "firm/date/source/url + optional local_file, with header aliases like "
         "Entity Name/Title/External link accepted). A .pdf URL is downloaded and "
-        "read as a PDF; any other URL takes the HTML path. <=20 sources.",
+        "read as a PDF; any other URL takes the HTML path.",
     )
     parser.add_argument("--run-id", required=True)
     # Defaults below are the model matrix (revamp 2026-10-23); a bare
@@ -1411,7 +1409,6 @@ def main() -> int:
     args = parser.parse_args()
 
     sources = load_sources(args.sources)
-    enforce_source_limit(sources)
 
     if args.ingest_only:
         work_dir = (
