@@ -59,6 +59,128 @@ After labels are frozen, match the reference calls to validated `reconciled/resu
 - Establish page-level delivery evidence, test the ledger and failure paths with synthetic inputs and fake runners, and agree the rubric, reviewer pool and precision targets before the audit. Keep the design and any build separate from execution. Authorize the exact run, launch limits and private output location separately.
 - Deliver the frozen private source and page frames, coverage ledger, sample and probabilities, adjudicated labels and matches, and weighted report. Keep source-level materials, paths and artifacts out of Git. Record aggregate evidence and reproducible checks in the task brief.
 
+## Frozen pre-run audit
+
+The owner-private freeze is at
+`../private-controls/pdf-inventory-coverage/q4-2026-audit-freeze-v1`
+relative to the primary product checkout. The freeze uses the approved
+source list, paired Markdown and PDFs, render audit, and pinned code and
+configuration.
+The freeze predates labels and final-result inspection. The bundle contains
+the source and page frames, inventory and chunk workload, sample membership
+and exact per-page inclusion probabilities, a blinded review packet, the
+reviewer rubric, and the verified source-list and render-audit inputs.
+Publication used owner-private staging in the destination's parent and an
+exclusive atomic rename. The directory has mode `0700` and all eight
+files have mode `0600`.
+
+The frame covers 105 sources and 1,605 physical pages with no source
+exceptions. The rubric tracks render defects separately from page frame
+coverage. Production selects 687 pages in 303 planned chunks. Applying
+the 25% shadow rule would add 204 pages and increase the planned workload
+to 367 chunks, a net increase of 64. The 451-page sample contains 151
+production-flagged pages and 300 inventory-negative pages.
+The chart endpoint and adopted-or-explicitly-neutral call endpoint use the
+same representative pages and independent labels. The eventual missed-call
+match requires validated authoritative results after the reference lock.
+Give reviewers their focal assignments from the blinded packet, the
+rubric, and a source-only index and source context prepared in frozen
+source-list order. The index omits inventory, telemetry and sample
+membership for alternate evidence pages. Hold back the remaining audit
+artifacts until reference lock.
+
+The seed is `90078855717295` from the fixed label
+`marketsrecon-task16-page-audit-v1`. Each page's inclusion probability is
+its stratum sample size over population size. Shadow additions are assigned
+before exclusions and use twice the common negative-page sampling fraction
+up to a census. Strata of at most 10 pages are fully sampled. The flagged
+allocation targets a nominal 95% planning margin of 10 percentage points
+per origin. The pinned `sampling.json` records the allocation for each
+origin and risk stratum.
+
+The 1% detection design targets 10 positive pages, the ceiling of 1% of
+the 918 inventory-negative pages. The minimum qualifying common negative
+sampling fraction was 236/918 before rounding draws and oversampling
+shadow additions. Exact stratified hypergeometric sensitivity is at least
+95.1229% for 10 positive pages and 25.7143% for a single positive page,
+even with concentrated positives. If all sampled inventory-negative pages
+can be resolved and no positives are observed, the one-sided 95% upper
+bound is 9 of 918 pages (0.9804%). These calculations describe the design
+for known physical pages. Rates restricted to readable pages or split by
+origin need their own denominators and bounds. Review and matching have
+yet to establish endpoint outcomes.
+
+| Frozen artifact | SHA-256 |
+| --- | --- |
+| `manifest.json` | `59ecaed9745426a72a00ec814eac68675747503d24b879a27ee3f01eda6a6dbd` |
+| `source-list.csv` | `45e97316d473df84bbb66abbbfdd8a7ff75e226ac8756ced161edaf50ba55f5b` |
+| `render-audit.json` | `84d1d32daa82ffda19cf91bf50a431a1c4e5cfcea50c1cb78cd9353b92cac111` |
+| `sources.json` | `70f714215f584888dc6748338ba016fa11da1b5f3b0622207256f36ef203588b` |
+| `pages.json` | `996e87b86b8cc73ba686ba4a56dbcc1de52a669d26fc1d1cc7ed5d4cdd837469` |
+| `sampling.json` | `bbca662834438726b265fb40dcccbabcf3ab75673c0aaaebf8c265777956210c` |
+| `review-packet.json` | `f699b98a02a8c79e2082fd8014ba730d2c5bafa0c85676f1d6ecf8ca898ab00e` |
+| `reviewer-rubric.md` | `ee6a93e65e5bc762f7bde485e46d1008a4a5014500dda9d2785f9ac2d07aae7e` |
+
+Run from the primary product checkout. Set `product_root` to its
+absolute path and `audit_worktree` to the checkout of the delivered audit
+revision. Use the pinned runtime in the project virtual environment.
+Set `source_list` and `render_audit` to the approved private Task 13
+inputs, `new_freeze_dir` to a fresh owner-private destination, and
+`freeze_dir` to the absolute path of the published freeze above.
+
+```sh
+env PYTHONPATH="$audit_worktree/src" "$product_root/.venv/bin/python" -B \
+  "$audit_worktree/scripts/pdf_inventory_audit/freeze_pdf_inventory_audit.py" freeze \
+  --sources "$source_list" --render-audit "$render_audit" \
+  --out "$new_freeze_dir" --expected-sources 105
+env PYTHONPATH="$audit_worktree/src" "$product_root/.venv/bin/python" -B \
+  "$audit_worktree/scripts/pdf_inventory_audit/freeze_pdf_inventory_audit.py" verify \
+  --root "$freeze_dir" \
+  --expected-manifest-sha256 59ecaed9745426a72a00ec814eac68675747503d24b879a27ee3f01eda6a6dbd
+```
+
+An independent build from the frozen inputs reproduced all eight files
+byte for byte. Independent source rehashing and a Poppler page count
+reproduced the 105 document versions and 1,605 physical pages. Independent
+checks also reproduced both planned chunk totals, all 451 sampled page
+IDs, all 1,605 exact probabilities and the detection calculation.
+Scratch-copy checks rejected a changed page artifact, a changed manifest
+and a page artifact with group-read permission (each exit 1). Omitting
+the trusted pin failed at argument validation (exit 2). The published
+path passed the pinned verify command (exit 0) and matched all eight
+candidate files and their owner-only modes. Six PDF-parser warnings
+reported skipped font bounding-box metadata. All pages and bundle
+artifacts reproduced. Ten synthetic sampling checks passed, including
+exhaustive small-population tests of the worst-case hypergeometric
+calculation, row reordering, small-stratum census and invalid input.
+
+From the audit worktree, using `product_root` for the primary checkout,
+the compatibility and unit checks were:
+
+```sh
+env PYTHONPATH=src MR_POC_ROOT="$product_root/../poc" \
+  "$product_root/.venv/bin/python" -B scripts/check_qv3_acceptance.py
+env -u MR_POC_ROOT PYTHONPATH=src "$product_root/.venv/bin/python" -B \
+  -m pytest -p no:cacheprovider -q --tb=short tests/unit
+```
+
+The qv3 wrapper passed all 24 compatibility checks in 132.22 seconds
+and both expected negative gates. It reverified 199 artifacts and 32
+documents and found zero changes in the worktree or POC. The wrapper
+exited 1 after two synthetic Chromium tests failed to acquire a Mach
+port in the sandbox. Its unit stage passed 1,129 tests and 588 subtests
+in 51.98 seconds. Both Chromium tests passed in the host retry in 7.22
+seconds. The full offline unit command with the host Chromium exception
+exited 0 with 1,131 tests and 588 subtests in 55.76 seconds.
+
+The configuration pin records the checked-in default reference and
+must be compared with the exact manifest and provenance of any separately
+authorized run before final-output matching. The page ledger, confirmed
+delivery evidence, independent reviewer assignment, adjudication and
+final-output matching remain open. The 105-source batch still depends on
+the capacity acceptance in `PRODUCT_PLAN.md` section 15 and separate
+launch authorization. Zero model calls were made during the freeze.
+
 ## Verification
 
 ### Initial comparison
