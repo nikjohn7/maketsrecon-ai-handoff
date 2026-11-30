@@ -4,8 +4,7 @@ A standalone sweep (NOT a pipeline run) over a whole source CSV. For each row it
 calls the existing ingest ``create_snapshot`` - the same deterministic fetch the
 run uses (HTML fetch, visual-heavy print-to-PDF, remote-PDF download with the
 `%PDF` magic guard, snapshot text, document-date extraction) - wrapped so one
-failure never stops the sweep. Because it is a preflight and not a run, the
-20-source-per-run cap does NOT apply and is deliberately not enforced here.
+failure never stops the sweep.
 
 It records, per source: ok / FAILED (with the exception message), the source
 type, page count or snapshot char count, the visual-heavy / printed-PDF flags,
@@ -403,7 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
     engine-aware model default) are testable."""
     parser = argparse.ArgumentParser(
         description="Link preflight: fetch every source in a list, flag broken or "
-        "wrong-looking links (no run cap; not a pipeline run)."
+        "wrong-looking links."
     )
     parser.add_argument("--sources", required=True, help="path to the source CSV")
     parser.add_argument(

@@ -360,19 +360,15 @@ Order decided 2026-11-19, before the 105-source run:
 3. Task 13: HTML visuals and the 105 source list. Independent; may start earlier.
 4. Task 14: client rules and the six-document comparison.
 5. Task 15: Jev test after Task 14. Optional for the run.
-6. Complete the batch-capacity prerequisite before scheduling the live run.
+6. Complete the batch-capacity prerequisite in [Task 19](tasks/19-batch-capacity.md).
 7. The 105-source run, under its own brief and authorisation.
 
-The current run CLI and `run_pipeline` both reject more than 20 sources.
-Task 13 verifies that the CSV loads. The source loader has no batch cap, so
-that check leaves execution capacity unverified. Define and complete a scoped
-capacity brief for the supported batch path. Its acceptance check must process
-at least 105 synthetic sources through that entry point with an injected fake
-runner. Account for every source, including explicit failures, and verify
-that firm-level reconciliation across the whole input publishes one validated
-`<batch>/reconciled/results.json` without manual splits or combine scripts.
-Include successful calls on opposite sides of the old 20-source boundary
-and assert their expected reconciled result and lineage.
+Task 19 met the batch-capacity prerequisite. The run CLI and `run_pipeline`
+accept the full source list. The synthetic test accounted for 105 sources,
+including explicit ingest failures. Whole-batch reconciliation merged two
+same-firm calls across the former 20-source boundary, preserved both sources
+in the lineage, and published one validated `<batch>/reconciled/results.json`.
+The next step for the live run is to prepare its brief and obtain authorization.
 
 Task 10 stays blocked on the analyst action set and does not gate the run.
 
