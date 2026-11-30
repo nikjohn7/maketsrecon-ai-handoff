@@ -323,3 +323,31 @@ env PYTHONPATH=src MR_POC_ROOT="$poc_root" .venv/bin/python -B scripts/check_qv3
 
 The [Task 18 comparison](18-paragraph-text-chunking.md) is the next planned
 quality check and requires its own authorization.
+
+### Preflight retry review fix
+
+The dispatch setup created `live/` before billing preflight, so a failed
+check left the started marker and made a retry fail. The harness now runs
+preflight under the dispatch lock before creating `live/` and uses a
+temporary private directory for authentication. It checks the started
+marker again after acquiring the lock. Historical verification of the
+completed comparison requires the original harness bytes pinned in its
+amended plan.
+
+The regression test reproduced the leftover directories on the original
+code, then verified a failed authentication preflight, a successful retry
+with a fake dispatcher, and rejection of a duplicate start. Independent
+review found no blocking issues. The focused suite passed 164 tests and two
+subtests. The qv3 wrapper passed 1,139 unit tests, 588 subtests, 24 positive
+checks and both expected-negative fixture gates. It reported zero changed
+product or POC entries and reverified 199 artifacts and 32 intake documents.
+All 15 seed asset pins matched. Corrected-control replay matched 42
+requests, validated 101 results and 99 failures, and verified that its
+control and the POC were unchanged. Verification made zero model calls.
+
+```sh
+.venv/bin/python -m pytest -q tests/unit/test_task17_checker_comparison.py tests/unit/test_run.py tests/unit/test_visual_pdf_recording.py tests/unit/test_stage_recording.py tests/unit/test_authoritative_replay.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=../poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+.venv/bin/python -B scripts/check_authoritative_replay.py --root ../private-controls/task04/20261028-corrected01 --poc-root ../poc
+```

@@ -31,7 +31,8 @@ dashboard and deployment are future milestones.
   checker-only comparison on 263 fixed candidates from six documents. In
   the blinded sample, the source-grounded checker made fewer correct
   judgments and returned more unclear judgments. The control fell short of
-  the evidence needed for promotion.
+  the evidence needed for promotion. Failed billing, authentication or
+  concurrency preflight leaves the comparison eligible for retry.
 - 2026-12-01: Task 16 froze 105 sources, 1,605 physical PDF pages and a
   451-page representative sample in
   `../private-controls/pdf-inventory-coverage/q4-2026-audit-freeze-v1`.

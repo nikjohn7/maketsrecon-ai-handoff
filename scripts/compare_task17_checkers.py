@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -832,10 +833,11 @@ def billing_preflight(root, plan, amended_sha256, approval_sha256, env):
     check_managed_settings(env)
     require(digest(binary) == plan["pinned_files"][str(binary)], "Claude CLI changed since freeze")
     account_hash = billing_account(env)
-    result = subprocess.run(
-        [str(binary), "auth", "status", "--json"], env=env, cwd=root / "empty-cli-cwd",
-        capture_output=True, text=True, check=True, timeout=20,
-    )
+    with TemporaryDirectory(prefix=".auth-cwd-", dir=root) as auth_cwd:
+        result = subprocess.run(
+            [str(binary), "auth", "status", "--json"], env=env, cwd=auth_cwd,
+            capture_output=True, text=True, check=True, timeout=20,
+        )
     auth = json.loads(result.stdout)
     require(auth.get("loggedIn") is True and auth.get("authMethod") == "claude.ai"
             and auth.get("apiProvider") == "firstParty" and account_hash == billing_account(env),
@@ -992,11 +994,12 @@ def run_comparison(root, original_sha256, amended_sha256, approval_sha256):
         except BlockingIOError as exc:
             raise RecordingError("another Task 17 dispatch process owns the private control lock") from exc
         live = root / "live"
+        require(not live.exists(), "comparison has already started")
+        billing_digest, account_hash = billing_preflight(root, amended, amended_sha256, approval_sha256, env)
         live.mkdir(mode=0o700)
         (root / "empty-cli-cwd").mkdir(mode=0o700)
         for arm in ("old", "new"):
             (root / "empty-cli-cwd" / arm).mkdir(mode=0o700)
-        billing_digest, account_hash = billing_preflight(root, amended, amended_sha256, approval_sha256, env)
         runner = LiveRunner(root, amended, amended_sha256, approval_sha256, billing_digest, account_hash, env)
         compare_sources(root, live, original, amended, frames, amended_sha256, runner)
 

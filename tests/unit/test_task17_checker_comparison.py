@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 import time
 from types import SimpleNamespace
 
@@ -48,6 +49,51 @@ def test_duplicate_and_out_of_scope_checker_answers_fail():
     with pytest.raises(RecordingError, match="invalid or duplicate"):
         comparison.verdict_index([{**verdict, "index": 2}], 2)
     assert list(comparison.verdict_index([verdict], 2)) == [0]
+
+
+def test_auth_preflight_failure_leaves_comparison_retryable(tmp_path, monkeypatch):
+    root = tmp_path / "control"
+    root.mkdir()
+    binary = tmp_path / "claude"
+    binary.touch()
+    plan = {
+        "original_plan_sha256": "original",
+        "new_cli_binary": str(binary),
+        "pinned_files": {str(binary): comparison.digest(binary)},
+    }
+    monkeypatch.setattr(comparison, "load_plan", lambda *_: plan)
+    monkeypatch.setattr(comparison, "verify_authorization", lambda *_: None)
+    monkeypatch.setattr(comparison, "verify_amendment", lambda *_: ({}, plan, []))
+    monkeypatch.setattr(comparison, "process_env", dict)
+    monkeypatch.setattr(comparison, "check_concurrency", lambda _: {})
+    monkeypatch.setattr(comparison, "check_managed_settings", lambda _: None)
+    monkeypatch.setattr(comparison, "billing_account", lambda _: "account")
+
+    auth_results = iter([False, True])
+
+    def fake_auth(command, *, cwd, **kwargs):
+        assert command == [str(binary), "auth", "status", "--json"]
+        assert Path(cwd).is_dir() and not any(Path(cwd).iterdir())
+        return SimpleNamespace(stdout=json.dumps({
+            "loggedIn": next(auth_results), "authMethod": "claude.ai", "apiProvider": "firstParty",
+        }))
+
+    dispatched = []
+    monkeypatch.setattr(comparison.subprocess, "run", fake_auth)
+    monkeypatch.setattr(comparison, "compare_sources", lambda *args: dispatched.append(args[1]))
+    args = (root, "original", "amended", "approval")
+
+    with pytest.raises(RecordingError, match="authentication could not be verified"):
+        comparison.run_comparison(*args)
+    assert list(root.iterdir()) == []
+    assert dispatched == []
+
+    comparison.run_comparison(*args)
+    assert dispatched == [root / "live"]
+    assert comparison.read_json(root / "live/runner-journal.json") == []
+    assert sorted(path.name for path in (root / "empty-cli-cwd").iterdir()) == ["new", "old"]
+    with pytest.raises(RecordingError, match="comparison has already started"):
+        comparison.run_comparison(*args)
 
 
 def test_live_dispatch_matches_exact_initial_and_repair_before_enforcing_cap(tmp_path, monkeypatch):
