@@ -24,7 +24,7 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-11-30: Task 18 packs text by paragraph and preserves snapshot offsets for new text and carried context. Evidence validation anchors calls to their current chunk.
+- 2026-11-30: Task 18 packs text by paragraph and preserves snapshot offsets for new text and carried context. Evidence validation anchors calls to their current chunk, so a quote from outside the chunk now fails as `quote_not_found` before the checker. After rebasing onto the source-grounded checker, the unit suite passed 1,116 tests and 588 subtests, all 24 qv3 checks and both negative gates passed, and the corrected-control replay matched 42 requests with zero model calls.
 - 2026-11-30: The checker's related excerpts now include the located source text behind other calls on the same leaf, ahead of word matches. Views and labels stay hidden, and Markdown and PDF evidence stay separate. This catches support or contradiction worded differently from the asset label. The unit suite passed 1,086 tests and 588 subtests, all qv3 gates passed and the corrected-control replay passed with zero model calls.
 - 2026-11-30: Task 17 verified source-grounded checker inputs and the retained legacy replay boundary. The unit suite passed 1,082 tests and 588 subtests, all 24 qv3 checks and both negative gates passed, and the corrected-control harness validated 101 results and 99 failures with zero model calls.
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
