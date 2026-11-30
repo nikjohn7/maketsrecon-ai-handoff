@@ -27,6 +27,11 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) completed the
+  checker-only comparison on 263 fixed candidates from six documents. In
+  the blinded sample, the source-grounded checker made fewer correct
+  judgments and returned more unclear judgments. The control fell short of
+  the evidence needed for promotion.
 - 2026-12-01: Task 18 integrated paragraph chunking with the source-grounded
   checker. The checker can receive an out-of-chunk prose proposal with
   `source_quote_located=false`. The assembler rejects its unsupported quote
@@ -35,19 +40,20 @@ dashboard and deployment are future milestones.
   passage cap. All 1,131 unit tests, 588 subtests, 24 qv3 checks and both
   negative gates passed. Corrected-control replay matched 42 requests with
   zero model calls.
-- 2026-11-30: The checker's related excerpts now include the located source text behind other calls on the same leaf, ahead of word matches. Views and labels stay hidden, and Markdown and PDF evidence stay separate. This catches support or contradiction worded differently from the asset label. The unit suite passed 1,086 tests and 588 subtests, all qv3 gates passed and the corrected-control replay passed with zero model calls.
-- 2026-11-30: Task 17 verified source-grounded checker inputs and the retained legacy replay boundary. The unit suite passed 1,082 tests and 588 subtests, all 24 qv3 checks and both negative gates passed, and the corrected-control harness validated 101 results and 99 failures with zero model calls.
+- 2026-11-30: Task 17 verified source-grounded checker inputs and retained
+  the legacy replay boundary. Related excerpts include the located source
+  text behind other calls on the same leaf, ahead of word matches. Views and
+  labels stay hidden, and Markdown and PDF evidence stay separate.
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-30: Task 16 deferred the 25% raster-area rule and phrase-coverage alternatives. Paired-PDF ingest records production selections and shadow additions, and visual attempts record request scope. An October holdout page contained a stance marker absent from Markdown.
 - 2026-11-28: The output guide records the adopted view codes and definitions for Basis and Checker doubt. The export retains cited pages marked as lacking text verification and omits Stance doubt on `UNCERTAIN`.
 - 2026-11-27: Task 14 adopted conventions v1.6 and made `UNCERTAIN` alone informational. No-model replay reduced review flags from 48.9% to 24.8% on the six-document set. Six client decisions remain unresolved.
 - 2026-11-27: Task 13 renders saved HTML to private PDFs that can supply paired visual evidence and rejects blank renders.
-- 2026-11-19: The extraction default is `codex/gpt-6.2-sol/high`. The older recorded Task 04 configuration remains available only in its control harness.
 
 ## Next / Open
 
-- [Task 18](tasks/18-paragraph-text-chunking.md) has a written extraction comparison plan. It runs only after the Task 17 checker-only comparison, and each needs separate authorization.
-- Task 17 has a written checker comparison plan. Manifest preparation, dry-run and live dispatch await separate approval.
+- [Task 18](tasks/18-paragraph-text-chunking.md) has a written extraction
+  comparison plan. Its live run requires separate authorization.
 - The 105-source audit in `tasks/16-pdf-inventory-coverage.md` needs a frozen page frame, confirmed delivery evidence and independent reviewers. The batch requires separate authorization and the capacity check in `PRODUCT_PLAN.md` section 15. Task 15 remains optional.
 - The analyst action set and review organization remain undecided, so Task 10's action step and firm-grouping helpers are blocked. Rebuild experimental results predating the raw-span version fix before using analyst targets.
 - The verified Neuberger AI scope difference remains separate. The visual-verifier stage has no recorded response coverage.
