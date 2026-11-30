@@ -27,6 +27,13 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-01: Task 16 froze 105 sources, 1,605 physical PDF pages and a
+  451-page representative sample in
+  `../private-controls/pdf-inventory-coverage/q4-2026-audit-freeze-v1`.
+  Manifest SHA-256 `59ecaed9745426a72a00ec814eac68675747503d24b879a27ee3f01eda6a6dbd`.
+  Sampling SHA-256 `bbca662834438726b265fb40dcccbabcf3ab75673c0aaaebf8c265777956210c`.
+  Reproduce the frozen bundle from `5d4a8dffb4d8cc3f1953b51a294fc941b324af58`.
+  [Task 16](tasks/16-pdf-inventory-coverage.md) records the other pins, sample design and checks.
 - 2026-12-01: [Task 19](tasks/19-batch-capacity.md) removed the 20-source ceiling.
   One synthetic batch accounted for 105 sources, including two ingest
   failures, and published 102 final calls with cross-boundary merge lineage
@@ -54,9 +61,11 @@ dashboard and deployment are future milestones.
 - [Task 18](tasks/18-paragraph-text-chunking.md) has a written extraction comparison plan. It runs only after the Task 17 checker-only comparison, and each needs separate authorization.
 - Task 17 has a written checker comparison plan. Manifest preparation, dry-run and live dispatch await separate approval.
 - Prepare the live 105-source batch brief and obtain separate authorization.
-  The [Task 16 audit](tasks/16-pdf-inventory-coverage.md) needs a frozen page
-  frame, confirmed delivery evidence and independent reviewers. Task 15
-  remains optional.
+  Task 15 remains optional.
+- The frozen Task 16 audit still needs a page ledger, confirmed delivery
+  evidence, independent reviewers and labels, adjudication, and final-output
+  matching. Compare the frozen configuration pin with the exact run manifest
+  and provenance before matching outputs.
 - The analyst action set and review organization remain undecided, so Task 10's action step and firm-grouping helpers are blocked. Rebuild experimental results predating the raw-span version fix before using analyst targets.
 - The verified Neuberger AI scope difference remains separate. The visual-verifier stage has no recorded response coverage.
 - Client decisions in `PRODUCT_PLAN.md` section 14 remain open, including providers, application run location, access and retention. Private fixture access is settled in `FIXTURE_INVENTORY.md` section 5.
