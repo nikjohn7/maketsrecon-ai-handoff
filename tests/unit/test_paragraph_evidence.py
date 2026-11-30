@@ -12,7 +12,8 @@ from marketsrecon.source_records import parse_source_records
 from marketsrecon.taxonomy import load_taxonomy
 
 
-def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path):
+@pytest.mark.parametrize("checker_context", [False, True])
+def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path, checker_context):
     previous = "We are underweight European corporate bonds."
     repeated = "We are overweight Japanese government bonds."
     prior_qualification = "Any increase depends on improved valuations."
@@ -30,31 +31,20 @@ def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path):
     def runner(command, prompt):
         inputs = json.loads(prompt.split("## Machine-readable inputs\n", 1)[1])
         if "candidates" in inputs:
-            assert extractor_summary not in prompt
-            assert extractor_reasoning not in prompt
+            assert extractor_summary in prompt
             supported, carried, mixed = inputs["candidates"]
-            assert all("reasoning" not in item for item in (supported, carried, mixed))
-            assert all(item["source_chunk_id"] == extraction_calls[1]
-                       for item in (supported, carried, mixed))
-            assert supported["source_quote_located"]
-            assert not carried["source_quote_located"]
-            assert not mixed["source_quote_located"]
-            for passage in supported["source_passages"]:
-                left, right = map(int, passage["locator"].removeprefix("char:").split("-"))
-                assert passage["text"] == snapshot[left:right]
-                if passage["role"] == "primary":
-                    assert left > snapshot.index(repeated)
-            related = [item for item in supported["source_passages"] if item["role"] == "related"]
-            assert len(related) <= 3
-            assert [item["text"] for item in related if item.get("context_kind") == "chunk_start_heading"] == [
-                "Portfolio view", "Fixed income"
-            ]
-            assert [
-                item["text"] for item in related if item.get("context_kind") == "previous_chunk_paragraph"
-            ] == [first[-600:]]
-            assert any(prior_qualification in item["text"] for item in related)
-            primary = [item for item in supported["source_passages"] if item["role"] == "primary"]
-            assert any(repeated in item["text"] for item in primary)
+            assert all(item["reasoning"] == extractor_reasoning for item in (supported, carried, mixed))
+            assert all("source_passages" not in item for item in (supported, carried, mixed))
+            assert all("evidence_context" not in item for item in (carried, mixed))
+            if checker_context:
+                window = supported["evidence_context"]
+                assert f"{repeated} Current market background." in window
+                assert prior_qualification in window
+                assert previous not in window
+                assert window in snapshot
+                assert snapshot.index(window) > snapshot.index(repeated)
+            else:
+                assert "evidence_context" not in supported
             verdicts = [
                 dict(index=item["index"], supports_view="pass", forward_looking="pass",
                      asset_match="pass", evidence_strength="decisive")
@@ -85,7 +75,7 @@ def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path):
     result, chunk_failures, run_dir = run_pipeline(
         sources=[source], run_id="synthetic", engine="claude", model="sonnet",
         checker_engine="claude", checker_model="sonnet",
-        runner=runner, out_root=tmp_path, evidence_gate=False,
+        runner=runner, out_root=tmp_path, evidence_gate=False, checker_context=checker_context,
     )
     assert len(extraction_calls) == 2
     assert not chunk_failures
@@ -97,70 +87,6 @@ def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path):
     assert chunk.chunk_id == extraction_calls[1]
     assert passage.locator.char_span == results.CharSpan(expected_start, expected_start + len(repeated))
     assert records.validated_calls[0].read_quality_ok
-
-
-@pytest.mark.parametrize("checker_context", [False, True])
-def test_checker_keeps_carried_context_and_same_leaf_peer_within_budget(tmp_path, checker_context):
-    peer_quote = "We prefer to extend the maturity of these holdings."
-    previous = "Any increase depends on improved valuations."
-    quote = "We favor adding to the notes on weakness."
-    filler = ("Macroeconomic background. " * 300).rstrip()
-    body = f"{quote} " + ("Current market background. " * 30).rstrip()
-    source_path = tmp_path / "outlook.md"
-    source_path.write_text(
-        f"# Portfolio view\n\n## Japanese sovereigns\n\n{peer_quote}\n\n"
-        f"{filler}\n\n{previous}\n\n{body}\n",
-        encoding="utf-8",
-    )
-    source = SourceRecord("s", "Fixture Firm", "", "Outlook", "", "", "md", source_path)
-    snapshot = f"Portfolio view\n\nJapanese sovereigns\n\n{peer_quote}\n\n{filler}\n\n{previous}\n\n{body}\n"
-    checked = []
-
-    def runner(command, prompt):
-        inputs = json.loads(prompt.rsplit("## Machine-readable inputs\n", 1)[1])
-        if "candidates" in inputs:
-            checked.extend(inputs["candidates"])
-            output = {"verdicts": [
-                dict(index=item["index"], supports_view="pass" if item["index"] else "fail",
-                     forward_looking="pass", asset_match="pass", evidence_strength="decisive")
-                for item in inputs["candidates"]
-            ]}
-        else:
-            new_quote = peer_quote if inputs["chunk_id"].startswith("char:0-") else quote
-            output = {"summary": "Source summary", "candidates": [
-                dict(source_id="s", chunk_id=inputs["chunk_id"], view="O", sub_asset_raw="Duration",
-                     sub_asset_class="Duration", taxonomy_match="exact", call_language="explicit_stance",
-                     evidence_kind="prose", evidence_quote=new_quote, locator=inputs["chunk_id"],
-                     reasoning="Extractor reasoning"),
-            ]}
-        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(output), stderr="")
-
-    result, failures, _ = run_pipeline(
-        sources=[source], run_id="checker-peer", engine="claude", model="sonnet",
-        checker_engine="claude", checker_model="sonnet", checker_context=checker_context,
-        runner=runner, out_root=tmp_path, evidence_gate=False,
-    )
-    assert not failures
-    assert [call.candidate.evidence_quote for call in result.scored_calls] == [quote]
-    peer, focal = checked
-    assert peer["source_quote_located"] and focal["source_quote_located"]
-    related = [passage for passage in focal["source_passages"] if passage["role"] == "related"]
-    assert len(related) <= (6 if checker_context else 3)
-    expected_headings = ["Portfolio view", "Japanese sovereigns"] if checker_context else ["Japanese sovereigns"]
-    assert [passage["text"] for passage in related if passage.get("context_kind") == "chunk_start_heading"] == (
-        expected_headings
-    )
-    assert [passage["text"] for passage in related if passage.get("context_kind") == "previous_chunk_paragraph"] == [
-        previous
-    ]
-    assert any(peer_quote in passage["text"] for passage in related if "context_kind" not in passage)
-    current_start = snapshot.index(body)
-    for passage in focal["source_passages"]:
-        left, right = map(int, passage["locator"].removeprefix("char:").split("-"))
-        assert passage["text"] == snapshot[left:right]
-        if passage["role"] == "primary":
-            assert left >= current_start
-            assert peer_quote not in passage["text"]
 
 
 @pytest.mark.parametrize(("limit", "peer_inside_adjacent", "expected"), [

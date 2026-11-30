@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from marketsrecon import llm, run, sharedevidence
-from marketsrecon.recording import RecordingError, VisualPdfRequest, atomic_json, content_hash
+from marketsrecon.recording import RecordingError, atomic_json, content_hash
 from scripts.recorded_control import (ReplayRunner, check_destination, digest, forbidden_runner,
                                      pipeline, read_json, verify_inputs, verify_records)
 
@@ -23,65 +23,6 @@ def replay_path(root,name):
     if re.fullmatch(r'replay(?:-[0-9]+)?',name) is None:
         raise RecordingError('replay destination must be a fresh replay[-number] directory')
     return root/name
-
-
-def replay_legacy_checker(
-    source,
-    candidates,
-    *,
-    conventions,
-    engine,
-    model,
-    effort,
-    runner,
-    context,
-    source_work_dir,
-    native_source_path,
-    visual_unverified,
-    checker_context,
-    attempt_ref_sink,
-    **_source_passages,
-):
-    """Recreate the control's pre-source-passage request against saved responses."""
-    if type(runner) is not ReplayRunner or checker_context:
-        raise RecordingError("legacy checker requires the recorded, context-off replay")
-    native_pdf = run._native_pdf_path(native_source_path)
-    visual = None
-    if native_pdf is not None and visual_unverified:
-        scopes = [candidate.cited_pages for index, candidate in enumerate(candidates)
-                  if index in visual_unverified]
-        if scopes:
-            pages = tuple(dict.fromkeys(page for scope in scopes for page in scope))
-            visual = VisualPdfRequest(native_pdf, pages, all(scopes))
-    inputs = {
-        "source_id": source.source_id,
-        "firm": source.firm,
-        "source_title": source.source,
-        "native_source_path": str(native_source_path) if native_source_path else "",
-        "candidates": [
-            {
-                "index": index,
-                "sub_asset_raw": candidate.sub_asset_raw,
-                "sub_asset_class": candidate.sub_asset_class,
-                "view": candidate.view,
-                "call_language": candidate.call_language,
-                "evidence_kind": candidate.evidence_kind,
-                "evidence_quote": candidate.evidence_quote,
-                "locator": candidate.locator,
-                "reasoning": candidate.reasoning,
-                "basis": candidate.basis,
-                "text_unverifiable_visual": index in (visual_unverified or ()),
-            }
-            for index, candidate in enumerate(candidates)
-        ],
-    }
-    memory = (source_work_dir / "memory.md").read_text(encoding="utf-8")
-    return run._run_checker(
-        source.source_id, inputs, template_vars={"conventions": conventions, "memory": memory},
-        engine=engine, model=model, effort=effort, runner=runner, context=context,
-        source_work_dir=source_work_dir, input_files=(Path(native_source_path),) if native_source_path else (),
-        visual=visual, attempt_ref_sink=attempt_ref_sink,
-    )
 
 
 def bind_evidence_ids(groups,saved):
@@ -178,11 +119,7 @@ def main():
     runner=ReplayRunner(read_json(root/'live/runner-journal.json'),root/'live',target)
     adapter=SharedEvidenceReplay(runner,target/'shared-evidence-id-map.json')
     with patch.object(llm,'_default_runner',forbidden_runner),patch.object(sharedevidence,'judge_groups',adapter):
-        if "{{memory}}" in run.CHECK_PROMPT.read_text(encoding="utf-8"):
-            with patch.object(run, "_check_candidates", replay_legacy_checker):
-                pipeline(target,root/'sources.csv',runner)
-        else:
-            pipeline(target,root/'sources.csv',runner)
+        pipeline(target,root/'sources.csv',runner)
     runner.finish()
     print(f'PASS: {runner.position} saved responses consumed; {len(adapter.audit)} shared-evidence ID mappings; zero model calls')
 

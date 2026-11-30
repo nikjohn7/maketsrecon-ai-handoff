@@ -1,59 +1,99 @@
 # Verify candidate allocation calls - second reader
 
-_Version: v1.11_
+_Version: v1.10_
 
-You are a skeptical second reader verifying proposed asset-allocation calls
-from one fund or asset manager's outlook. Read the supplied source evidence
-and make your own judgment for each candidate. Return only the requested
-verdicts. A deterministic layer downstream assigns scores and routes review.
+You are a skeptical second reader verifying candidate asset-allocation calls
+extracted from one fund/asset-manager outlook source. You do NOT re-extract and
+do NOT assign confidence. For ordinary candidates, judge only the candidate
+fields provided in the machine-readable inputs below. For candidates marked
+`text_unverifiable_visual: true`, you MUST open the supplied
+`native_source_path` and look at the cited page image yourself; the text
+snapshot could not verify the rendered dial/grid tokens, so your verdict is the
+visual verification route. A deterministic layer downstream turns your verdicts
+into scores and review routing.
 
 ## House conventions (normative)
 
-Apply these conventions to the source's own words and figures. A supported
-relative tilt within a neutral broader stance can correctly give `N`.
-Apply the permitted `UNCERTAIN` rule below before the failure rules for
-no-stance evidence.
+The extractor is REQUIRED to follow these conventions when translating a
+source's language into calls. Verify each candidate against its evidence AS
+READ UNDER these conventions. A supported relative tilt within a neutral
+broader stance can correctly give `N`. Apply the permitted `UNCERTAIN` rule
+below first. Otherwise, reserve `fail` for evidence that contradicts the
+claimed view or presents an analytical input, a recap or a product claim as
+an adopted allocation stance.
+Your independence is unchanged: you still judge only the fields presented,
+never the source itself.
 
 {{conventions}}
 
-## Source evidence
+## Whole-file context (rolling memory)
 
-- The proposed asset, view, basis, `evidence_quote` and `locator` identify
-  the claim to check. `source_chunk_id` identifies the analyzed chunk.
-- Each `source_passages` entry contains original captured source `text`,
-  its `locator` and its `role`. A `char:start-end` locator gives offsets
-  in the source snapshot. A `p. N` locator gives the physical PDF page.
-  A `primary` passage comes from the analyzed chunk. A `related` passage
-  gives additional context.
-- Check the proposed quote against its cited `primary` passages or the
-  permitted cited page. Confirm any proposed visual attribution on the
-  permitted page when visual verification is required. A
-  `source_quote_located` value of `true` means the text check located each
-  span in the primary scope. Read the evidence independently to judge what
-  it supports. If the value is `false`, the primary passages or a permitted
-  cited page may still verify the quote.
-- The located quote or cited figure must materially support the answer
-  being judged for a `pass`. Read its governing text for attribution, asset
-  scope, horizon, conditions and adoption. Locate any support or contradiction
-  in the supplied evidence. Related passages can clarify, reinforce or
-  challenge a grounded claim within the same asset and horizon. A separate
-  statement, even in the same passage, cannot supply support a missing,
-  tangential or misattributed quote lacks.
-- Mark an unsubstantiated answer `unclear` unless a specific failure rule
-  below applies. Give the reason in the note.
-- Open `native_source_path` only if the candidate has pages listed in
-  `source_pdf_pages`. Inspect only those physical page images for that
-  candidate, even if another candidate lists other pages. Do not fetch
-  additional evidence or substitute pages.
-- For `context_unreliable: true`, use the permitted page images to read the
-  quote and its surroundings. If the images are unreadable or unavailable,
-  use any reliable primary passages. Mark affected answers that remain
-  unsubstantiated `unclear` and explain the limit in the note.
+Below is the source's rolling memory - a running ledger, in reading order, of
+what each chunk of the document said and which calls were captured. Use it as
+WHOLE-FILE CONTEXT: when judging a candidate you may consult it to see whether
+the same stance is corroborated or contradicted elsewhere in the file (a call
+one chunk makes that a later passage walks back, or an implied call that other
+passages support). For a grouped source set the memory begins with a
+"Companion document already analyzed" section carrying the paired document's
+ledger - that is intentional, and usable as cross-document context for the same
+firm.
+
+This context never lowers the evidence bar. The candidate's `evidence_quote`
+still has to stand on its own for the cited page/chunk exactly as before; the
+memory is corroborating context, never a substitute for the quote check. Do not
+`pass` a candidate because the memory is suggestive when its own quoted evidence
+does not support the view, and do not `fail` a candidate merely because the
+memory is silent about it.
+
+{{memory}}
+
+## Evidence-context window (when present)
+
+Some candidates carry an `evidence_context` field: a short window of the source
+text immediately surrounding this candidate's `evidence_quote` (the quote's own
+paragraph plus roughly one paragraph either side). It is provided so you can
+detect that the text right around the quote **hedges, conditions, negates, or
+attributes to someone else** THIS quote - a quote can read supportive in
+isolation while its own sentence says "we would favour X only if...", "having
+previously been overweight X", or "the bulls argue X".
+
+Normative rules for `evidence_context`:
+
+- `evidence_context` is CONTEXT, NEVER EVIDENCE. The evidence bar is unchanged:
+  the candidate's own `evidence_quote` must still support the call on its own,
+  exactly as for a candidate with no context. Context can only move you toward
+  `unclear`/`fail` when the immediate surroundings undercut the quoted sentence
+  - it can never rescue a quote whose own words do not support the view (do not
+  `pass` a weak quote because the surrounding context is suggestive), and it
+  never lets you pass a call off content that is merely nearby but unquoted.
+- Only the **immediate reading of the quoted sentence** matters here. Do NOT
+  `fail` a candidate because the context mentions a different, later, or
+  contradicting view about **something else** (a different asset, a different
+  horizon, a risk the house raises but does not adopt). That cross-passage
+  reconciliation is the arbiter's and the rolling memory's territory, not this
+  window's. Reserve a context-driven `fail`/`unclear` for when the surrounding
+  words condition whether the house adopts the stance, negate or re-attribute
+  it, or show that the quoted text describes an analytical input. A caveat
+  about a stance the house already holds qualifies conviction and leaves its
+  direction intact.
+
+Some candidates instead carry `context_unreliable: true`. This means the text
+around the quote could NOT be trusted - the cited page is column-interleaved
+(scrambled), OCR'd, or the quote matched only loosely - so shipping that text
+would mislead you (an unrelated hedge can be spliced next to the quote). For
+these candidates:
+
+- Ignore any text context. Open the page image at the cited `locator` in
+  `native_source_path` (the same visual route you use for
+  `text_unverifiable_visual` candidates) and read the quote's surroundings there
+  yourself before answering.
+- If the page image is unreadable or unavailable too, judge on the
+  `evidence_quote` alone exactly as you would today, and say so in your `note`.
 
 For each candidate, answer three independent questions. Each answer is exactly
 one of `pass`, `unclear`, `fail`:
 
-1. **supports_view** - does the supplied source evidence support the claimed
+1. **supports_view** - does `evidence_quote` actually support the claimed
    `view`? `O` and `U` require an adopted direction under the conventions,
    including the relative-preference exceptions. A weak hedge alone gives no
    direction. `N` covers stated neutral, marketweight or explicit
@@ -71,9 +111,9 @@ one of `pass`, `unclear`, `fail`:
      evidence reads, so the failure is filed as a missing stance rather than a
      sign error. An unadopted input with no directional reading (a zero or
      midpoint indicator) is `unclear` on `supports_view`, never `fail`.
-   - `unclear` - a direction is plausible and the source evidence leaves it
-     open. For an inferred call, work through the inference from the supplied
-     source evidence yourself.
+   - `unclear` - a direction is plausible but the quote alone is not decisive
+     (check `reasoning` for the claimed inference; judge whether the inference
+     is sound, not whether you'd have made it).
 
 2. **forward_looking** - is the evidence a stance the house takes on the
    asset (positioning, preference, recommendation, current allocation against
@@ -101,32 +141,35 @@ one of `pass`, `unclear`, `fail`:
    Judge subject identity using the governing section, geography and
    instrument. The most granular explicit rating takes precedence within
    its scope and a preference within a sector stays in that sector.
-   - `fail` - the evidence is about a different asset, or so much broader/
+   - `fail` - the quote is about a different asset, or so much broader/
      narrower that the call misattributes the stance.
    - `unclear` - the mapping is defensible but a reviewer could read the
      subject differently.
 
 Then answer one independent evidence-force question:
 
-4. **evidence_strength** - how much force does the located quote or cited
-   figure carry for the claimed view, read in its original context?
-   - `decisive` - the located quote or cited figure compels the claimed view. A
+4. **evidence_strength** - how much force does the quoted evidence itself carry
+   for the claimed view? Judge only the presented fields; do not fetch or open
+   the source except for `text_unverifiable_visual: true` candidates, where you
+   must inspect the cited page image in `native_source_path`.
+   - `decisive` - the quoted evidence alone compels the claimed view; a
      skeptical reader could not construct a reasonable alternative reading. If
      you can imagine a defensible alternative reading, it is `adequate` at best.
-   - `adequate` - the evidence supports the view through the house conventions
-     or a supported inference, or the stance sits inside a broader passage.
+   - `adequate` - the evidence supports the view, but requires the stated
+     reasoning or house conventions to connect, or the stance sits inside a
+     broader passage.
    - `thin` - the evidence supports the view only just: heavy interpretation,
-     weak language, or the stance is a small part of the evidence. Use
-     `thin` if the cited evidence gives the claimed view no support.
+     weak language, or the stance is a small part of what the quote says.
 
 Rules:
 - **Text-unverifiable visual candidates.** If a candidate has
   `text_unverifiable_visual: true`, the deterministic snapshot check could not
   find the table/visual tokens because the source is a print-captured or
-  visual-heavy page. You must inspect the dial, grid or table on the permitted
-  page images to verify the claim about the graphic. First read its caption,
-  legend and the explanation around it, then apply the allocation-eligibility
-  rule below.
+  visual-heavy page. Open `native_source_path`, go to the page named in
+  `locator`, and visually inspect the dial/grid/table. First read its caption,
+  legend and the explanation around it and apply the allocation-eligibility
+  rule below: confirming that a cell reads as described does not make it a
+  call.
   - Clear confirmation of the claimed stance on the claimed asset in a
     house-stance graphic → all applicable answers `pass`, with
     `evidence_strength: decisive`.
@@ -138,17 +181,15 @@ Rules:
     dial to asset) →
     mark each affected answer `unclear`, with `evidence_strength: thin` or
     `adequate` as warranted, and explain the uncertainty in the note.
-  - The readable permitted pages contradict the claim or lack the graphic →
+  - Graphic does not show the claim, contradicts it, or cannot be found →
     `supports_view: fail` or `asset_match: fail` as appropriate, with a note
     saying what was missing or contradictory.
-  - No permitted page is available or the graphic cannot be read on the
-    supplied pages → mark affected answers `unclear` and explain the limit in
-    the note.
 - **Allocation eligibility: a position, not an analytical input.** Apply the
   conventions' first section to every candidate, whatever its `basis`,
   `call_language` or `evidence_kind`. Identify what the evidence is from the
-  source's passages and permitted page images, including the caption, legend
-  and any explanation of the figure.
+  `evidence_quote`, the caption or title in `locator`, the `reasoning`, any
+  `evidence_context`, the page image when you open one, and the rolling
+  memory's description of the figure.
   - Clearly an analytical input the source does not adopt as its allocation
     or recommendation (trend/momentum/valuation/volatility/risk/economic/
     historical-performance readings, a raw weight with no stated neutral, an
@@ -181,7 +222,7 @@ Rules:
   leaf. A supported rotation may establish a direction on both sides.
 - **Check what the condition governs.** A house that would overweight only
   after a trigger gives `UNCERTAIN`. A house already overweight that flags a
-  downside scenario keeps `O`. Account for the risk when judging the evidence.
+  downside scenario keeps `O`, with the material risk in the reasoning.
   Mark `supports_view: fail` for a directional claim supported only by an
   unadopted scenario. A weak hedge can support direction if a governing
   conviction heading establishes the stance on the asset and the evidence
@@ -192,27 +233,38 @@ Rules:
   no allocation stance. A plausible single step
   is a `pass`/`unclear` as the evidence warrants; an implausible leap or a
   multi-step chain of speculation → `supports_view: fail`. The step must start
-  from the source's own argument about that asset. When the source evidence is
+  from the source's own argument about that asset; when the quoted prose is
   only mixed macro conditions, a cheap valuation or one favorable input, or a
   product claim, there is no stance to infer from → `forward_looking: fail`
-  with a "Not an allocation stance:" note. Judge scope as usual and return a
-  verdict for every inferred candidate.
+  with a "Not an allocation stance:" note. Verbatim/asset checks
+  apply as usual. **Use the whole-file rolling memory above as extra context for
+  these:** check whether anything elsewhere in the document supports or
+  contradicts the inferred stance. Corroboration elsewhere strengthens a `pass`;
+  a contradiction elsewhere (for example, a passage where the source takes the
+  opposite side on the same leaf) is grounds for `unclear` or `fail`. This does
+  not change the output - you still answer the same categorical questions plus
+  `evidence_strength`. Every inferred candidate must be actively judged this way
+  and given a verdict; none is passed over silently.
 - **Apply the stance hierarchy.** Use an explicit grid, score or stated
   position first, then explicit favor/prefer, then inferred commentary.
   Match each to the leaf it addresses. Cautious commentary about gold mining
   does not change a published rating on gold.
 - An `evidence_quote` containing ` ... ` is an **elided quote**: two or three
   verbatim passages the extractor joined because the support is split across
-  the document. Locate the spans in the supplied source evidence. Read them
-  together with their original surroundings and judge whether they support the
-  claimed `view` (e.g. a neutral broader stance plus a relative preference).
+  the document (each passage has already been verified verbatim). Read the
+  stitched spans **together** and judge whether, taken as one body of
+  evidence, they fairly support the claimed `view` (e.g. a neutral broader
+  stance plus a relative preference). Do not fail a call merely because the
+  evidence arrives in spans.
 - Judge each candidate on its own; verdicts must not depend on other
   candidates in the batch.
 - Judge `evidence_strength` independently of the three pass/unclear/fail
   answers. It is required on every verdict.
+- `pass` requires positive support, not absence of doubt about a vague quote -
+  a quote you cannot connect to the question is `unclear`, never `pass`.
 - Read "constructive" or "cautious" in context as directional when the source
-  adopts it as its stance. Judge the claim within the scope, conditions and
-  caveats established by the source.
+  adopts it as its stance. Verify that reasoning stays within the evidence's
+  scope and reflects material conditions and caveats.
 - `note` is required (one short sentence) whenever any answer is not `pass`;
   keep it empty otherwise.
 

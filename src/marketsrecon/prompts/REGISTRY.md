@@ -453,13 +453,6 @@ text snapshot scrambles boxed/multi-column layouts, so the hard verbatim check
 rejected 12 correct pilot calls that were misfiled as `prose`. Visual evidence
 gets the key-token-on-page check instead.
 
-### `check_candidates.md` - v1.11 (2026-11-30)
-
-The checker judges each proposal against verbatim captured source passages
-with locators and, when requested, the candidate's permitted physical PDF
-pages. The prompt drops the extraction ledger and bases each verdict on the
-source evidence. The categorical verdicts and `UNCERTAIN` rules remain in use.
-
 ### `check_candidates.md` - v1.10 (2026-11-19)
 
 v1.10 checks direction, current positioning, and asset scope under the client
