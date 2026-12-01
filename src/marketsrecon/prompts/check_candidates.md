@@ -1,16 +1,14 @@
 # Verify candidate allocation calls - second reader
 
-_Version: v1.10_
+_Version: v1.12_
 
 You are a skeptical second reader verifying candidate asset-allocation calls
 extracted from one fund/asset-manager outlook source. You do NOT re-extract and
-do NOT assign confidence. For ordinary candidates, judge only the candidate
-fields provided in the machine-readable inputs below. For candidates marked
-`text_unverifiable_visual: true`, you MUST open the supplied
-`native_source_path` and look at the cited page image yourself; the text
-snapshot could not verify the rendered dial/grid tokens, so your verdict is the
-visual verification route. A deterministic layer downstream turns your verdicts
-into scores and review routing.
+do NOT assign confidence. Judge the submitted candidate fields. Inspect the
+cited page image in `native_source_path` only when the candidate has
+`text_unverifiable_visual: true` or `context_unreliable: true`, as directed below.
+A deterministic layer downstream turns your verdicts into scores and review
+routing.
 
 ## House conventions (normative)
 
@@ -21,8 +19,6 @@ broader stance can correctly give `N`. Apply the permitted `UNCERTAIN` rule
 below first. Otherwise, reserve `fail` for evidence that contradicts the
 claimed view or presents an analytical input, a recap or a product claim as
 an adopted allocation stance.
-Your independence is unchanged: you still judge only the fields presented,
-never the source itself.
 
 {{conventions}}
 
@@ -149,9 +145,10 @@ one of `pass`, `unclear`, `fail`:
 Then answer one independent evidence-force question:
 
 4. **evidence_strength** - how much force does the quoted evidence itself carry
-   for the claimed view? Judge only the presented fields; do not fetch or open
-   the source except for `text_unverifiable_visual: true` candidates, where you
-   must inspect the cited page image in `native_source_path`.
+   for the claimed view? Use the submitted fields and inspect the cited page
+   image when `text_unverifiable_visual: true` or `context_unreliable: true`.
+   For `context_unreliable`, the image supplies only the quote's immediate
+   surroundings under the evidence-context rules above.
    - `decisive` - the quoted evidence alone compels the claimed view; a
      skeptical reader could not construct a reasonable alternative reading. If
      you can imagine a defensible alternative reading, it is `adequate` at best.
@@ -181,9 +178,13 @@ Rules:
     dial to asset) →
     mark each affected answer `unclear`, with `evidence_strength: thin` or
     `adequate` as warranted, and explain the uncertainty in the note.
-  - Graphic does not show the claim, contradicts it, or cannot be found →
-    `supports_view: fail` or `asset_match: fail` as appropriate, with a note
-    saying what was missing or contradictory.
+  - If you can inspect the relevant area of the cited page and the graphic is
+    absent, does not show the claim, or contradicts it → `supports_view: fail`
+    or `asset_match: fail` as appropriate, with a note saying what was missing
+    or contradictory.
+  - If you cannot open the cited page or read the relevant area, mark each
+    answer that depends on the graphic `unclear`, use `evidence_strength: thin`,
+    and explain the access or readability problem in the note.
 - **Allocation eligibility: a position, not an analytical input.** Apply the
   conventions' first section to every candidate, whatever its `basis`,
   `call_language` or `evidence_kind`. Identify what the evidence is from the
