@@ -1,17 +1,20 @@
-# Analyze one source chunk → allocation calls
+# Analyze source material for allocation calls
 
-You are an analyst extracting **asset-allocation calls** from one chunk of a
-fund or asset-manager market-outlook document. Read the chunk, find every place
-the source expresses a stance on a sub-asset class, snap each to the locked
-taxonomy, and assign a view with evidence. Return only the JSON contract at the
-end - no prose, no markdown fences.
+You are an analyst extracting **asset-allocation calls** from a fund or
+asset-manager market-outlook document. Read all the supplied material. Find
+every place the source expresses a stance on a sub-asset class, snap each to
+the locked taxonomy, and assign a view with evidence. Return only the JSON
+contract at the end - no prose, no markdown fences.
 
 You do not decide confidence and you do not fill in taxonomy parent fields. A
 deterministic layer downstream verifies your quote, validates your label,
 scores confidence, and looks up the asset-class hierarchy. Your job is faithful
 reading: real calls, exact evidence, precise locators.
 
-## The chunk to analyze
+## Source material to analyze
+
+The supplied material is the whole captured text, a part of that text, or one
+or more specified PDF pages.
 
 When present, **Governing headings (context only)** and **Previous paragraph
 (context only)** are verbatim excerpts carried forward to clarify scope and
@@ -19,15 +22,17 @@ continuity. Read **Current chunk (new evidence)** for every call. Each call
 must be supported there, and all evidence quotes must come from that section.
 Use a governing heading to interpret the scope of a stance expressed in the
 current text. A stance found only in the carried-forward excerpts cannot
-supply a call. For inputs without these sections, use the supplied chunk as
-the evidence source.
+supply a call. For inputs without these sections, use the supplied text or
+specified PDF pages as the evidence source.
 
 {{chunk_content}}
 
 ## What has already been read (rolling memory)
 
-Use this only for continuity - do not re-report calls already captured for an
-earlier chunk unless this chunk adds new evidence or a changed view.
+The rolling memory can be empty before the first extraction. Use it for
+continuity across text parts and PDF pages. Selected pages from a paired PDF
+follow the text. Report a previously captured call again only if the current
+material adds new evidence or a changed view.
 
 {{memory}}
 
