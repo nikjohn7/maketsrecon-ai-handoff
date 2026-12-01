@@ -1,9 +1,8 @@
 # Task 20 - Whole-document extraction
 
-Status: Ready for approval. The engine and frozen comparison passed offline
-verification. Production uses the current paragraph layout pending
-adjudication and the decision below. The live comparison requires explicit
-approval of the frozen plan.
+Status: Complete on 2026-12-02 (Australia/Melbourne). The blinded comparison
+selected fixed-width extraction. Production defaults to 8,000-character
+text chunks with current-chunk quote validation.
 
 ## Text layout
 
@@ -25,10 +24,10 @@ approval of the frozen plan.
   physical pages. Native PDF extraction continues in five-page groups.
   Recorded control and qv3 checks use their pinned historical chunk layout.
 
-The engine and CLI expose `whole_document` and `fixed_width` as explicit
-text-layout choices. The latter uses fixed 8,000-character ranges and the
-current-range quote gate. The shared analyze prompt describes whole text,
-text parts and specified PDF pages. Its asset hash is
+The engine and CLI expose `whole_document`, `paragraph` and `fixed_width`.
+Fixed width uses contiguous 8,000-character ranges and requires each prose
+quote to match the current range. The shared analyze prompt describes whole
+text, text parts and specified PDF pages. Its asset hash is
 `95c0dbdf615c65cab8a3f4655139d4cea69a03a2b712f1ccc557f78e0c34e991`.
 
 ## CLI progress watchdog
@@ -93,6 +92,14 @@ dispatch, preflight checks first-party subscription authentication, disabled
 extra usage and no other project model run. A new approval is required for a
 changed plan.
 
+On 2026-12-02 (Australia/Melbourne), the user approved plan SHA-256
+`7c2fca5ad104853089a966f5afef273def95190f4deb7b04065189e3f16e2605`.
+The approval covers the ten frozen inputs, the exact two layouts and
+settings, up to 618 fixed-width and 405 whole-document launches
+(1,023 combined, including repairs), the private destination above,
+and US$0 incremental spend using Claude Max with extra usage disabled.
+Task 20 live approval SHA-256 `a6a6269452576dd1ef50b3e771f21f86b7055212521119ffbf12eb5ebe691e00`.
+
 ### Zero-launch dry run
 
 The offline audit measured the normal ingest and request construction paths
@@ -129,8 +136,10 @@ proposals. The densest historical scenario projects 154 proposals and
 estimates use archived observations and synthetic answers. Comparing live
 outputs requires completed, untruncated requests.
 
-The plan pins executable revision `1f4ac24`. Input identities and detailed
-per-source results stay in the private control.
+The plan pins executable revision `1f4ac24741a8666bd8859a6e4032053b9f43178a`.
+Run the exact frozen verifier with those product bytes at the recorded
+checkout path. Verification passed before the default change. Input
+identities and detailed per-source results stay in the private control.
 
 | Private artifact | SHA-256 |
 | --- | --- |
@@ -141,6 +150,45 @@ per-source results stay in the private control.
 env PYTHONPATH=src .venv/bin/python -B scripts/compare_task20_extraction.py verify \
   --plan-sha256 7c2fca5ad104853089a966f5afef273def95190f4deb7b04065189e3f16e2605
 ```
+
+### Live dispatch
+
+The initial preflight stopped on a stale local billing profile before
+creating the live marker. An interactive Claude Code startup with no model
+prompt refreshed the account profile. The frozen preflight then verified
+first-party personal Max, disabled extra usage, and no concurrent headless
+comparison before opening the one-use marker.
+
+The approved run completed both arms from 05:18:28 to 06:38:21 AEDT on
+2026-12-02, a combined elapsed time of 79 minutes and 53 seconds. Both arms
+processed all ten sources, with zero proposals for the same two sources.
+All 210 attempts completed and recorded raw provider output and parsed
+responses. The journals recorded zero parser repairs, truncated responses
+or incomplete calls. The arms also used two shared-evidence requests and
+three near-leaf reconciliation requests. Post-run verification
+matched all 210 prompts to their dispatch hashes and checked both
+authoritative result digests.
+
+| Live measure | Fixed width | Whole document |
+| --- | ---: | ---: |
+| Analyze launches | 130 | 59 |
+| Checker launches | 8 | 8 |
+| All launches | 141 | 69 |
+| CLI-reported cost estimate (US$) | 37.9624268 | 18.6772830 |
+
+Actual incremental expenditure was unreported. Preflight verified personal
+Claude Max with extra usage disabled. The largest whole-document text
+analysis prompt sent over stdin was 117,725 UTF-8 bytes. That request
+produced 12 candidates and 9,922 reported output tokens. A separate
+98,512-byte text prompt produced both maxima for that arm's text requests,
+with 16 candidates and 18,575 reported output tokens.
+
+| Private artifact | SHA-256 |
+| --- | --- |
+| `billing-preflight.json` | `57406cfb6e7f05439a7098df16f9afdf4699b62b1f249499f2696de75bf9a84f` |
+| `live/outcome.json` | `b26e36e3c1164fbfd7617f8594f4417146cb811215138a237fe98325f6f0c7dc` |
+| `live/launches.json` | `b410accf22f8259f221f16db9e8c854f81fa8dc447f0eb66cac0e175ff113f7d` |
+| `adjudication/blind-frame.json` | `f55c08bdd94b0532a3d5fb746a5a85a6bf220ca7a09f3f950127d0b925f124fe` |
 
 ## Decision rule
 
@@ -170,7 +218,31 @@ fixed width.
 If any condition fails, set the production default to fixed-width
 8,000-character ranges with current-range quote validation.
 
+### Blinded adjudication and outcome
+
+Two independent readers each judged all 244 arm-neutral tasks. A third
+independent reader resolved 32 disputed tasks. Independent verification
+reproduced the score from the frozen artifacts.
+
+| Final-row measure | Fixed width | Whole document | Whole-document gate |
+| --- | ---: | ---: | --- |
+| Authoritative results | 129 | 115 | — |
+| Source-supported | 121 | 102 | Fail |
+| Unsupported | 8 | 13 | Fail |
+| Unresolved | 0 | 0 | — |
+| Flagged for review | 25 | 24 | Pass |
+| Supported by a document over 60,000 characters | 75 | 62 | Fail |
+
+Three of four gates failed. The production default uses fixed-width
+extraction with the current-chunk quote check. This decision uses the
+matched Claude CLI comparison. The production model matrix was outside the
+comparison and retains its mixed-provider settings. The private score at
+`adjudication/coordinator/score.json` has SHA-256
+`1ff23c80e4775215612d4892d57609f9e675a76681a882ff5b2211b86c612ea5`.
+
 ## Deterministic acceptance
+
+### Frozen comparison implementation
 
 The focused layout and paragraph evidence suite passed 77 tests. It exercises
 exact size boundaries, scope and offsets, unavoidable hard cuts, carried
@@ -203,4 +275,44 @@ env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/p
   .venv/bin/python -B scripts/check_qv3_acceptance.py
 env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
   --root ../private-controls/task04/20261028-corrected01 --poc-root ../poc
+```
+
+### Selected production default
+
+The focused suite passed 144 tests and two subtests. It verified 8,000-character
+ranges through the API and CLI with no layout override, and rejected a
+prose quote found only in an earlier chunk. It also covered the explicit
+alternate layouts, manifest provenance for explicit and historical implicit
+paragraph use, historical fixed-width ingest, flagged paired-PDF pages and
+native five-page PDF grouping. The tests used fake runners.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q \
+  tests/unit/test_whole_document_chunks.py tests/unit/test_paragraph_chunks.py \
+  tests/unit/test_paragraph_evidence.py tests/unit/test_run.py \
+  tests/unit/test_task20_extraction_comparison.py tests/unit/test_task18_extraction_comparison.py
+```
+
+Independent review verified the selected path, explicit and historical
+manifest behavior, and the recorded comparison totals. The host qv3
+wrapper exited 0 with 1,197 unit tests and 588 subtests in 60.77 seconds
+and all 24 positive qv3 checks in 117.37 seconds. Both expected-negative
+fixture gates returned the expected child exit 1. The wrapper verified
+199 reference artifacts and 32 intake documents and found zero changed
+entries in the product and POC.
+
+The seed check verified all 15 pins. Strict corrected-control replay
+matched 42 exact recorded requests, configurations and judgments, 19
+upstream files and nine projections. It validated 101 results and
+99 failures, with the control and POC unchanged. Metadata for all
+735 private Task 20 files matched before and after deterministic
+verification. These checks made zero model launches.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc \
+  .venv/bin/python -B scripts/check_qv3_acceptance.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
+  --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 \
+  --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
 ```

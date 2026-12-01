@@ -8,11 +8,11 @@ The installable Python 3.11 engine retains the locked 396-leaf taxonomy,
 deterministic confidence and separate Markdown/PDF evidence. Source
 processing writes typed diagnostics, and reconciliation owns final calls,
 lineage and review status in validated `<batch>/reconciled/results.json`.
-Exports and summaries consume those authoritative results. The production
-paragraph layout preserves governing headings and the previous paragraph.
-Task 20 adds selectable whole-document and fixed-width layouts. Assembly
-requires current-chunk evidence for prose calls. The production checker uses
-the candidate quote and extraction ledger. The optional `--checker-context`
+Exports and summaries consume those authoritative results. Text extraction
+defaults to fixed 8,000-character chunks. The paragraph and whole-document
+layouts are selectable. Assembly requires current-chunk evidence for prose
+calls. The production checker uses the candidate quote and extraction
+ledger. The optional `--checker-context`
 adds a nearby quote window or directs the checker to the cited PDF page when
 the extracted text is unreliable. When a visual claim depends on an image the
 checker cannot inspect, its affected judgments are `unclear`. The source-grounded
@@ -27,11 +27,10 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) added the
-  two text layouts and the progress-aware CLI watchdog. The full qv3 wrapper
-  and strict corrected-control replay passed. The frozen dry run measured
-  397 fixed-width versus 109 whole-document text requests across 105
-  sources, with identical PDF selection and zero model launches.
+- 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) selected
+  fixed-width extraction after the blinded ten-source comparison. Fixed
+  width produced 121 source-supported final rows versus 102 with
+  whole-document extraction. Task 20 also added a progress-aware CLI watchdog.
 - 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) completed the
   paired extraction comparison on two documents. The paragraph arm had one
   more supported final row and one more unresolved row, with no confirmed
@@ -64,9 +63,6 @@ dashboard and deployment are future milestones.
 
 ## Next / Open
 
-- Obtain approval for the [Task 20](tasks/20-whole-document-extraction.md)
-  frozen comparison and adjudicate the final rows before changing the
-  production text layout.
 - Prepare the live 105-source batch brief and obtain separate authorization.
   Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
