@@ -9,6 +9,11 @@ is complete. The recommendation is to restore fixed-width text chunking
 while retaining the current evidence rules. Production still uses paragraph
 chunking.
 
+**2026-12-02 follow-up.** [Task 20](20-whole-document-extraction.md) supersedes
+this deployment recommendation. Its separate comparison will decide between
+whole-document and fixed-width extraction under the current evidence rules.
+Production uses the paragraph layout pending that decision.
+
 **2026-12-01 production update.** [Task 17](17-source-grounded-checker.md)
 restored the rolling-memory checker. The source-grounded passage rules below
 describe the earlier integration. Paragraph extraction, carried headings and
