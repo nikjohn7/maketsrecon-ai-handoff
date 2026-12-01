@@ -2,8 +2,12 @@
 
 Status — Paragraph chunking and the source-grounded checker are integrated and
 verified on `task/18-paragraph-text-chunking`, based on the merged Task 17
-checker at `e284a00`. The live comparison is unexecuted and awaits separate
-authorization.
+checker at `e284a00`. The user approved the frozen live comparison and
+confirmed that Claude Max usage credits are disabled. Both live arms completed
+under the approved plan. Adjudication of the final rows and protected cases
+is complete. The recommendation is to restore fixed-width text chunking
+while retaining the current evidence rules. Production still uses paragraph
+chunking.
 
 **2026-12-01 production update.** [Task 17](17-source-grounded-checker.md)
 restored the rolling-memory checker. The source-grounded passage rules below
@@ -158,7 +162,7 @@ fixture gates. It reported zero metadata changes in the product or POC and
 reverified 199 artifacts and 32 intake documents. The seed asset check
 passed all 15 pins, and strict corrected-control replay matched 42 recorded
 requests, configurations and judgments with zero model calls. The live
-comparison remains unexecuted.
+comparison had yet to run at that revision.
 
 ## Old-versus-new extraction comparison
 
@@ -195,3 +199,218 @@ comparison remains unexecuted.
    by arm. Require the frozen critical cases to pass and adjudicate material losses
    before calling the treatment accepted. Record live comparison limits and
    unresolved findings without including client-derived excerpts in this brief.
+
+### Authorization and billing
+
+On 2026-12-01, the user approved the frozen plan with SHA-256
+`48dcb2e3ab1f4a98f875e72b78d1c3d1aa11ea4e975f8d21e630e4a3328d3895`.
+The authorization covers the two frozen arms, their exact inputs and model
+settings, the approved private output directory, up to 309 combined launches
+including repairs, and a US$0 incremental spend ceiling. The user separately
+confirmed that personal Claude Max usage credits are disabled. The private
+control retains both exact receipts and their context. A fresh operator
+billing and concurrency check gates dispatch.
+
+Task 18 live approval SHA-256 `7e07b9511071bb3e068cc267671f50fe5f57c9c9603add9da09cd0f6a7bc9142`.
+
+### Frozen design and dry run
+
+The comparison used product revision
+`f124670ea7e00d7444ff5ba14ae86d098119a619` and two frozen local Markdown/PDF
+pairs. The private source manifest fixes their order and source hashes, and the
+private reference bundle contains six independently verified cases. Both arms
+used the same extraction prompt, taxonomy, conventions, restored checker with
+`--checker-context` off, current-chunk prose evidence validation, and
+reconciliation. The control used the old 8,000-character text ranges without
+context marks. The treatment used paragraph ranges with marked governing
+headings and the previous paragraph. Both used the same inventory-selected
+physical PDF pages.
+
+The comparison CLI used Claude Opus 5.5 at high effort for extraction and
+checking, Claude Haiku 5.5 at high effort for arbitration and visual
+verification, and Claude Opus 5.5 at medium effort for shared evidence and
+exact- and near-leaf reconciliation. These settings measure the paired
+all-Claude configuration. The production defaults still use a mixed-provider
+matrix for extraction and visual verification.
+
+Each visual request gave the CLI exact-path Read permission for a private PDF
+copy with the original physical page numbers. The harness verified that the
+permitted pages retained their rendered pixels and extracted text. Every
+other page was blank. Attempts record the requested physical pages and the
+transport file hash. Actual page openings remain unknown.
+
+| Dry-run measure | Fixed width | Paragraph |
+| --- | ---: | ---: |
+| Text chunks | 11 | 12 |
+| Visual chunks | 7 | 7 |
+| Maximum new text characters | 8,000 | 7,980 |
+| Maximum carried context characters | 0 | 2,211 |
+| Maximum extraction prompt bytes with the starting ledger | 48,988 | 50,071 |
+| Maximum extraction prompt bytes with a 48,000-byte ledger | 96,837 | 97,942 |
+| Maximum extraction repair probe bytes | 128,992 | 130,097 |
+
+The repair probe added a representative 32,000-byte invalid response. The
+largest checker probe with archived candidates and the stress ledger and
+repair response was 171,210 bytes. The live guard checked each actual prompt
+against the 180,000-byte limit. Both dry runs together used five Git
+subprocesses and made zero model launches.
+
+### Live execution and verification
+
+The operator preflight verified the same first-party personal Max account
+against the current billing profile, verified that usage credits were
+disabled, and found zero concurrent headless model runs. The dispatcher
+reserved attempts in the private journal before starting them. It enforced
+the combined 309-launch cap, the per-arm and per-stage limits in the frozen
+plan, up to two parser repairs per logical request, and a 600-second timeout
+per launch. The CLI allowed one text turn or 12 turns when reading a PDF.
+Transport retries and non-streaming fallback were disabled.
+
+The run exited 0. Both arms published validated authoritative results and
+completed every scheduled analysis request. The 50 successful launches
+included zero repairs, zero incomplete model requests, and 73 reported CLI
+turns. Visual-verifier and exact-scope launches totaled zero.
+
+| Live measure | Fixed width | Paragraph |
+| --- | ---: | ---: |
+| Analyze launches | 18 | 19 |
+| Checker launches | 2 | 2 |
+| Arbiter launches | 2 | 3 |
+| Shared-evidence launches | 1 | 1 |
+| Near-leaf reconciliation launches | 1 | 1 |
+| Total launches | 24 | 26 |
+| Proposed candidates | 156 | 152 |
+| Validated calls | 145 | 147 |
+| Authoritative results | 70 | 72 |
+| Explicit failures | 86 | 80 |
+| Authoritative results flagged for review | 17 | 17 |
+
+Provider usage and amounts were available for every attempt. Actual
+expenditure was unreported.
+
+| Provider-reported measure | Fixed width | Paragraph | Combined |
+| --- | ---: | ---: | ---: |
+| Uncached input tokens | 76 | 70 | 146 |
+| Cache creation input tokens | 534,008 | 548,325 | 1,082,333 |
+| Cache read input tokens | 427,085 | 286,946 | 714,031 |
+| Total input tokens including cache activity | 961,169 | 835,341 | 1,796,510 |
+| Output tokens | 145,465 | 140,897 | 286,362 |
+| CLI-reported amount (US$) | 7.01240962 | 6.87305049 | 13.88546011 |
+
+The private control is
+`../private-controls/task18/20261201-chunk-layout-comparison-v1` relative to the
+primary product checkout. The run and review records stay there.
+
+| Artifact relative to the private control | SHA-256 |
+| --- | --- |
+| `sources.csv` | `d38c4d8be8e73bfee3d1057e788252dd137e223a9ec7428fb2b49ab9a59a8a08` |
+| `case-bundle.json` | `0c12f4f2517323b0663fa17b7eeb4783ae669353f9dc9f05e63291ff36f06502` |
+| `comparison-plan.json` | `48dcb2e3ab1f4a98f875e72b78d1c3d1aa11ea4e975f8d21e630e4a3328d3895` |
+| `user-authorization.json` | `7e07b9511071bb3e068cc267671f50fe5f57c9c9603add9da09cd0f6a7bc9142` |
+| `billing-preflight.json` | `be796e59a5d9a1c25037e640cc3076eb8db345f7536a200801fd76ae045df82e` |
+| `live/outcome.json` | `445f33f8edcb055089d15d60b19de84309d7331a7d6e8dff4eeb9927aea48b37` |
+| `live/launches.json` | `4f791ae8a517db92bfde3f35acfccd895cee5a1a846c4b01433764346b853890` |
+| `live/fixed_width/reconciled/results.json` | `910e7e22d1b9ece0a312495d55355453080ec149b82a7ad2a48fb1b5c37ba89b` |
+| `live/fixed_width/fixed_width/source_records.json` | `9f30ea0694e47e9cba706793b3a42228bb7b8e2d6a6aee3a794a09cacfc4501a` |
+| `live/fixed_width/model-records/index.json` | `0dc6931ec6772c1dd2ada8a78e75854c43ede05988e5a77b7e57e8437039bf82` |
+| `live/paragraph/reconciled/results.json` | `f5a10cd2091330b57c16248e1a5d2c35c359597617054fc159558b9f16fa367f` |
+| `live/paragraph/paragraph/source_records.json` | `382eb1ffea889d34d507543ded169142d6860b3edb691c487828c981c17fd8b5` |
+| `live/paragraph/model-records/index.json` | `cd576d3dadc4bdbc2d99198ec631294e1e502f20b65d1910d31838979feb7fb5` |
+
+The plan pins the harness file and production package with SHA-256 values
+`e2c1929154f1ede767421ea1e70b0281b7a773fbcb491dab09cb313c26d09ba1` and
+`f41e66247aca1e31e059ff76689b7d9c09c0d65974e2472d16f671c824f2a2c5`,
+respectively. Post-run offline verification matched the package and source
+pins, all 37 analysis chunk scopes, and the stock attempt identities and
+outbound prompt hashes for all 50 launches. It checked the scoped PDF
+transport hashes and reverified the protected qv3 references.
+
+The following records the operator's commands. Set `product_root` to the
+primary product checkout and `comparison_root` to the canonical private
+control path. Verification of the exact plan uses the original Task 18
+checkout path recorded in the plan. The live directory is a one-use marker
+and blocks a second dispatch.
+
+```sh
+plan_sha=48dcb2e3ab1f4a98f875e72b78d1c3d1aa11ea4e975f8d21e630e4a3328d3895
+approval_sha=7e07b9511071bb3e068cc267671f50fe5f57c9c9603add9da09cd0f6a7bc9142
+"$product_root/.venv/bin/python" -B scripts/compare_task18_extraction.py plan \
+  --root "$comparison_root"
+"$product_root/.venv/bin/python" -B scripts/compare_task18_extraction.py verify \
+  --root "$comparison_root" --plan-sha256 "$plan_sha"
+"$product_root/.venv/bin/python" -B scripts/compare_task18_extraction.py record-approval \
+  --root "$comparison_root" --plan-sha256 "$plan_sha" \
+  --approval-text "$comparison_root/approved-plan-receipt.txt" \
+  --credits-disabled-text "$comparison_root/credits-disabled-receipt.txt"
+"$product_root/.venv/bin/python" -B -u scripts/compare_task18_extraction.py live \
+  --root "$comparison_root" --plan-sha256 "$plan_sha" --approval-sha256 "$approval_sha"
+```
+
+### Engineering acceptance
+
+The final focused tests passed 74 tests. They exercise both layouts through
+the normal gates, scoped PDF delivery, complete checker coverage, exhausted
+repairs, authorization and billing failures, and durable shared-cap
+reservations. The seed check verified all 15 asset pins. The qv3 wrapper ran
+against a frozen checkout of the reviewed code. It passed all 24 positive
+checks, both expected negative gates, and 1,144 unit tests plus 588 subtests.
+It reverified 199 artifacts and 32 intake documents, with zero changes in the
+frozen product checkout or the protected POC during the run.
+
+Strict corrected-control replay matched 42 recorded requests, configurations,
+and judgments, checked 19 upstream files and nine projections, and validated
+101 results and 99 failures. The corrected control and the POC stayed
+unchanged. Engineering verification made zero model launches.
+
+```sh
+env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 \
+  "$product_root/.venv/bin/python" -B -m pytest -p no:cacheprovider -q --tb=short \
+  tests/unit/test_task18_extraction_comparison.py tests/unit/test_task17_checker_comparison.py \
+  tests/unit/test_paragraph_evidence.py tests/unit/test_visual_pdf_recording.py
+env PYTHONPATH=src "$product_root/.venv/bin/python" -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT="$product_root/../poc" \
+  "$product_root/.venv/bin/python" -B scripts/check_qv3_acceptance.py
+env PYTHONPATH=src "$product_root/.venv/bin/python" -B scripts/check_authoritative_replay.py \
+  --root "$product_root/../private-controls/task04/20261028-corrected01" \
+  --poc-root "$product_root/../poc"
+```
+
+### Source adjudication and recommendation
+
+Two independent readers each reviewed an arm-neutral frame of 508 tasks and
+974 alternatives. A third independent reader reviewed 23 residual
+tasks covering 30 alternatives and checked the disputed source anchors.
+The adjudicated final-row counts cover both documents in full. Disagreements
+on proposals, validated calls, and failures outside the residual review of
+material disputes remain unresolved.
+
+| Adjudicated final-row measure | Fixed width | Paragraph |
+| --- | ---: | ---: |
+| Supported | 63 | 64 |
+| Unsupported | 5 | 5 |
+| Unresolved | 2 | 3 |
+| Total authoritative results | 70 | 72 |
+| Flagged for review | 17 | 17 |
+
+| Protected case | Adjudicated result |
+| --- | --- |
+| C01 | Both arms preserved the stance and scope. The paragraph arm added an earlier supporting passage. Both arms' displayed final supporting passages omitted the full exposure-limit and monitoring-risk qualification. |
+| C02, C04, C06 | Both arms passed. |
+| C03 | Both arms preserved the broad neutral call. The source's near-target wording supports an inferred basis. Both arms labeled it stated. |
+| C05 | Both arms lacked the exact final case. The fixed-width arm located the required cue in Markdown corresponding to a physical page outside visual selection, then validated the selective issuer-quality call within European investment-grade credit before reconciliation. The paragraph arm missed that Markdown cue at extraction. Its selected-page label alone did not satisfy the frozen evidence and lineage requirement. |
+
+The paragraph arm had two more final rows overall, with a net increase of
+one supported row and one unresolved row. The comparison confirmed no
+protected boundary recovery and found no carry-only duplicate. The missed or
+incomplete protected cases leave the paragraph layout short of the acceptance
+gate. Recommend restoring the fixed-width text layout while retaining the
+current evidence rules. The counts describe two documents under the matched
+Claude CLI configuration. Generalization to other documents and the
+mixed-provider defaults remains untested.
+
+The owner-only adjudication records are under the same private control.
+
+| Adjudication artifact | SHA-256 |
+| --- | --- |
+| `adjudication/coordinator/adjudication-summary.md` | `d41a5eff974840e2a0b4f23522ce9c946349d51d0fdde89e9e9e5bd8c9e9e46b` |
+| `adjudication/coordinator/resolved-reviewers.json` | `9451fc4500081c9682303618f726252136e43cce91d07f6201c8547fcc4b6f8e` |
