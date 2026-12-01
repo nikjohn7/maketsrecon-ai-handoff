@@ -26,14 +26,17 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) completed the
+  paired extraction comparison on two documents. The paragraph arm had one
+  more supported final row and one more unresolved row, with no confirmed
+  protected boundary recovery. The comparison recommended restoring
+  fixed-width chunking while retaining current evidence rules.
 - 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) restored the
-  previous production checker and clarified the two cited-page routes. The
-  follow-up memory caution fell short on correct judgments and review flags.
-- 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) completed the
-  checker-only comparison on 263 fixed candidates from six documents. In
-  the blinded sample, the source-grounded checker made fewer correct
-  judgments and returned more unclear judgments. The control fell short of
-  the evidence needed for promotion.
+  previous production checker and clarified the two cited-page routes.
+  The comparison covered 263 fixed candidates across six documents. In the
+  blinded sample, the source-grounded checker made fewer correct judgments
+  and returned more unclear judgments. The follow-up memory caution also
+  fell short on correct judgments and review flags.
 - 2026-12-01: Task 16 froze 105 sources, 1,605 physical PDF pages and a
   451-page representative sample in
   `../private-controls/pdf-inventory-coverage/q4-2026-audit-freeze-v1`.
@@ -45,8 +48,6 @@ dashboard and deployment are future milestones.
   One synthetic batch accounted for 105 sources, including two ingest
   failures, and published 102 final calls with cross-boundary merge lineage
   in a validated results file. Unit and qv3 gates passed with zero live calls.
-- 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) added paragraph
-  chunking with verbatim carried context and current-chunk evidence validation.
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-30: Task 16 deferred the 25% raster-area rule and phrase-coverage alternatives. Paired-PDF ingest records production selections and shadow additions, and visual attempts record request scope. An October holdout page contained a stance marker absent from Markdown.
 - 2026-11-28: The output guide records the adopted view codes and definitions for Basis and Checker doubt. The export retains cited pages marked as lacking text verification and omits Stance doubt on `UNCERTAIN`.
@@ -54,8 +55,9 @@ dashboard and deployment are future milestones.
 
 ## Next / Open
 
-- [Task 18](tasks/18-paragraph-text-chunking.md) has a written extraction
-  comparison plan. Its live run requires separate authorization.
+- Decide whether to implement the [Task 18](tasks/18-paragraph-text-chunking.md)
+  recommendation to restore fixed-width text chunking with current
+  evidence rules. Production still uses paragraph chunking.
 - Prepare the live 105-source batch brief and obtain separate authorization.
   Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
