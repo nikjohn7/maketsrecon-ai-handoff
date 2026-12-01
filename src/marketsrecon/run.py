@@ -17,9 +17,12 @@ from marketsrecon.assemble import (
 )
 from marketsrecon.confidence import evidence_context, evidence_passes
 from marketsrecon.ingest import (
+    PARAGRAPH_TEXT_LAYOUT,
+    TEXT_LAYOUTS,
     IngestedSource,
     Chunk,
     SourceRecord,
+    TextLayout,
     create_snapshot,
     load_sources as load_source_csv,
 )
@@ -34,7 +37,7 @@ from marketsrecon.llm import (
     parse_quote_visual_verification,
     parse_verdicts,
 )
-from marketsrecon import provenance, sharedevidence
+from marketsrecon import ingest, provenance, sharedevidence
 from marketsrecon.pagecheck import cited_pages
 from marketsrecon.recording import (
     RecordingContext,
@@ -97,6 +100,7 @@ def run_pipeline(
     analyze_prompt: str | Path = ANALYZE_PROMPT,
     brain_text: str | None = None,
     conventions_text: str | None = None,
+    text_layout: TextLayout | None = None,
     out_root: str | Path | None = None,
 ):
     """Ingest each source, analyze every chunk, then check, score, and assemble.
@@ -108,6 +112,11 @@ def run_pipeline(
     free-text pairing notes into an explicit, saved grouping plan once, before
     any analysis).
     """
+    if text_layout is not None and text_layout not in TEXT_LAYOUTS:
+        raise ValueError(f"Unknown text layout: {text_layout!r}")
+    snapshot_settings = {} if text_layout is None else {"text_layout": text_layout}
+    effective_text_layout = ingest.DEFAULT_TEXT_LAYOUT if text_layout is None else text_layout
+
     # Captured before any model call, so a mid-run edit is not recorded as
     # having produced the whole run.
     run_provenance = provenance.collect()
@@ -229,7 +238,7 @@ def run_pipeline(
             pdf_path=str(source.pdf_path) if source.pdf_path else "",
         )
         try:
-            ingested = create_snapshot(source, work_dir)
+            ingested = create_snapshot(source, work_dir, **snapshot_settings)
         except Exception as exc:
             message = _exception_summary(exc)
             chunk_failures.append(
@@ -472,6 +481,8 @@ def run_pipeline(
             f"{evidence_engine}/{evidence_model}/{evidence_effort}" if evidence_gate else "off"
         ),
     }
+    if effective_text_layout != PARAGRAPH_TEXT_LAYOUT:
+        run_config["text layout"] = effective_text_layout
     if group_notes_text:
         run_config["grouper"] = f"{grouper_engine}/{grouper_model}/{grouper_effort}"
         run_config["group notes"] = group_notes_path or "(inline)"
@@ -584,12 +595,13 @@ def analyze_source(
 
         # The source and chunk ids route evidence lookup and validation
         # (Markdown vs paired PDF), so they are the source and chunk actually
-        # read, never the ids the model echoed.
+        # read, never the ids the model echoed. CandidateCall's paragraph_chunk
+        # flag controls the evidence gate independently of prompt formatting.
         chunk_candidates = [
             replace(candidate, source_id=source.source_id, chunk_id=chunk.chunk_id,
                     chunk_kind=chunk.kind or None, chunk_pages=chunk.pages,
                     chunk_char_start=chunk.char_start, chunk_char_end=chunk.char_end,
-                    paragraph_chunk=chunk.paragraph_chunk,
+                    paragraph_chunk=chunk.requires_current_text,
                     document_version_id=document_version_id, model_attempt=model_attempt(call_result.record_paths))
             for candidate in call_result.candidates
         ]
@@ -1369,6 +1381,10 @@ def build_parser() -> argparse.ArgumentParser:
         "(used to keep a production batch out of the test/pilot trees). Default keeps "
         "today's paths.",
     )
+    parser.add_argument(
+        "--text-layout", choices=TEXT_LAYOUTS,
+        help=f"layout for captured text snapshots (default {ingest.DEFAULT_TEXT_LAYOUT})",
+    )
     parser.add_argument("--ingest-only", action="store_true")
     return parser
 
@@ -1385,8 +1401,9 @@ def main() -> int:
             if args.out_root
             else Path("work") / args.run_id
         )
+        snapshot_settings = {} if args.text_layout is None else {"text_layout": args.text_layout}
         for source in sources:
-            create_snapshot(source, work_dir)
+            create_snapshot(source, work_dir, **snapshot_settings)
         return 0
 
     group_notes_text = None
@@ -1453,6 +1470,7 @@ def main() -> int:
         evidence_engine=args.evidence_engine,
         evidence_model=evidence_model,
         evidence_effort=evidence_effort,
+        text_layout=args.text_layout,
         out_root=args.out_root,
     )
     kept = len(result.output_rows)

@@ -11,11 +11,15 @@ import shutil
 import subprocess
 import tempfile
 import time
+from bisect import bisect_left, bisect_right
 from contextlib import closing
 from copy import copy
 from dataclasses import dataclass, replace
+from fractions import Fraction
+from math import ceil, floor
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 from unicodedata import normalize
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
@@ -34,6 +38,14 @@ PDF_PAGE_CHUNK_SIZE = 5
 # Chunk-id prefix for a Markdown source's paired-PDF pages (flagged pages only).
 PDF_CHUNK_PREFIX = "pdf:"
 HTML_CHAR_CHUNK_SIZE = 8000
+WHOLE_DOCUMENT_TARGET_CHARS = 60_000
+WHOLE_DOCUMENT_MAX_CHARS = 80_000
+PARAGRAPH_TEXT_LAYOUT = "paragraph"
+FIXED_WIDTH_TEXT_LAYOUT = "fixed_width"
+WHOLE_DOCUMENT_TEXT_LAYOUT = "whole_document"
+TextLayout = Literal["paragraph", "fixed_width", "whole_document"]
+TEXT_LAYOUTS = (PARAGRAPH_TEXT_LAYOUT, FIXED_WIDTH_TEXT_LAYOUT, WHOLE_DOCUMENT_TEXT_LAYOUT)
+DEFAULT_TEXT_LAYOUT: TextLayout = PARAGRAPH_TEXT_LAYOUT
 
 _BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -201,6 +213,11 @@ class Chunk:
     heading_spans: tuple[tuple[int, int], ...] = ()
     carry_span: tuple[int, int] | None = None
     paragraph_chunk: bool = False
+    current_text_only: bool = False
+
+    @property
+    def requires_current_text(self) -> bool:
+        return self.paragraph_chunk or self.current_text_only
 
 
 @dataclass(frozen=True, slots=True)
@@ -544,10 +561,18 @@ def create_snapshot(
     browser_fetcher=None,
     ocr_runner=None,
     legacy_fixed_width: bool = False,
+    text_layout: TextLayout | None = None,
 ) -> IngestedSource:
     """printer overrides the headless-browser print-to-PDF step, and downloader
     overrides the remote-PDF fetch (both for tests). Historical replays can
-    request the original fixed-width text ranges."""
+    request the original fixed-width text ranges and evidence behavior."""
+    if legacy_fixed_width and text_layout is not None:
+        raise ValueError("Historical fixed-width replay cannot use a modern text layout")
+    if text_layout is None:
+        text_layout = DEFAULT_TEXT_LAYOUT
+    if text_layout not in TEXT_LAYOUTS:
+        raise ValueError(f"Unknown text layout: {text_layout!r}")
+
     output_dir = Path(work_dir) / source.source_id
     output_dir.mkdir(parents=True, exist_ok=True)
     inventory_audit_path = output_dir / "pdf_inventory_audit.json"
@@ -584,7 +609,7 @@ def create_snapshot(
         snapshot_path = output_dir / "snapshot.txt"
         snapshot_path.write_text(snapshot_text, encoding="utf-8")
         chunks = (_html_chunks(snapshot_path, len(snapshot_text)) if legacy_fixed_width
-                  else _paragraph_chunks(snapshot_path, snapshot_text, blocks))
+                  else _text_chunks(snapshot_path, snapshot_text, blocks, text_layout))
         document_date = extract_pdf_text_date(snapshot_text)
         if source.source_type == "md" and source.pdf_path is not None:
             # The paired PDF's flagged pages are read as rendered pages after
@@ -642,7 +667,10 @@ def create_snapshot(
                 chunks = _html_chunks(snapshot_path, len(text))
             else:
                 text, blocks = _html_snapshot(html)
-                chunks = _paragraph_chunks(snapshot_path, _universal_newlines(text), blocks)
+                snapshot_text = _universal_newlines(text)
+                chunks = _text_chunks(snapshot_path, snapshot_text, blocks, text_layout)
+                if text_layout != PARAGRAPH_TEXT_LAYOUT:
+                    text = snapshot_text
             snapshot_path.write_text(text, encoding="utf-8")
 
     # The source CSV's date is unreliable (client instruction) and is discarded
@@ -1212,17 +1240,41 @@ def _html_chunks(
     text_length: int,
     *,
     chunk_size: int = HTML_CHAR_CHUNK_SIZE,
+    current_text_only: bool = False,
 ) -> list[Chunk]:
     if text_length == 0:
-        return [Chunk(chunk_id="char:0-0", locator="char:0-0", source_path=snapshot_path,
-                      kind="text_chars", char_start=0, char_end=0)]
-    chunks: list[Chunk] = []
-    for start in range(0, text_length, chunk_size):
-        end = min(start + chunk_size, text_length)
-        locator = f"char:{start}-{end}"
-        chunks.append(Chunk(chunk_id=locator, locator=locator, source_path=snapshot_path,
-                            kind="text_chars", char_start=start, char_end=end))
-    return chunks
+        return [_text_chunk(snapshot_path, 0, 0, current_text_only=current_text_only)]
+    return [
+        _text_chunk(snapshot_path, start, min(start + chunk_size, text_length),
+                    current_text_only=current_text_only)
+        for start in range(0, text_length, chunk_size)
+    ]
+
+
+def _text_chunk(
+    snapshot_path: Path,
+    start: int,
+    end: int,
+    *,
+    heading_spans: tuple[tuple[int, int], ...] = (),
+    carry_span: tuple[int, int] | None = None,
+    paragraph_chunk: bool = False,
+    current_text_only: bool = False,
+) -> Chunk:
+    locator = f"char:{start}-{end}"
+    return Chunk(locator, locator, snapshot_path, kind="text_chars", char_start=start, char_end=end,
+                 heading_spans=heading_spans, carry_span=carry_span, paragraph_chunk=paragraph_chunk,
+                 current_text_only=current_text_only)
+
+
+def _text_chunks(
+    snapshot_path: Path, text: str, blocks: list[_TextBlock], text_layout: TextLayout,
+) -> list[Chunk]:
+    if text_layout == WHOLE_DOCUMENT_TEXT_LAYOUT:
+        return _whole_document_chunks(snapshot_path, text, blocks)
+    if text_layout == FIXED_WIDTH_TEXT_LAYOUT:
+        return _html_chunks(snapshot_path, len(text), current_text_only=True)
+    return _paragraph_chunks(snapshot_path, text, blocks)
 
 
 def _universal_newlines(text: str) -> str:
@@ -1297,6 +1349,12 @@ def _paragraph_blocks(text: str, structural_blocks: list[_TextBlock]):
         start = next_block.end
 
 
+def _advance_heading_path(headings: list[_TextBlock], block: _TextBlock) -> None:
+    while headings and headings[-1].heading_level >= block.heading_level:
+        headings.pop()
+    headings.append(block)
+
+
 def _paragraph_chunks(
     snapshot_path: Path,
     text: str,
@@ -1317,17 +1375,12 @@ def _paragraph_chunks(
     next_heading_start: int | None = None
 
     def save_chunk(end: int) -> None:
-        locator = f"char:{chunk_start}-{end}"
-        chunks.append(Chunk(locator, locator, snapshot_path, kind="text_chars",
-                            char_start=chunk_start, char_end=end,
-                            heading_spans=chunk_headings, carry_span=chunk_carry,
-                            paragraph_chunk=True))
+        chunks.append(_text_chunk(snapshot_path, chunk_start, end, heading_spans=chunk_headings,
+                                  carry_span=chunk_carry, paragraph_chunk=True))
 
     for block in _paragraph_blocks(text, structural_blocks):
         if block.heading_level:
-            while headings and headings[-1].heading_level >= block.heading_level:
-                headings.pop()
-            headings.append(block)
+            _advance_heading_path(headings, block)
             if next_heading_start is None:
                 next_heading_start = block.start
             continue
@@ -1343,6 +1396,89 @@ def _paragraph_chunks(
         previous = block.span
         next_heading_start = None
     save_chunk(len(text))
+    return chunks
+
+
+def _nearest_boundary(
+    boundaries: list[int], ideal: Fraction, minimum: int, maximum: int,
+) -> int | None:
+    left = bisect_left(boundaries, minimum)
+    right = bisect_right(boundaries, maximum, lo=left)
+    if left == right:
+        return None
+    index = bisect_left(boundaries, ideal, left, right)
+    if index == left:
+        return boundaries[index]
+    if index == right:
+        return boundaries[index - 1]
+    before, after = boundaries[index - 1], boundaries[index]
+    return before if ideal - before <= after - ideal else after
+
+
+def _whole_document_chunks(
+    snapshot_path: Path, text: str, structural_blocks: list[_TextBlock],
+) -> list[Chunk]:
+    text_length = len(text)
+    if text_length <= WHOLE_DOCUMENT_MAX_CHARS:
+        return [_text_chunk(snapshot_path, 0, text_length, current_text_only=True)]
+
+    part_count = (text_length + WHOLE_DOCUMENT_TARGET_CHARS - 1) // WHOLE_DOCUMENT_TARGET_CHARS
+    nominal_width = Fraction(text_length, part_count)
+    heading_margin = nominal_width / 10
+    blocks = list(_paragraph_blocks(text, structural_blocks))
+    heading_starts = [block.start for block in blocks if block.heading_level]
+    paragraph_starts = [block.start for block in blocks if not block.heading_level]
+
+    cuts = [0]
+    for part in range(1, part_count):
+        remaining = part_count - part
+        ideal = nominal_width * part
+        start = cuts[-1]
+        lower = max(start + 1, text_length - remaining * WHOLE_DOCUMENT_MAX_CHARS)
+        upper = min(start + WHOLE_DOCUMENT_MAX_CHARS, text_length - remaining)
+        boundary = _nearest_boundary(
+            heading_starts, ideal, max(lower, ceil(ideal - heading_margin)),
+            min(upper, floor(ideal + heading_margin)),
+        )
+        if boundary is None:
+            boundary = _nearest_boundary(paragraph_starts, ideal, lower, upper)
+        if boundary is None:
+            if not lower <= round(ideal) <= upper:
+                # An earlier structural break may leave both cumulative and
+                # clamped cuts far from even. Balance the remaining text then.
+                ideal = start + Fraction(text_length - start, remaining + 1)
+            boundary = round(ideal)
+        cuts.append(boundary)
+    cuts.append(text_length)
+
+    chunks = []
+    headings: list[_TextBlock] = []
+    previous_paragraph: _TextBlock | None = None
+    block_index = 0
+    for part, (start, end) in enumerate(zip(cuts, cuts[1:])):
+        while block_index < len(blocks) and blocks[block_index].end <= start:
+            block = blocks[block_index]
+            if block.heading_level:
+                _advance_heading_path(headings, block)
+            else:
+                previous_paragraph = block
+            block_index += 1
+
+        # A heading inside the new part replaces the carried heading at
+        # its own level and below if it comes before the part's first prose.
+        leading_level = 7
+        for index in range(block_index, len(blocks)):
+            block = blocks[index]
+            if block.start >= end or not block.heading_level:
+                break
+            leading_level = min(leading_level, block.heading_level)
+        heading_spans = tuple(heading.span for heading in headings if heading.heading_level < leading_level)
+        carry = None
+        if part and previous_paragraph is not None and previous_paragraph.start >= cuts[part - 1]:
+            carry = previous_paragraph.span
+        chunks.append(_text_chunk(snapshot_path, start, end, heading_spans=heading_spans, carry_span=carry,
+                                  paragraph_chunk=bool(heading_spans or carry), current_text_only=True))
+
     return chunks
 
 
@@ -1432,4 +1568,6 @@ def _chunk_to_dict(chunk: Chunk) -> dict[str, object]:
             paragraph_chunk=True, char_start=chunk.char_start, char_end=chunk.char_end,
             heading_spans=chunk.heading_spans, carry_span=chunk.carry_span,
         )
+    if chunk.current_text_only:
+        record.update(current_text_only=True, char_start=chunk.char_start, char_end=chunk.char_end)
     return record
