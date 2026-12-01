@@ -469,6 +469,45 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
         self.assertIn("A two-sided path nets to N.", prompts[0])
         self.assertNotIn("{{conventions}}", prompts[0])
 
+    def test_check_candidates_injects_rolling_memory(self) -> None:
+        prompts: list[str] = []
+        verdicts_json = json.dumps(
+            {
+                "verdicts": [
+                    {
+                        "index": 0,
+                        "supports_view": "pass",
+                        "forward_looking": "pass",
+                        "asset_match": "pass",
+                        "evidence_strength": "decisive",
+                        "note": "",
+                    }
+                ]
+            }
+        )
+
+        def runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
+            prompts.append(prompt)
+            return subprocess.CompletedProcess(command, 0, stdout=verdicts_json, stderr="")
+
+        verdict_map, failure = _check_candidates(
+            _pdf_source(),
+            [_call_candidate()],
+            memory_text="## Chunk p1-5\nSummary: MEMORY-LEDGER-MARKER covered EM positioning.\n",
+            conventions="A two-sided path nets to N.",
+            engine="codex",
+            model=None,
+            effort="high",
+            runner=runner,
+            context=self.recording_context,
+        )
+
+        self.assertIsNone(failure)
+        # The source's whole-file rolling memory reached the checker prompt, and
+        # the placeholder was substituted (no literal token leaks through).
+        self.assertIn("MEMORY-LEDGER-MARKER", prompts[0])
+        self.assertNotIn("{{memory}}", prompts[0])
+
     def _verdict_runner(self, prompts: list[str]):
         verdicts_json = json.dumps(
             {
@@ -491,113 +530,43 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
 
         return runner
 
-    def test_checker_context_is_present_by_default_and_exactly_located(self) -> None:
+    def test_checker_context_off_attaches_no_context(self) -> None:
         prompts: list[str] = []
-        snapshot = "Before.\n\nWe are overweight the segment.  Fundamentals stay supportive.\n\nAfter."
-        candidate = replace(_call_candidate(), chunk_id=f"char:0-{len(snapshot)}")
         _check_candidates(
-            _md_source("test", "Synthetic", "Synthetic outlook"),
-            [candidate],
+            _pdf_source(),
+            [_call_candidate()],
             engine="codex",
             model=None,
             effort="high",
             runner=self._verdict_runner(prompts),
-            snapshot_text=snapshot,
+            snapshot_text="Before.\n\nWe are overweight the segment strongly.\n\nAfter.",
             context=self.recording_context,
         )
-        inputs = json.loads(prompts[0].split("## Machine-readable inputs\n", 1)[1])
-        fields = inputs["candidates"][0]
-        self.assertTrue(fields["source_quote_located"])
-        self.assertEqual([{"locator": candidate.chunk_id, "role": "primary", "text": snapshot}],
-                         fields["source_passages"])
-        self.assertNotIn("reasoning", fields)
+        self.assertNotIn('"evidence_context"', prompts[0])
+        self.assertNotIn('"context_unreliable"', prompts[0])
 
-    def test_checker_context_flag_expands_bounded_related_passages(self) -> None:
+    def test_checker_context_clean_attaches_text_window(self) -> None:
         prompts: list[str] = []
-        quote = "We are overweight the segment."
-        snapshot = quote + "\n\n" + "\n\n".join(
-            f"IG credit reference {index}." for index in range(8)
-        )
-        candidate = replace(_call_candidate(), chunk_id=f"char:0-{len(quote)}")
         _check_candidates(
-            _md_source("test", "Synthetic", "Synthetic outlook"),
-            [candidate],
+            _pdf_source(),
+            [_call_candidate()],
             engine="codex",
             model=None,
             effort="high",
             runner=self._verdict_runner(prompts),
             checker_context=True,
-            snapshot_text=snapshot,
+            snapshot_text=(
+                "Macro framing paragraph here.\n\n"
+                "We are overweight the segment. Fundamentals stay supportive.\n\n"
+                "A closing paragraph on rates."
+            ),
             context=self.recording_context,
         )
-        [fields] = json.loads(prompts[0].split("## Machine-readable inputs\n", 1)[1])["candidates"]
-        related = [item for item in fields["source_passages"] if item["role"] == "related"]
-        self.assertEqual(6, len(related))
-        self.assertIn("IG credit reference 7.", related[-1]["text"])
+        self.assertIn('"evidence_context"', prompts[0])
+        self.assertIn("Macro framing paragraph", prompts[0])
+        self.assertNotIn('"context_unreliable"', prompts[0])
 
-    def _two_chunk_inputs(self, second_asset: str, *, checker_context: bool = False) -> list[dict]:
-        prompts: list[str] = []
-        first = "We are overweight the segment."
-        # The second passage never names the asset words, so only the
-        # same-leaf call can surface it for the first candidate.
-        second = "We have now cut that position to underweight."
-        filler = "Unrelated macro commentary. " * 40
-        snapshot = first + "\n\n" + filler + "\n\n" + second
-        split = len(first) + 2 + len(filler)
-        base = _call_candidate()
-        candidates = [
-            replace(base, chunk_id=f"char:0-{split}"),
-            replace(base, chunk_id=f"char:{split}-{len(snapshot)}", view="U",
-                    sub_asset_class=second_asset, evidence_spans=(second,)),
-        ]
-        _check_candidates(
-            _md_source("test", "Synthetic", "Synthetic outlook"),
-            candidates,
-            engine="codex",
-            model=None,
-            effort="high",
-            runner=self._verdict_runner(prompts),
-            checker_context=checker_context,
-            snapshot_text=snapshot,
-            context=self.recording_context,
-        )
-        return json.loads(prompts[0].split("## Machine-readable inputs\n", 1)[1])["candidates"]
-
-    def test_checker_sees_same_leaf_evidence_phrased_without_asset_words(self) -> None:
-        first, second = self._two_chunk_inputs("Emerging Markets Equities")
-        related = [item for item in first["source_passages"] if item["role"] == "related"]
-        self.assertEqual(1, len(related))
-        self.assertIn("We have now cut that position to underweight.", related[0]["text"])
-        self.assertTrue(related[0]["locator"].startswith("char:"))
-        # Text and location only: the other call's view and label stay hidden.
-        self.assertEqual({"locator", "role", "text"}, set(related[0]))
-        self.assertTrue(any(
-            "We are overweight the segment." in item["text"]
-            for item in second["source_passages"] if item["role"] == "related"
-        ))
-
-    def test_checker_does_not_share_evidence_across_leaves(self) -> None:
-        first, _ = self._two_chunk_inputs("Japan Equities")
-        self.assertEqual([], [item for item in first["source_passages"] if item["role"] == "related"])
-
-    def test_peer_passages_respect_related_limit(self) -> None:
-        from marketsrecon.checker_sources import with_peer_passages
-
-        primary = {"locator": "char:0-10", "text": "x" * 10, "role": "primary"}
-        peers = [{"locator": f"char:{n * 20}-{n * 20 + 5}", "text": "peer", "role": "primary"} for n in range(1, 6)]
-        words = [{"locator": "char:500-505", "text": "word", "role": "related"}]
-        merged = with_peer_passages([primary, *words], peers, related_limit=3)
-        self.assertEqual(["char:0-10", "char:20-25", "char:40-45", "char:60-65"], [p["locator"] for p in merged])
-        self.assertEqual(["primary", "related", "related", "related"], [p["role"] for p in merged])
-
-    def test_unlocated_cited_page_keeps_page_image_only(self) -> None:
-        from marketsrecon.checker_sources import with_peer_passages
-
-        peer = {"locator": "p. 3", "text": "We favor IG credit.", "role": "primary"}
-        merged = with_peer_passages([], [peer], related_limit=3, excluded_locators=frozenset({"p. 3"}))
-        self.assertEqual([], merged)
-
-    def test_checker_context_unreadable_page_attaches_visual_scope(self) -> None:
+    def test_checker_context_scrambled_page_attaches_visual_flag(self) -> None:
         prompts: list[str] = []
         _check_candidates(
             _pdf_source(),
@@ -607,14 +576,14 @@ class CheckerAndArbiterStepTest(RecordingTestCase):
             effort="high",
             runner=self._verdict_runner(prompts),
             native_source_path=self.synthetic_file("doc.pdf"),
-            pdf_page_texts={4: "We favor IG credit in this outlook."},
+            checker_context=True,
+            snapshot_text="Before.\n\nWe are overweight the segment strongly.\n\nAfter.",
+            scrambled_pages=frozenset({3}),
             context=self.recording_context,
         )
-        [fields] = json.loads(prompts[0].split("## Machine-readable inputs\n", 1)[1])["candidates"]
-        self.assertTrue(fields["context_unreliable"])
-        self.assertEqual([3], fields["source_pdf_pages"])
-        self.assertEqual([{"locator": "p. 4", "role": "related", "text": "We favor IG credit in this outlook."}],
-                         fields["source_passages"])
+        self.assertIn('"context_unreliable"', prompts[0])
+        # No trustworthy text is shipped for a degraded page.
+        self.assertNotIn('"evidence_context"', prompts[0])
 
     def test_check_candidates_engine_error_degrades_to_failure_record(self) -> None:
         def runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
@@ -1106,7 +1075,7 @@ class RunPipelineEchoedIdentityTest(unittest.TestCase):
         self.assertEqual("Neuberger Berman", written["US Equities"]["Firm"])
 
 
-def test_pipeline_checker_uses_located_source_without_local_or_companion_ledgers(tmp_path):
+def test_pipeline_checker_receives_local_and_companion_ledgers(tmp_path):
     from marketsrecon.ingest import HTML_CHAR_CHUNK_SIZE
 
     companion_quote = "We prefer Japan equities for the portfolio."
@@ -1164,7 +1133,7 @@ def test_pipeline_checker_uses_located_source_without_local_or_companion_ledgers
         return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
 
     result, failures, _ = run_pipeline(
-        sources=sources, run_id="source-only", engine="claude", group_notes_text="pair them",
+        sources=sources, run_id="rolling-memory", engine="claude", group_notes_text="pair them", checker_context=True,
         evidence_gate=False, out_root=tmp_path / "out", runner=runner,
     )
     assert not failures
@@ -1174,33 +1143,22 @@ def test_pipeline_checker_uses_located_source_without_local_or_companion_ledgers
     assert len(subsequent_extractors) == 2
     assert all("extractor-only-summary-companion-" in prompt for prompt in subsequent_extractors)
     assert "extractor-only-summary-outlook-char:0-" in subsequent_extractors[1]
-    work = tmp_path / "out" / "work" / "source-only"
+    work = tmp_path / "out" / "work" / "rolling-memory"
     assert "US Equities=O" in (work / "outlook" / "memory.md").read_text(encoding="utf-8")
     assert "Japan Equities=O" in (work / "companion" / "memory.md").read_text(encoding="utf-8")
 
-    for prompt, data in captured.values():
-        assert "extractor-only-" not in prompt
-        assert data["native_source_path"] == ""
-        assert "memory.md" not in prompt
-        assert "{{memory}}" not in prompt
-        assert all("reasoning" not in candidate for candidate in data["candidates"])
-    assert companion_quote not in captured["outlook"][0]
-    present, misplaced = captured["outlook"][1]["candidates"]
-    assert present["source_quote_located"] is True
-    # Paragraph packing ends the first chunk at a paragraph break within the size limit.
-    first_end = int(present["source_chunk_id"].removeprefix("char:0-"))
-    assert 0 < first_end <= HTML_CHAR_CHUNK_SIZE
-    assert any(original_quote in item["text"] and item["role"] == "primary" for item in present["source_passages"])
-    related = [item["text"] for item in present["source_passages"] if item["role"] == "related"]
-    assert all(any(passage in excerpt for excerpt in related) for passage in (support, contradiction))
-    assert misplaced["source_quote_located"] is False
-    assert any(item["role"] == "primary" for item in misplaced["source_passages"])
-    assert [item["role"] for item in misplaced["source_passages"] if misattributed_quote in item["text"]] == ["related"]
-    snapshot = (work / "outlook" / "snapshot.txt").read_text(encoding="utf-8")
-    for candidate in present, misplaced:
-        for item in candidate["source_passages"]:
-            left, right = map(int, item["locator"].removeprefix("char:").split("-"))
-            assert item["text"] == snapshot[left:right]
+    companion_prompt, _ = captured["companion"]
+    outlook_prompt, outlook = captured["outlook"]
+    assert "extractor-only-summary-companion-" in companion_prompt
+    assert "extractor-only-summary-outlook-" not in companion_prompt
+    assert "extractor-only-summary-companion-" in outlook_prompt
+    assert "extractor-only-summary-outlook-char:0-" in outlook_prompt
+    assert "{{memory}}" not in outlook_prompt
+    present, misplaced = outlook["candidates"]
+    assert present["reasoning"] == misplaced["reasoning"] == "extractor-only-reasoning"
+    assert normalized_quote in present["evidence_context"]
+    assert "evidence_context" not in misplaced
+    assert "source_passages" not in present and "source_passages" not in misplaced
 
 
 def test_checker_preserves_long_elided_spans():

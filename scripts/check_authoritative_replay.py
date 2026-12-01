@@ -29,7 +29,7 @@ from marketsrecon.commentary import commentary_from_row, row_columns
 from marketsrecon.recording import RecordingError, content_hash
 from scripts.check_recorded_control import comparison_files, normalized
 from scripts.recorded_control import ReplayRunner, forbidden_runner, read_json, run_control_reconciliation, verify_inputs, verify_records
-from scripts.replay_recorded_control import SharedEvidenceReplay, replay_legacy_checker
+from scripts.replay_recorded_control import SharedEvidenceReplay
 from scripts.check_qv3_acceptance import listing
 from tests.qv3_support import assert_twins, csv_table, safe_scratch_base, verify_reference
 from tests.results_support import json_schema_errors
@@ -150,8 +150,6 @@ def replay_upstream(live: Path, replay: Path, sources: Path) -> None:
             if stage != "analyze":
                 module, attribute = PROMPT_TARGETS[stage]
                 patches.enter_context(patch.object(module, attribute, path))
-        if "checker" in paths and "{{memory}}" in paths["checker"].read_text(encoding="utf-8"):
-            patches.enter_context(patch.object(run, "_check_candidates", replay_legacy_checker))
         patches.enter_context(patch.object(llm, "_default_runner", forbidden_runner))
         patches.enter_context(patch.object(sharedevidence, "judge_groups", adapter))
         run_control_reconciliation(replay, sources, runner)

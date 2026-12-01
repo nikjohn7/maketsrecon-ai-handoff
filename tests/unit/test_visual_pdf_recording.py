@@ -176,15 +176,14 @@ def test_checker_records_only_instructed_visual_candidates_and_unresolved_scope(
 
     _, failure = run._check_candidates(
         source, candidates, engine="claude", model=None, effort=None, runner=runner,
-        context=context, native_source_path=pdf, visual_unverified={0, 2},
-        pdf_page_texts={9: QUOTE},
+        context=context, native_source_path=pdf, visual_unverified={0, 2}, checker_context=True,
+        snapshot_text=QUOTE, scrambled_pages=frozenset({5}),
     )
     assert failure is None
     [record] = _attempts(context)
     fields = record["inputs"]["candidates"]
     assert [f["index"] for f in fields if f["text_unverifiable_visual"]] == [0, 2]
-    assert [f["index"] for f in fields if f.get("context_unreliable")] == [0, 1, 2]
-    assert [f["source_pdf_pages"] for f in fields] == [[2, 3], [5], [], []]
+    assert [f["index"] for f in fields if f.get("context_unreliable")] == [1]
     assert record["visual_pdf"] == _expected_pdf(pdf, [2, 3, 5], complete=False)
     assert record["source_id"] == source.source_id
 
@@ -200,70 +199,20 @@ def test_checker_omits_audit_when_pdf_path_present_without_visual_instruction(tm
 
     _, failure = run._check_candidates(
         source, [_candidate("p.7")], engine="claude", model=None, effort=None,
-        runner=runner, context=context, native_source_path=pdf, pdf_page_texts={7: QUOTE},
+        runner=runner, context=context, native_source_path=pdf,
     )
     assert failure is None
     [record] = _attempts(context)
-    assert record["inputs"]["native_source_path"] == ""
-    assert record["inputs"]["candidates"][0]["source_passages"] == [
-        {"locator": "p. 7", "role": "primary", "text": QUOTE},
-    ]
+    assert record["inputs"]["native_source_path"] == str(pdf)
     assert "visual_pdf" not in record
-
-
-def test_checker_includes_same_page_contradiction_outside_clipped_primary(tmp_path):
-    source = _md_source("sample", "Synthetic", "Synthetic outlook")
-    context = RecordingContext("checker", tmp_path / "records", "run")
-    contradiction = "We subsequently reduced US Equities to underweight."
-    page = QUOTE + "\n" + "Unrelated market background.\n" * 80 + contradiction
-
-    def runner(command, prompt):
-        return subprocess.CompletedProcess(command, 0, _passing_verdicts(1), "")
-
-    run._check_candidates(
-        source, [_candidate("p.7")], engine="claude", model=None, effort=None, runner=runner,
-        context=context, pdf_page_texts={7: page},
-    )
-    [record] = _attempts(context)
-    [fields] = record["inputs"]["candidates"]
-    primary, related = fields["source_passages"]
-    assert fields["source_quote_located"]
-    assert primary["role"] == "primary" and primary["text"].startswith(QUOTE)
-    assert related["role"] == "related" and related["text"].endswith(contradiction)
-    assert all(passage["locator"] == "p. 7" and passage["text"] in page for passage in (primary, related))
-
-
-@pytest.mark.parametrize("chunk_id", ["p1-2", "pdf:p1-2"])
-def test_checker_refuses_partially_out_of_scope_pdf_citation(tmp_path, chunk_id):
-    source = _md_source("sample", "Synthetic", "Synthetic outlook")
-    context = RecordingContext("checker", tmp_path / "records", "run")
-    pdf = tmp_path / "source.pdf"
-    pdf.write_bytes(b"%PDF synthetic")
-    candidate = replace(_candidate("p.2-3"), chunk_id=chunk_id)
-
-    def runner(command, prompt):
-        return subprocess.CompletedProcess(command, 0, _passing_verdicts(1), "")
-
-    _, failure = run._check_candidates(
-        source, [candidate], engine="claude", model=None, effort=None, runner=runner,
-        context=context, native_source_path=pdf, pdf_page_texts={2: QUOTE, 3: QUOTE},
-    )
-    assert failure is None
-    [record] = _attempts(context)
-    assert record["inputs"]["native_source_path"] == ""
-    [fields] = record["inputs"]["candidates"]
-    assert fields["source_quote_located"] is False
-    assert fields["source_pdf_pages"] == []
-    assert fields["source_passages"] == []
-    assert record["visual_pdf"] == _expected_pdf(pdf, [], complete=False)
 
 
 def test_pipeline_checker_keeps_markdown_and_selected_pdf_evidence_separate(tmp_path, monkeypatch):
     source = _md_source("paired", "Synthetic", "Synthetic outlook")
     context = RecordingContext("paired", tmp_path / "records", "run")
     md_quote = "We prefer US Equities on a long horizon."
-    related = "US Equities were reduced to neutral in a later review."
-    page_texts = [QUOTE, "US Equities are an underweight on an unselected page.", related]
+    clean_pdf_quote = "US Equities were reduced to neutral in a later review."
+    page_texts = [QUOTE, "US Equities are an underweight on an unselected page.", clean_pdf_quote]
 
     def fake_snapshot(source, work_dir):
         ingested = _ingested_md(source, work_dir, md_quote, QUOTE)
@@ -284,29 +233,31 @@ def test_pipeline_checker_keeps_markdown_and_selected_pdf_evidence_separate(tmp_
                 candidates.append(_echoed_candidate(source.source_id, chunk, "US Equities", md_quote, chunk))
             elif chunk == "pdf:p1-1":
                 candidates.append(_echoed_candidate(source.source_id, chunk, "US Equities", QUOTE, "p.1"))
-            response = json.dumps({"summary": "not checker input", "candidates": candidates})
+            elif chunk == "pdf:p3-3":
+                candidates.append(_echoed_candidate(source.source_id, chunk, "US Equities", clean_pdf_quote, "p.3"))
+            response = json.dumps({"summary": "Rolling ledger summary", "candidates": candidates})
         return subprocess.CompletedProcess(command, 0, response, "")
 
     monkeypatch.setattr(run, "create_snapshot", fake_snapshot)
     monkeypatch.setattr(run, "_pdf_page_texts", lambda path: page_texts)
     run.run_pipeline(
         sources=[source], run_id="paired", engine="claude", context=context, runner=runner,
-        out_root=tmp_path / "out", evidence_gate=False,
+        out_root=tmp_path / "out", evidence_gate=False, checker_context=True,
     )
     [record] = [record for record in _attempts(context) if record["stage"] == "checker"]
-    markdown, pdf = record["inputs"]["candidates"]
-    assert markdown["source_passages"][0]["role"] == "primary"
-    assert md_quote in markdown["source_passages"][0]["text"]
-    assert markdown["source_pdf_pages"] == []
-    assert pdf["source_chunk_id"] == "pdf:p1-1"
-    assert pdf["source_pdf_pages"] == [1]
-    assert pdf["source_passages"] == [{"locator": "p. 3", "role": "related", "text": related}]
-    assert [1] == record["visual_pdf"]["requested_pages"]
+    markdown, degraded_pdf, clean_pdf = record["inputs"]["candidates"]
+    assert markdown["evidence_context"].startswith(md_quote)
+    assert clean_pdf_quote not in markdown["evidence_context"]
+    assert "context_unreliable" not in markdown
+    assert degraded_pdf["context_unreliable"]
+    assert "evidence_context" not in degraded_pdf
+    assert clean_pdf["evidence_context"] == clean_pdf_quote
+    assert "context_unreliable" not in clean_pdf
+    assert record["visual_pdf"]["requested_pages"] == [1]
     assert record["visual_pdf"]["page_scope_complete"]
     assert "unselected page" not in record["full_prompt"]
-    assert "not checker input" not in record["full_prompt"]
-    assert set(record["template_variables"]) == {"conventions"}
-    assert all("memory.md" not in path for path in record["input_file_hashes"])
+    assert "Rolling ledger summary" in record["template_variables"]["memory"]
+    assert set(record["template_variables"]) == {"conventions", "memory"}
 
 
 @pytest.mark.parametrize(("locator", "pages"), [("p.8-9 - 'Allocation p.11'", [8, 9]), ("Untitled grid", [])])

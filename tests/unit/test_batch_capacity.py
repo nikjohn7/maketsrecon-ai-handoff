@@ -57,9 +57,10 @@ def test_single_batch_reconciles_105_sources(tmp_path, monkeypatch):
                 }],
             }
         elif "candidates" in inputs:
-            checked[inputs["source_id"]] += 1
+            source_id = inputs["source_id"]
+            checked[source_id] += 1
             [candidate] = inputs["candidates"]
-            assert candidate["source_quote_located"]
+            assert candidate["evidence_quote"] == quotes[source_id]
             payload = {"verdicts": [{
                 "index": candidate["index"], "supports_view": "pass", "forward_looking": "pass",
                 "asset_match": "pass", "evidence_strength": "decisive",

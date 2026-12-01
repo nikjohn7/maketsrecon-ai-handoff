@@ -27,6 +27,7 @@ from marketsrecon.assemble import pdf_chunk_pages
 from marketsrecon.recording import RecordingContext, RecordingError, atomic_json, content_hash, jsonable
 from marketsrecon.schemas import CandidateCall, CheckVerdict
 from scripts.recorded_control import AUTH_OVERRIDE_MARKERS, digest, forbidden_runner, read_json
+from scripts import task17_source_grounded
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -461,7 +462,7 @@ def verify_new_input(frame: SourceFrame, record):
 
 
 def check_frame(frame, root, conventions, runner):
-    return run._check_candidates(
+    return task17_source_grounded.check_candidates(
         frame.source, frame.candidates, conventions=conventions, **SETTINGS,
         runner=runner, context=RecordingContext("task17", root / "model-records", "checker"),
         native_source_path=frame.native_pdf, snapshot_text=frame.snapshot, snapshot_path=frame.snapshot_path,
@@ -486,7 +487,11 @@ def capture_request(call_checker):
 
     # Keep synthetic program state in memory. The manifest is the only output
     # of freeze and contains no pretend responses or pretend provider attempts.
-    with patch.object(llm, "write_attempt", capture), patch.object(run, "atomic_json"):
+    with (
+        patch.object(llm, "write_attempt", capture),
+        patch.object(run, "atomic_json"),
+        patch.object(task17_source_grounded, "atomic_json"),
+    ):
         call_checker(fake_runner)
     require(len(called) == len(captured) == 1
             and called[0] == (captured[0]["command"], captured[0]["full_prompt"]),
@@ -575,6 +580,8 @@ def build_plan(root, historical_root=HISTORY):
     code = provenance.file_hashes()
     implementation = provenance.implementation_hash(code)
     harness = files.pin(Path(__file__))
+    files.pin(Path(task17_source_grounded.__file__))
+    files.pin(task17_source_grounded.CHECK_PROMPT)
     plan = {
         "schema_version": 1, "private_root": str(root), "historical_root": str(historical_root),
         "historical_commit": historical_plan["product_commit"],

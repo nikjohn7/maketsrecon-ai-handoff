@@ -1,11 +1,12 @@
 # Task 17 - Verify candidates against original source evidence
 
-Status: Engineering and the separately approved checker comparison are complete.
+Status: The previous rolling-memory checker is restored for production. The
+original source-grounded checker and its comparison remain available for research.
 Baseline: Repository base `main` at `35f4368`, including corrected-control
 replay fix `4938053` merged through `4f8b2e4`.
 Comparison baseline: `280b72b`, using the original recorded chunk assignments.
 
-## Scope
+## Original source-grounded scope
 
 Give the checker captured original source passages with locators and, when
 needed, permission to inspect specific physical PDF pages. The checker judges
@@ -324,7 +325,7 @@ env PYTHONPATH=src MR_POC_ROOT="$poc_root" .venv/bin/python -B scripts/check_qv3
 The [Task 18 comparison](18-paragraph-text-chunking.md) is the next planned
 quality check and requires its own authorization.
 
-### Preflight retry review fix
+## Historical comparison preflight retry review fix
 
 The dispatch setup created `live/` before billing preflight, so a failed
 check left the started marker and made a retry fail. The harness now runs
@@ -350,4 +351,163 @@ control and the POC were unchanged. Verification made zero model calls.
 env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
 env PYTHONPATH=src MR_POC_ROOT=../poc .venv/bin/python -B scripts/check_qv3_acceptance.py
 .venv/bin/python -B scripts/check_authoritative_replay.py --root ../private-controls/task04/20261028-corrected01 --poc-root ../poc
+```
+
+## Production checker restoration
+
+Commit `7b2e3b1` restored the previous production checker request path and
+byte-identical v1.10 prompt. The checker receives the proposal and the
+extraction ledger. The opt-in `--checker-context` again supplies a nearby
+quote window or routes degraded PDF text to the cited page image. Paragraph
+extraction, current-chunk prose validation and reconciliation retain their
+existing contracts.
+
+The source-grounded checker remains available through the historical Task 17
+comparison harness. An offline reconstruction with the current adapter
+matched all six original sources and their per-arm request manifests. The
+original plan also pins the old harness bytes. Its original verifier at
+`3c40580` matched all 12 archived manifests in a temporary checkout that
+mapped the recorded harness path to the copy of that revision. Both checks
+made zero model calls. To run the exact archive verification with the original
+harness at its recorded checkout path:
+
+```sh
+PYTHONPATH=src .venv/bin/python -B scripts/compare_task17_checkers.py verify-amendment \
+  --root ../private-controls/task17/checker-comparison \
+  --plan-sha256 c918a7a82358bf1eb1dcaf3e148907d2cacc8601130aed0b96d7db96d650a1a7 \
+  --amended-plan-sha256 01c87419a0a31ac9f513096fda9e932131eab62626ac7b4262a55b4be870f7d1
+```
+
+Independent integration review verified both the restored production route
+and archived request builder. The synthetic 105-source capacity test passed
+after its fake checker was updated to assert the exact submitted quote. All
+1,132 unit tests and 588 subtests passed. The seed check verified all 15 asset
+pins. The qv3 wrapper exited 0 with all 24 positive checks and both
+expected-negative fixture gates. It reran the full unit suite, verified 199
+artifacts and 32 intake documents, and found zero changed product or POC
+entries. Strict corrected-control replay matched 42 requests, configurations
+and judgments and validated 101 results and 99 failures. The replay and POC
+inputs stayed unchanged. Engineering verification made zero model calls.
+
+```sh
+env PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 \
+  .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_batch_capacity.py
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
+  .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc \
+  .venv/bin/python -B scripts/check_qv3_acceptance.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
+  --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 \
+  --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+```
+
+## Restored checker comparison authorization
+
+The user authorized one live comparison on 2026-12-01 using the original
+fixed-candidate plan with
+SHA-256 `c918a7a82358bf1eb1dcaf3e148907d2cacc8601130aed0b96d7db96d650a1a7`.
+The private authorization record also binds the paired execution plan with
+SHA-256 `0bab334ca5958425a1d8b319d07975e68b83a7d2e1f7259afb8dde57c555809a`.
+The baseline is the restored old checker. The treatment is the same checker
+with a single clarification to the inferred-call guidance. Rolling memory
+may reveal a contradiction that warrants `unclear` or `fail`. It must never
+strengthen a `pass`, and the candidate's own quote must support a pass on
+its own.
+
+Use Claude CLI with `claude-opus-5-5` at high effort for six logical requests
+per arm, with at most two repair launches per request and a hard cap of 36
+launches in total. Before dispatch, confirm that no other project model run
+is in progress and pass a fresh billing preflight confirming US$0 incremental
+spend. Authorization covers only this checker comparison. Preserve all run
+outputs outside Git under
+`/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task17/`.
+
+Reuse the existing blinded adjudications and use fresh blinded reviewers
+for newly disagreeing cases only. The treatment must match or exceed the
+baseline's correct judgments, produce at most as many false supports and
+increase review flags by no more than two.
+
+## Restored checker comparison results
+
+The paired comparison judged all 263 frozen candidates per arm across six
+sources. The dry run and postcomparison verification matched all 12 request
+manifests to the pinned inputs. Both live arms completed six requests each.
+There were 13 launches, including one repair. Fresh preflight verified
+first-party subscription authentication, extra usage disabled, and no
+concurrent project model run. Provider-reported amounts totaled US$4.4901074
+across the 13 launches. Actual incremental expenditure was unreported.
+
+The blinded reference set covered 140 candidates, with 139 resolved. It reused
+132 original adjudications. Two independent readers judged the eight newly
+disagreeing cases, and a third reader resolved one dispute. There were 46
+differences in a categorical axis or evidence strength across the fixed
+frame. The original private comparison stayed unchanged across 98 entries.
+
+| Acceptance measure | Restored | Caution tweak | Result |
+| --- | ---: | ---: | --- |
+| Correct judgments among resolved cases | 77 | 74 | Fail |
+| False supports among resolved cases | 4 | 1 | Pass |
+| Review flags in isolated assembly | 28 | 33 | Fail (+5, limit +2) |
+
+Isolated assembly had 257 eligible candidates in each arm out of 263. On the
+resolved reference set, unclear judgments rose from 58 to 64. Both arms had
+zero false rejections. The 131 resolved prior cases accounted for 73 versus
+69 correct judgments. The eight fresh cases accounted for four versus five.
+On all candidates, the restored arm returned 181 passes, 79 unclear and
+three failures. The tweak returned 175 passes, 85 unclear and three failures.
+Neither arm missed a verdict.
+
+The caution tweak failed the correctness and review-flag gates. The
+comparison selected the restored v1.10 prompt. Private comparison artifacts
+remain in `../private-controls/task17/rolling-memory-caution/`.
+
+| Private artifact | SHA-256 |
+| --- | --- |
+| `dual-live-plan.json` | `0bab334ca5958425a1d8b319d07975e68b83a7d2e1f7259afb8dde57c555809a` |
+| `billing-preflight.json` | `2f9202ba8afbb5b42c8e3051c2d42dc9e578ec2c9d54394384d6c36b449f5f22` |
+| `comparison.json` | `f295f01087ead2c3d948ffbeb5a9b8a560eae97e4a2aacca7a7ac2b0d6762f5a` |
+| `adjudication-report.json` | `2bd00496ef1bfe7ddb9b2d36ae3a9472136d567fce6926ff6b4879bb59a87bd9` |
+
+The operator's offline verification command matched all 12 request manifests
+and pinned source, authorization and reference files with zero launches. Use
+the comparison revision `bfe2369` at the original checkout path to verify its
+exact production prompt pin.
+
+```sh
+env PYTHONPATH=.:src .venv/bin/python -B \
+  ../private-controls/task17/rolling-memory-caution-operator.py verify \
+  --amendment-sha 0bab334ca5958425a1d8b319d07975e68b83a7d2e1f7259afb8dde57c555809a
+```
+
+## Restoration PR review fixes
+
+The restored v1.10 checker had two problems in its visual instructions. The
+code already requested cited-page inspection for `context_unreliable: true`, but
+the evidence-strength guidance limited source access to
+`text_unverifiable_visual: true`. Also, the visual failure rule could treat an
+unavailable or unreadable image as evidence that the graphic was missing.
+
+The v1.12 prompt permits the cited-page check for either flag. If degraded
+prose context cannot be inspected, the checker falls back to the quote and
+records the limitation. For text-unverifiable visual claims, an unavailable or
+unreadable image leaves the affected judgments `unclear`. An inspected,
+readable page can establish that a graphic is absent or contradicts the claim.
+The rolling-memory policy and recorded comparison inputs retain their prior
+behavior.
+
+Independent review verified the two cited-page routes and the distinction
+between an uninspectable image and a missing or contradictory claim. All 15
+asset pins, 24 qv3 checks, both expected-negative fixture gates, and 1,132
+unit tests plus 588 subtests passed. Strict corrected-control replay matched
+42 recorded requests, configurations and judgments with zero model calls.
+The qv3 wrapper detected zero file changes in the product and POC during its
+run and reverified 199 reference artifacts and 32 intake documents.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc \
+  .venv/bin/python -B scripts/check_qv3_acceptance.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
+  --root ../private-controls/task04/20261028-corrected01 --poc-root ../poc
 ```

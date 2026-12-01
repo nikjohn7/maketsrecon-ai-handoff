@@ -453,12 +453,15 @@ text snapshot scrambles boxed/multi-column layouts, so the hard verbatim check
 rejected 12 correct pilot calls that were misfiled as `prose`. Visual evidence
 gets the key-token-on-page check instead.
 
-### `check_candidates.md` - v1.11 (2026-11-30)
+### `check_candidates.md` - v1.12 (2026-12-01)
 
-The checker judges each proposal against verbatim captured source passages
-with locators and, when requested, the candidate's permitted physical PDF
-pages. The prompt drops the extraction ledger and bases each verdict on the
-source evidence. The categorical verdicts and `UNCERTAIN` rules remain in use.
+v1.12 clarifies the restored rolling-memory checker's two cited-page routes.
+`context_unreliable: true` permits inspecting only the quote's immediate
+surroundings, with the existing quote-only fallback. For
+`text_unverifiable_visual: true`, a readable page can establish a missing or
+contradictory graphic. An unavailable page or unreadable graphic leaves the
+affected judgments `unclear`. The historical source-grounded v1.11 prompt is
+retained at `scripts/task17_source_grounded_prompt.md`.
 
 ### `check_candidates.md` - v1.10 (2026-11-19)
 
