@@ -1,7 +1,8 @@
 # Task 21 - 30,000-character text chunking comparison
 
 Status: The 105-source dry run and verification passed on 2026-12-02
-(Australia/Melbourne). The frozen plan awaits fresh live approval.
+(Australia/Melbourne). The user authorized the mixed-provider treatment
+against the saved fixed-width baseline described below.
 
 ## Matched comparison
 
@@ -26,7 +27,7 @@ ceiling. This comparison leaves the production default at 8,000 characters.
   retain rolling memory. Both route PDF work through the same inventory,
   physical page groups and exact-path scoped PDF transport as Task 20.
 
-Use the Task 20 analyze prompt, locked taxonomy, conventions, production
+The original two-fresh-arm plan used the Task 20 analyze prompt, locked taxonomy, conventions, production
 checker v1.12 with optional checker context off, shared-evidence checks,
 near-leaf reconciliation and attempt recording. The paired Claude settings
 remain Opus 5.5 high for extraction and checking, Haiku 5.5 high for
@@ -34,6 +35,74 @@ arbitration and visual verification, and Opus 5.5 medium for shared evidence
 and reconciliation. The reused engine layout key `whole_document` refers to
 30,000/40,000-character treatment in the Task 21 plan and journal. The
 historical helper can print `Task 20` in progress and launch messages.
+
+## Authorized mixed-provider treatment
+
+The user authorized one fresh treatment on the same ordered ten sources
+using the provider settings below. The treatment retains 25 text analyses,
+45 flagged-PDF analyses, the same 102 selected physical pages, and the
+same 30,000-character target and 40,000-character ceiling. Prompt files,
+taxonomy, conventions, checker context, and evidence rules retain the
+original Task 21 pins.
+
+| Stage | Engine | Model | Reasoning effort |
+| --- | --- | --- | --- |
+| Analyze | Codex / ChatGPT | `gpt-6.2-sol` | High |
+| Production checker | Claude | `claude-opus-5-5` | High |
+| Arbiter | Claude | `claude-sonnet-5-5` | High |
+| Visual quote verification | Claude | `claude-haiku-5-5` | High |
+| Shared evidence | Codex / ChatGPT | `gpt-6.1-terra` | High |
+| Exact-leaf reconciliation | Codex / ChatGPT | `gpt-6.2-sol` | Medium |
+| Near-leaf reconciliation | Codex / ChatGPT | `gpt-6.2-sol` | Medium |
+
+The adjudicated Task 20 fixed-width baseline has 129 final rows, 121
+supported rows, eight unsupported rows, zero unresolved rows, 25 review
+flags, and 75 supported rows with retained evidence from sources over
+60,000 characters. Baseline model launches are zero. Use the same four
+gates and blind source review for the treatment. Differences measure the
+mixed-provider 30,000-character configuration against the historical
+8,000-character configuration. Production defaults require a separate
+decision.
+
+The owner-only `mixed-provider-v1` subdirectory of the original private
+control holds the revised plan, receipt, provider preflight, page renders,
+and results. The overall cap is 438 CLI launches, with up to 288 Codex
+launches, up to 150 Claude launches and up to two parser repairs per
+logical request. The treatment column below gives the per-stage caps.
+The user confirmed both providers' usage credits were disabled and
+authorized US$0 incremental spend. Both providers use their first-party
+subscription routes. Native Codex finite connection retries may occur
+inside a reserved CLI launch. The run stops on observed provider retry,
+rerouting, truncation or compaction signals and on failures in request
+size, frozen scope, usage policy or recording.
+
+Claude uses a PDF derivative scoped to eligible physical pages. Codex
+receives only attached full-page PNGs for the eligible pages in each
+analysis group. Each PNG is labelled with its original physical page
+number. A zero-model local check verified attachment order and reproduced
+a model-visible tool count of zero under the frozen settings.
+
+Mixed-provider plan SHA-256
+`fd117d2a6595444f4353f93b756dadb113649f96f849867975cd038fbd1d4a5c`.
+Task 21 mixed-provider live approval SHA-256 `cdead43b970310da90cbf40439c0cd89e8a06dfc744f2b5fb989331cd37bb676`.
+
+All 70 Codex analysis probes fit the initial and capped-ledger screens.
+The maximum was 74,722 UTF-8 bytes initially and 170,544 with a capped ledger.
+The largest visual request contained five pages and 3,174,617 PNG bytes.
+Combining the full ledger with the deliberately largest escaped repair
+exceeded the conservative Codex context screen on every analyze request.
+Actual repair requests must pass the context guard at dispatch. Offline
+sizing made zero model launches. The focused engineering check passed 82
+tests, including the snapshot, scoped attachment, model and launch guards.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B scripts/compare_task21_mixed.py verify \
+  --plan-sha256 fd117d2a6595444f4353f93b756dadb113649f96f849867975cd038fbd1d4a5c
+env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q \
+  tests/unit/test_task21_mixed_comparison.py tests/unit/test_task21_extraction_comparison.py \
+  tests/unit/test_task20_extraction_comparison.py tests/unit/test_task18_extraction_comparison.py \
+  tests/unit/test_whole_document_chunks.py
+```
 
 ### Frozen cohort coverage
 
