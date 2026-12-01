@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 import trafilatura
 
-from marketsrecon.ingest import SourceRecord, _markdown_snapshot, _paragraph_chunks, create_snapshot
+from marketsrecon.ingest import (
+    PARAGRAPH_TEXT_LAYOUT, SourceRecord, _markdown_snapshot, _paragraph_chunks, create_snapshot,
+)
 
 
 def test_markdown_chunks_keep_nested_heading_and_previous_paragraph_offsets(tmp_path):
@@ -61,7 +63,7 @@ def test_local_transcript_uses_paragraph_chunks_and_legacy_mode_is_exact(tmp_pat
     source = first + "\n\n" + second
     path.write_text(source, encoding="utf-8")
     record = SourceRecord("s", "Firm", "", "Report", "", "", "txt", path)
-    current = create_snapshot(record, tmp_path / "current")
+    current = create_snapshot(record, tmp_path / "current", text_layout=PARAGRAPH_TEXT_LAYOUT)
     old = create_snapshot(record, tmp_path / "legacy", legacy_fixed_width=True)
     assert current.snapshot_text_path.read_bytes() == old.snapshot_text_path.read_bytes() == path.read_bytes()
     chunks = json.loads((current.snapshot_text_path.parent / "chunks.json").read_text())
@@ -84,7 +86,7 @@ def test_html_preserves_snapshot_and_real_paragraphs_with_internal_line_break(tm
     )
     source = SourceRecord("s", "Firm", "", "Report", "", "https://example.test/report", "html")
     with patch("marketsrecon.ingest._fetch_html", return_value=html):
-        ingested = create_snapshot(source, tmp_path)
+        ingested = create_snapshot(source, tmp_path, text_layout=PARAGRAPH_TEXT_LAYOUT)
     text = ingested.snapshot_text_path.read_text()
     assert text == trafilatura.extract(html, include_tables=True)
     assert len(ingested.chunks) == 3

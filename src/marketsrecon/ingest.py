@@ -45,7 +45,7 @@ FIXED_WIDTH_TEXT_LAYOUT = "fixed_width"
 WHOLE_DOCUMENT_TEXT_LAYOUT = "whole_document"
 TextLayout = Literal["paragraph", "fixed_width", "whole_document"]
 TEXT_LAYOUTS = (PARAGRAPH_TEXT_LAYOUT, FIXED_WIDTH_TEXT_LAYOUT, WHOLE_DOCUMENT_TEXT_LAYOUT)
-DEFAULT_TEXT_LAYOUT: TextLayout = PARAGRAPH_TEXT_LAYOUT
+DEFAULT_TEXT_LAYOUT: TextLayout = FIXED_WIDTH_TEXT_LAYOUT
 
 _BROWSER_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "

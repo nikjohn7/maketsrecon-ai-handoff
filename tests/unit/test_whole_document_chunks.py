@@ -138,10 +138,8 @@ def test_layout_is_selected_on_rendered_markdown_and_keeps_exact_bytes(tmp_path)
     assert "example.test" not in run._chunk_content(ingested, chunk)
 
 
-@pytest.mark.parametrize(("text_layout", "use_default"), [
-    ("whole_document", False), ("fixed_width", False), ("whole_document", True),
-])
-def test_pipeline_preserves_rolling_memory_and_current_text_evidence(tmp_path, monkeypatch, text_layout, use_default):
+@pytest.mark.parametrize("text_layout", ["whole_document", "fixed_width", None])
+def test_pipeline_preserves_rolling_memory_and_current_text_evidence(tmp_path, text_layout):
     previous = "We are underweight European corporate bonds."
     repeated = "We are overweight Japanese government bonds."
     preceding = f"{previous} {repeated} " + "a" * 44_811
@@ -189,38 +187,54 @@ def test_pipeline_preserves_rolling_memory_and_current_text_evidence(tmp_path, m
             payload = {"summary": summary, "candidates": candidates}
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(payload), stderr="")
 
-    if use_default:
-        monkeypatch.setattr(ingest, "DEFAULT_TEXT_LAYOUT", text_layout)
+    layout_options = {} if text_layout is None else {"text_layout": text_layout}
     result, chunk_failures, run_dir = run.run_pipeline(
         sources=[source], run_id="fixture", engine="claude", model="sonnet", runner=runner,
-        out_root=tmp_path / "out", evidence_gate=False, text_layout=None if use_default else text_layout,
+        out_root=tmp_path / "out", evidence_gate=False, **layout_options,
     )
-    assert len(extraction) == (2 if text_layout == "whole_document" else 11)
+    if text_layout == "whole_document":
+        assert len(extraction) == 2
+    else:
+        assert extraction == [
+            f"char:{start}-{min(start + 8_000, len(snapshot))}"
+            for start in range(0, len(snapshot), 8_000)
+        ]
     assert not chunk_failures
     assert [call.candidate.evidence_quote for call in result.scored_calls] == [repeated]
     assert [failure.reason_code for failure in result.failures] == ["quote_not_found"]
     records = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
     [passage] = records.passages
     assert passage.locator.char_span == results.CharSpan(current_quote_start, current_quote_start + len(repeated))
-    assert f"- text layout: {text_layout}" in (run_dir / "manifest.md").read_text(encoding="utf-8")
+    assert f"- text layout: {text_layout or 'fixed_width'}" in (run_dir / "manifest.md").read_text(encoding="utf-8")
 
 
-def test_cli_ingest_honors_selected_layout_and_legacy_retains_original_default(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("layout_args", "expected_ranges"), [
+    ((), [(start, min(start + 8_000, 80_001)) for start in range(0, 80_001, 8_000)]),
+    (("--text-layout", "whole_document"), [(0, 40_000), (40_000, 80_001)]),
+    (("--text-layout", "paragraph"), [(0, 80_001)]),
+])
+def test_cli_ingest_honors_text_layout(tmp_path, monkeypatch, layout_args, expected_ranges):
     path = tmp_path / "outlook.md"
     path.write_text("a" * 80_000, encoding="utf-8")
     sources = tmp_path / "sources.csv"
     sources.write_text(f"firm,source,url,local_file\nFirm,Outlook,,{path}\n", encoding="utf-8")
     monkeypatch.setattr("sys.argv", [
         "run", "--sources", str(sources), "--run-id", "fixture", "--out-root", str(tmp_path / "out"),
-        "--ingest-only", "--text-layout", "whole_document",
+        "--ingest-only", *layout_args,
     ])
     assert run.main() == 0
     [metadata] = (tmp_path / "out" / "work" / "fixture").glob("*/chunks.json")
-    assert [item["chunk_id"] for item in json.loads(metadata.read_text(encoding="utf-8"))] == [
-        "char:0-40000", "char:40000-80001",
-    ]
-    monkeypatch.setattr(ingest, "DEFAULT_TEXT_LAYOUT", "whole_document")
-    [source] = ingest.load_sources(sources)
+    chunks = json.loads(metadata.read_text(encoding="utf-8"))
+    assert [item["chunk_id"] for item in chunks] == [f"char:{start}-{end}" for start, end in expected_ranges]
+    if not layout_args:
+        assert all(item["current_text_only"] for item in chunks)
+
+
+def test_legacy_ingest_uses_historical_layout_with_an_alternate_default(tmp_path, monkeypatch):
+    path = tmp_path / "outlook.md"
+    path.write_text("a" * 80_000, encoding="utf-8")
+    source = ingest.SourceRecord("s", "Fixture Firm", "", "Outlook", "", "", "md", path)
+    monkeypatch.setattr(ingest, "DEFAULT_TEXT_LAYOUT", ingest.WHOLE_DOCUMENT_TEXT_LAYOUT)
     legacy = ingest.create_snapshot(source, tmp_path / "legacy", legacy_fixed_width=True)
     assert len(legacy.chunks) == 11
     assert all(not chunk.requires_current_text for chunk in legacy.chunks)

@@ -13,7 +13,8 @@ from scripts import compare_task18_extraction as comparison
 
 
 @pytest.mark.parametrize("arm", comparison.ARMS)
-def test_both_layouts_use_current_range_evidence(tmp_path, arm):
+def test_both_layouts_use_current_range_evidence(tmp_path, monkeypatch, arm):
+    monkeypatch.setattr(ingest, "DEFAULT_TEXT_LAYOUT", ingest.PARAGRAPH_TEXT_LAYOUT)
     first = "We are underweight European bonds. " + "Background context. " * 408
     present = "We are clearly overweight Japanese government bonds."
     markdown = tmp_path / "fixture.md"
@@ -162,6 +163,7 @@ def test_checker_and_visual_verifier_cannot_request_unselected_pdf_pages(tmp_pat
 
 @pytest.mark.parametrize("missing_checker", [False, True])
 def test_fake_provider_through_both_arms_records_repair_and_authoritative_results(tmp_path, monkeypatch, missing_checker):
+    monkeypatch.setattr(ingest, "DEFAULT_TEXT_LAYOUT", ingest.PARAGRAPH_TEXT_LAYOUT)
     from marketsrecon import pagecheck, pdfinventory
     from marketsrecon.results import parse_results
 
@@ -221,6 +223,8 @@ def test_fake_provider_through_both_arms_records_repair_and_authoritative_result
         comparison.run_arm(root, arm, [source], frames[arm], dispatcher)
         result = parse_results((root / "live" / arm / "reconciled" / "results.json").read_text())
         assert len(result.results) == 1
+        manifest = (root / "live" / arm / arm / "manifest.md").read_text(encoding="utf-8")
+        assert "- text layout:" not in manifest
     expected = [
         ("fixed_width", "analyze", 1), ("fixed_width", "analyze", 2),
         ("fixed_width", "checker", 1), ("paragraph", "analyze", 1), ("paragraph", "checker", 1),

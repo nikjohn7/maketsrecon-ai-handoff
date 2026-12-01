@@ -481,7 +481,7 @@ def run_pipeline(
             f"{evidence_engine}/{evidence_model}/{evidence_effort}" if evidence_gate else "off"
         ),
     }
-    if effective_text_layout != PARAGRAPH_TEXT_LAYOUT:
+    if text_layout is not None or effective_text_layout != PARAGRAPH_TEXT_LAYOUT:
         run_config["text layout"] = effective_text_layout
     if group_notes_text:
         run_config["grouper"] = f"{grouper_engine}/{grouper_model}/{grouper_effort}"

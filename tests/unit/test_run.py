@@ -1076,7 +1076,7 @@ class RunPipelineEchoedIdentityTest(unittest.TestCase):
 
 
 def test_pipeline_checker_receives_local_and_companion_ledgers(tmp_path):
-    from marketsrecon.ingest import HTML_CHAR_CHUNK_SIZE
+    from marketsrecon.ingest import HTML_CHAR_CHUNK_SIZE, PARAGRAPH_TEXT_LAYOUT
 
     companion_quote = "We prefer Japan equities for the portfolio."
     normalized_quote = 'We are "overweight" US equities in our portfolio.'
@@ -1134,7 +1134,7 @@ def test_pipeline_checker_receives_local_and_companion_ledgers(tmp_path):
 
     result, failures, _ = run_pipeline(
         sources=sources, run_id="rolling-memory", engine="claude", group_notes_text="pair them", checker_context=True,
-        evidence_gate=False, out_root=tmp_path / "out", runner=runner,
+        evidence_gate=False, out_root=tmp_path / "out", runner=runner, text_layout=PARAGRAPH_TEXT_LAYOUT,
     )
     assert not failures
     # The misattributed quote lies outside its chunk, so the chunk-anchored
