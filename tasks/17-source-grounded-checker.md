@@ -458,9 +458,9 @@ On all candidates, the restored arm returned 181 passes, 79 unclear and
 three failures. The tweak returned 175 passes, 85 unclear and three failures.
 Neither arm missed a verdict.
 
-The caution tweak failed the correctness and review-flag gates. Production
-uses the restored v1.10 prompt. Private comparison artifacts remain in
-`../private-controls/task17/rolling-memory-caution/`.
+The caution tweak failed the correctness and review-flag gates. The
+comparison selected the restored v1.10 prompt. Private comparison artifacts
+remain in `../private-controls/task17/rolling-memory-caution/`.
 
 | Private artifact | SHA-256 |
 | --- | --- |
@@ -470,10 +470,44 @@ uses the restored v1.10 prompt. Private comparison artifacts remain in
 | `adjudication-report.json` | `2bd00496ef1bfe7ddb9b2d36ae3a9472136d567fce6926ff6b4879bb59a87bd9` |
 
 The operator's offline verification command matched all 12 request manifests
-and pinned source, authorization and reference files with zero launches.
+and pinned source, authorization and reference files with zero launches. Use
+the comparison revision `bfe2369` at the original checkout path to verify its
+exact production prompt pin.
 
 ```sh
 env PYTHONPATH=.:src .venv/bin/python -B \
   ../private-controls/task17/rolling-memory-caution-operator.py verify \
   --amendment-sha 0bab334ca5958425a1d8b319d07975e68b83a7d2e1f7259afb8dde57c555809a
+```
+
+## Restoration PR review fixes
+
+The restored v1.10 checker had two problems in its visual instructions. The
+code already requested cited-page inspection for `context_unreliable: true`, but
+the evidence-strength guidance limited source access to
+`text_unverifiable_visual: true`. Also, the visual failure rule could treat an
+unavailable or unreadable image as evidence that the graphic was missing.
+
+The v1.12 prompt permits the cited-page check for either flag. If degraded
+prose context cannot be inspected, the checker falls back to the quote and
+records the limitation. For text-unverifiable visual claims, an unavailable or
+unreadable image leaves the affected judgments `unclear`. An inspected,
+readable page can establish that a graphic is absent or contradicts the claim.
+The rolling-memory policy and recorded comparison inputs retain their prior
+behavior.
+
+Independent review verified the two cited-page routes and the distinction
+between an uninspectable image and a missing or contradictory claim. All 15
+asset pins, 24 qv3 checks, both expected-negative fixture gates, and 1,132
+unit tests plus 588 subtests passed. Strict corrected-control replay matched
+42 recorded requests, configurations and judgments with zero model calls.
+The qv3 wrapper detected zero file changes in the product and POC during its
+run and reverified 199 reference artifacts and 32 intake documents.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc \
+  .venv/bin/python -B scripts/check_qv3_acceptance.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
+  --root ../private-controls/task04/20261028-corrected01 --poc-root ../poc
 ```

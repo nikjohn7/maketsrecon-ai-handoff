@@ -13,21 +13,22 @@ preserves governing headings and the previous paragraph, and assembly still
 requires current-chunk evidence for prose calls. The production checker uses
 the candidate quote and extraction ledger. The optional `--checker-context`
 adds a nearby quote window or directs the checker to the cited PDF page when
-the extracted text is unreliable. The source-grounded checker remains
-available for historical comparison. All 11 model stages retain atomic
-attempt artifacts and record unknown usage as null. The mandatory qv3 checks
-verify 199 artifacts and 32 documents, preserve bounded 225-row saved-output
-compatibility and fail on missing or altered references. The corrected-control
-harness replays the legacy checker against its exact recorded request and
-pinned prompt. Saved HTML can supply paired visual evidence through a rendered
-PDF. Analyst decisions remain in Task 10. The production API adapter,
+the extracted text is unreliable. When a visual claim depends on an image the
+checker cannot inspect, its affected judgments are `unclear`. The source-grounded
+checker remains available for historical comparison. All 11 model stages
+retain atomic attempt artifacts and record unknown usage as null. The mandatory
+qv3 checks verify 199 artifacts and 32 documents, preserve bounded 225-row
+saved-output compatibility and fail on missing or altered references. The
+corrected-control harness replays the legacy checker against its exact recorded
+request and pinned prompt. Saved HTML can supply paired visual evidence through
+a rendered PDF. Analyst decisions remain in Task 10. The production API adapter,
 dashboard and deployment are future milestones.
 
 ## Recent Changes
 
 - 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) restored the
-  previous production checker. The follow-up memory caution fell short on
-  correct judgments and review flags, so the original prompt stays in use.
+  previous production checker and clarified the two cited-page routes. The
+  follow-up memory caution fell short on correct judgments and review flags.
 - 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) completed the
   checker-only comparison on 263 fixed candidates from six documents. In
   the blinded sample, the source-grounded checker made fewer correct
