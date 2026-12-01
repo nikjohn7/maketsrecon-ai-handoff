@@ -27,6 +27,10 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-02: [Task 21](tasks/21-30k-text-chunking.md) compared the
+  mixed-provider 30,000-character treatment with the saved 8,000-character
+  baseline. Review flags rose from 25 to 32, so production kept the
+  8,000-character default.
 - 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) selected
   fixed-width extraction after the blinded ten-source comparison. Fixed
   width produced 121 source-supported final rows versus 102 with

@@ -1,17 +1,20 @@
 # Task 21 - 30,000-character text chunking comparison
 
-Status: The 105-source dry run and verification passed on 2026-12-02
-(Australia/Melbourne). The user authorized the mixed-provider treatment
-against the saved fixed-width baseline described below.
+Status: Complete on 2026-12-02 (Australia/Melbourne). The original plan
+proposed two fresh Claude arms. The authorized comparison ran one fresh
+mixed-provider treatment against the saved Task 20 fixed-width results, with
+zero new baseline launches. The treatment passed three of four quality
+gates. Review flags rose by seven against a maximum increase of two.
+Production defaults to fixed 8,000-character chunks.
 
-## Matched comparison
+## Original matched comparison design
 
-Run two fresh arms on the same ten Markdown/PDF pairs in the original order
-recorded in [Task 20](20-whole-document-extraction.md) plan SHA-256
+Both proposed arms used the same ten Markdown/PDF pairs in the order
+recorded in the [Task 20 plan](20-whole-document-extraction.md), SHA-256
 `7c2fca5ad104853089a966f5afef273def95190f4deb7b04065189e3f16e2605`.
-Keep the 8,000-character fixed-width control. The treatment uses the existing
-structural splitter with a 30,000-character target and a 40,000-character
-ceiling. This comparison leaves the production default at 8,000 characters.
+The proposed control used fixed 8,000-character chunks. The treatment used
+the structural splitter with a 30,000-character target and a 40,000-character
+ceiling.
 
 - Measure the captured, rendered Markdown snapshot in characters. A snapshot
   of at most 40,000 characters is one text part. Above that length, make
@@ -24,17 +27,18 @@ ceiling. This comparison leaves the production default at 8,000 characters.
 - Preserve exact half-open snapshot offsets. Later parts retain marked
   governing headings and the previous complete paragraph where available.
   Both arms require quotes for prose calls in their own current range and
-  retain rolling memory. Both route PDF work through the same inventory,
-  physical page groups and exact-path scoped PDF transport as Task 20.
+  retain rolling memory. The proposed Claude arms both used the Task 20
+  inventory, physical page groups and exact-path scoped PDF transport.
 
-The original two-fresh-arm plan used the Task 20 analyze prompt, locked taxonomy, conventions, production
-checker v1.12 with optional checker context off, shared-evidence checks,
-near-leaf reconciliation and attempt recording. The paired Claude settings
-remain Opus 5.5 high for extraction and checking, Haiku 5.5 high for
-arbitration and visual verification, and Opus 5.5 medium for shared evidence
-and reconciliation. The reused engine layout key `whole_document` refers to
-30,000/40,000-character treatment in the Task 21 plan and journal. The
-historical helper can print `Task 20` in progress and launch messages.
+The original two-arm plan used the Task 20 analyze prompt, locked taxonomy,
+conventions, production checker v1.12 with optional checker context off,
+shared-evidence checks, near-leaf reconciliation and attempt recording.
+Its matched settings used Opus 5.5 high for extraction and checking,
+Haiku 5.5 high for arbitration and visual verification, and Opus 5.5 medium
+for shared evidence and reconciliation. The engine layout key
+`whole_document` refers to the 30,000/40,000-character treatment in the
+Task 21 plan and journal. The historical helper can print `Task 20` in
+progress and launch messages.
 
 ## Authorized mixed-provider treatment
 
@@ -58,17 +62,17 @@ original Task 21 pins.
 The adjudicated Task 20 fixed-width baseline has 129 final rows, 121
 supported rows, eight unsupported rows, zero unresolved rows, 25 review
 flags, and 75 supported rows with retained evidence from sources over
-60,000 characters. Baseline model launches are zero. Use the same four
-gates and blind source review for the treatment. Differences measure the
-mixed-provider 30,000-character configuration against the historical
-8,000-character configuration. Production defaults require a separate
-decision.
+60,000 characters. Task 21 launched zero models for the baseline and
+applied the same four gates and blinded source-review rubric to the new
+treatment. The results compare two configurations that differ in chunking,
+model settings and PDF transport.
 
 The owner-only `mixed-provider-v1` subdirectory of the original private
 control holds the revised plan, receipt, provider preflight, page renders,
 and results. The overall cap is 438 CLI launches, with up to 288 Codex
 launches, up to 150 Claude launches and up to two parser repairs per
-logical request. The treatment column below gives the per-stage caps.
+logical request. The right-hand column of the original cap table gives
+the treatment's per-stage caps.
 The user confirmed both providers' usage credits were disabled and
 authorized US$0 incremental spend. Both providers use their first-party
 subscription routes. Native Codex finite connection retries may occur
@@ -116,29 +120,30 @@ env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q \
 | 60,001–80,000 | 5 | 5 | 2 |
 | Above 80,000 | 3 | 3 | 3 |
 
-The dry run covers the ten documents from 30,001 through 40,000 characters.
-The original live cohort contains zero documents in that range.
+The 105-source dry run included all ten documents from 30,001 through
+40,000 characters. The ten-source live cohort contained zero documents in
+that range.
 
-## Offline acceptance and fresh approval
+## Offline sizing for the original two-arm proposal
 
-Before seeking approval, render all 105 actual Markdown snapshots and
-measure both layouts, input and capped-ledger and repair prompt sizes, and
-output estimates. Check fixed ranges and PDF selections against the pinned
-Task 20 audit. Preserve per-source, per-part and scoped PDF size evidence in
-`../private-controls/task21/20261202-30k-chunking-comparison-v1`. Keep the
-input list and all client material private.
+The approval preparation required rendering all 105 actual Markdown
+snapshots, measuring both layouts, sizing inputs with capped ledgers and
+repair prompts, and estimating output lengths. It checked fixed ranges
+and PDF selections against the pinned Task 20 audit. Per-source, per-part
+and scoped PDF size evidence lives alongside the private input list in
+`../private-controls/task21/20261202-30k-chunking-comparison-v1`.
 
-The dry run must freeze the exact comparison and package files, input file
+The dry run froze the exact comparison and package files, input file
 hashes, ten source identities and order, treatment profile, CLI and PDF tool
 pins, model IDs and efforts, prompts, transport and output ceilings, rubric,
-private destination and launch caps. The same dry-run path checks repair
+private destination and launch caps. The same dry-run path checked repair
 sizes with a 96,000-byte ledger, a 300,000-byte JSON-escaped response and a
-4,000-byte JSON-escaped error. The CLI enforces an 840,000-byte stdin cap and
-the conservative context screen. Text allows one turn and up to 128,000
-output tokens. Scoped PDF requests allow up to 12 turns and 32,000 output
-tokens per turn.
+4,000-byte JSON-escaped error. The proposed Claude transport enforced an
+840,000-byte stdin cap and the conservative context screen. Text requests
+allowed one turn and up to 128,000 output tokens. Scoped PDF requests allowed
+up to 12 turns and 32,000 output tokens per turn.
 
-The frozen caps below include up to two repairs per logical request.
+The original proposed caps included up to two repairs per logical request.
 
 | Stage | Fixed-width launches | 30,000-character treatment launches |
 | --- | ---: | ---: |
@@ -151,15 +156,16 @@ The frozen caps below include up to two repairs per logical request.
 | Near-leaf reconciliation | 45 | 45 |
 | Total by arm | 618 | 438 |
 
-The combined cap is 1,056. A new Task 21 receipt must bind the exact plan
-digest, budget, destination, profile, and US$0 incremental spend ceiling.
-After approval, recheck the first-party personal Max subscription, disabled
-extra usage and no concurrent headless model run. A successful preflight is
-required before creating the one-use live marker. Reserve and verify every
-launch in the private journal. Stop on model or input drift, truncation,
-recording failure, exhausted repairs or a crossed launch or sizing limit.
+The original proposed combined cap was 1,056. Its approval would have
+bound the exact plan digest, budget, destination, profile, and US$0
+incremental spend ceiling. Dispatch would have required a fresh preflight
+for first-party personal Max, disabled extra usage and no concurrent
+headless model run before opening the one-use marker. The design reserved
+and verified every launch in the private journal and stopped on model or
+input drift, truncation, recording failure, exhausted repairs or a crossed
+launch or sizing limit.
 
-### Zero-model dry run
+### Original zero-model dry run
 
 The normal ingest and prompt paths measured every actual rendered snapshot.
 The scan verified the exact Task 20 cohort and fixed-width layout. Physical
@@ -196,8 +202,8 @@ source-specific synthetic candidate estimates, initial and capped-ledger
 checker probes fit for all ten sources, and capped-ledger and repair probes
 fit for nine of ten in each arm and route. The separate 384-candidate
 checker stress probe reached 996,323 bytes across the full frame. The
-dispatch guard stops actual requests above the 840,000-byte stdin cap or
-beyond the context screen.
+original dispatch guard would stop requests above the 840,000-byte stdin
+cap or beyond the context screen.
 
 The densest historical output scenario at the largest treatment part
 projected 80 proposals, 66,681 JSON bytes and 91,104 output tokens including
@@ -221,26 +227,75 @@ The verifier reproduced the comparison, product, provider and input pins
 and the recalculated caps. The approval packet is owner-only and records the
 proposed authorization scope for review.
 
-## Source adjudication
+## Completed mixed-provider treatment
 
-Use Task 20's matching and blind final-row review. Independently judge each
-distinct authoritative claim and retained evidence version against its
-source. A third reader resolves disagreements between the first two readers
-without seeing their verdicts. Compare supported, unsupported, unresolved
-and review-flagged final rows after the blinded judgments are frozen.
+Both subscription preflights passed. The first Codex launch returned a
+complete analysis response. Two pinned startup notices in stdout stopped
+strict event validation. The continuation verified those notices and
+reused the saved response once offline. It counted the original launch
+once, then made 85 new launches. Recovery required no rerun, and the run
+completed all scheduled analyses and required judgments.
 
-The treatment passes only if it has at least as many supported final rows,
-no more unsupported rows, at most two more review-flagged rows, and at least
-as many supported rows with verified supporting evidence from a snapshot
-strictly longer than 60,000 characters. Record unresolved counts and their
-effect on the comparison separately. A passing comparison informs a later
-decision on production defaults.
+The treatment consumed 86 of 438 authorized launches, including 73 Codex
+and 13 Claude launches. The 45 PDF analyses received attachments covering
+exactly the 102 selected physical pages. One source yielded zero candidates.
+
+| Stage | Launches | Detail |
+| --- | ---: | --- |
+| Analyze | 70 | GPT-6.2 Sol high, 25 text and 45 PDF requests |
+| Checker | 10 | Opus 5.5 high, nine logical requests and one parser repair |
+| Arbiter | 3 | Sonnet 5.5 high |
+| Shared evidence | 1 | GPT-6.1 Terra high |
+| Near-leaf reconciliation | 2 | GPT-6.2 Sol medium |
+| Visual quote verification | 0 | Haiku 5.5 high |
+| Exact-leaf reconciliation | 0 | GPT-6.2 Sol medium |
+
+The highest reported output token counts for a launch were 9,924 on Codex
+and 12,386 on Claude. Actual expenditure was unreported.
+
+| Artifact relative to the private `mixed-provider-v1` directory | SHA-256 |
+| --- | --- |
+| `continuation/outcome.json` | `ab32d106afc1c81a1626475f212b6aa6e9187d55b28a76ba9e543a90484b2db4` |
+| `continuation/launches.json` | `4fbb3ab77448e4904e010733f3b0e8763e6d7093ca92b1a85826bfb43ac1ee04` |
+| `continuation/model-records/index.json` | `ce3bd2385136eb5436423aa5850bfd50967da7e2e34ddd00556de135d49005b7` |
+| `live/whole_document/reconciled/results.json` | `c3a3e61edaca1b15f248728cd22e97aa8d8f9787da20c988ee0768e376b0e4e6` |
+
+## Source adjudication and decision
+
+Task 21 applied Task 20's matching and final-row review rubric. Two
+independent readers each judged all 129 blinded treatment tasks against
+the sources. A fresh third reader resolved ten disputes without seeing
+the first two verdicts. Nine disputes concerned the support verdict and
+one concerned which retained evidence supported the row. Independent
+recalculation matched all final-row counts and all four gates.
+
+The frozen gates required both supported totals and the count of supported
+rows with a retained supporting anchor in a snapshot strictly longer than
+60,000 characters to hold or rise. Unsupported totals had to hold or fall,
+and review flags could increase by at most two.
+
+| Final-row measure | Saved 8,000-character baseline | Mixed treatment | Change | Gate |
+| --- | ---: | ---: | ---: | --- |
+| Authoritative results | 129 | 129 | 0 | |
+| Source-supported | 121 | 122 | +1 | Pass |
+| Unsupported | 8 | 7 | -1 | Pass |
+| Unresolved | 0 | 0 | 0 | |
+| Flagged for review | 25 | 32 | +7 | Fail, maximum increase +2 |
+| Supported by a snapshot longer than 60,000 characters | 75 | 77 | +2 | Pass |
+
+The review-flag increase exceeded the allowance by five. The production
+default stays at fixed 8,000-character chunks with current-chunk quote
+validation. With zero unresolved rows in either arm, the sensitivity
+bounds equal the observed changes of +1 supported, -1 unsupported, and
++2 supported by long sources. The sealed
+`adjudication/coordinator/score.json` SHA-256 is
+`03337eee11f58cc819a24d9d8a38b98b39f18dd785ac473b62a637ca8c325f58`.
 
 ## Reproduction
 
-Run from the primary product checkout with the designated private directory
-owned by the operator with mode 0700. Planning and verification make zero
-model launches.
+The original offline plan and checks ran from the primary product checkout
+with the designated private directory owned by the operator with mode 0700.
+Planning and verification made zero model launches.
 
 ```sh
 env PYTHONPATH=src .venv/bin/python -B -u scripts/compare_task21_extraction.py plan
@@ -258,12 +313,26 @@ env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
   --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
 ```
 
-Independent review passed. The focused check passed 75 tests. The seed check
-verified all 15 current or prefix pins. The full qv3 wrapper exited 0 and
-passed 1,214 unit tests and 588 subtests, all 24 positive regression tests,
-and both expected-failure gates. It reverified 199 qv3 artifacts and 32
-intake documents and reported zero file entries changed in product or the
-POC. The strict corrected-control replay matched all 42 recorded requests,
-configurations and judgments, checked 19 upstream files and nine projections,
-and validated 101 results and 99 failures. Engineering acceptance made zero
-model launches.
+The original implementation passed independent review and 75 focused
+tests. The seed check verified all 15 current or prefix pins. The full
+qv3 wrapper exited 0 and passed 1,214 unit tests and 588 subtests, all 24
+positive regression tests, and both expected-failure gates. It reverified
+199 qv3 artifacts and 32 intake documents and reported zero file entries
+changed in the product or POC. Strict corrected-control replay matched
+42 recorded requests, configurations and judgments, checked 19 upstream
+files and nine projections, and validated 101 results and 99 failures.
+Engineering acceptance made zero model launches.
+
+### Final engineering verification
+
+Independent focused verification passed 21 tests across
+`test_task21_mixed_comparison.py`, `test_task21_mixed_continuation.py` and
+`test_task21_mixed_adjudication.py`. The seed, qv3 and strict replay checks
+above ran again on the completed implementation. The qv3 wrapper exited 0
+after passing 1,235 unit tests, 588 subtests, all 24
+positive qv3 checks, and both required negative gates for an unset
+`MR_POC_ROOT` and tampered reference artifacts. It found zero changed
+file entries in the product and POC. The seed check verified all 15 pins.
+Strict corrected-control replay matched 42 exact requests, configurations
+and judgments, 19 upstream files and nine projections. It validated 101
+results and 99 failures. Engineering verification made zero model launches.
