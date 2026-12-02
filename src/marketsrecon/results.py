@@ -15,7 +15,7 @@ name fields and identifiers and do not echo client text.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import Field, dataclass, field, fields, is_dataclass
 from datetime import datetime
 from functools import lru_cache
 import hashlib
@@ -28,6 +28,7 @@ import unicodedata
 
 from marketsrecon.confidence import CHECKER_FAIL_REASONS, CHECKER_UNCONFIRMED_CAP, effective_call_language, score_band
 from marketsrecon.normalize import normalize_firm
+from marketsrecon.schemas import QualifierProposal
 from marketsrecon.taxonomy import Taxonomy, load_taxonomy
 
 SCHEMA_VERSION = "1.0"
@@ -163,6 +164,7 @@ DecisionKind = Literal[
     "assembly_shared_evidence_failed",
     "assembly_sibling_tripwire",
     "reconcile_exact_merge",
+    "reconcile_exact_distinct",
     "reconcile_exact_precedence",
     "reconcile_exact_unresolved",
     "reconcile_near_leaf_merge",
@@ -220,6 +222,7 @@ _ROLES_BY_KIND: dict[str, frozenset[str]] = {
     "assembly_shared_evidence_failed": frozenset({"kept_unresolved"}),
     "assembly_sibling_tripwire": frozenset({"kept"}),
     "reconcile_exact_merge": frozenset({"winner", "merged"}),
+    "reconcile_exact_distinct": frozenset({"kept"}),
     "reconcile_exact_precedence": frozenset({"winner", "superseded"}),
     "reconcile_exact_unresolved": frozenset({"kept_unresolved"}),
     "reconcile_near_leaf_merge": frozenset({"winner", "merged"}),
@@ -241,6 +244,7 @@ _RULES_BY_KIND: dict[str, frozenset[str]] = {
 }
 _VERDICTS_BY_KIND: dict[str, frozenset[str]] = {
     "reconcile_exact_merge": frozenset({"same_claim", "distinct_claims"}),
+    "reconcile_exact_distinct": frozenset({"distinct_claims"}),
     "reconcile_exact_precedence": frozenset({"same_claim", "distinct_claims"}),
     "reconcile_exact_unresolved": frozenset({"same_claim", "distinct_claims", "needs_human"}),
     "reconcile_near_leaf_merge": frozenset({"same_claim"}),
@@ -347,6 +351,9 @@ REVIEW_REASONS: dict[str, ReasonCode] = {
                 "same source, page and evidence gave O and U on leaves of one asset class",
                 "`Sibling consistency: same source/page/evidence produced opposite O/U views ...; review required.`",
                 "assembly_sibling_tripwire"),
+        _reason("qualifier_attachment_ambiguous", "review", "assembly",
+                "a qualifier-only proposal matched more than one stance in its source",
+                "`Qualifier attachment: more than one stance matches this qualifier; review required.`"),
         _reason("shared_evidence_unranked", "review", "shared_evidence",
                 "the shared-evidence verdict failed or was invalid, so every call was kept",
                 "`Shared evidence: this passage also supports ...; the calls could not be ranked (...); all kept for review.`",
@@ -422,6 +429,8 @@ FAILURE_REASON_CODES = frozenset(
         "taxonomy_no_match",
         "quote_not_found",
         "quote_not_found_visual",
+        "qualifier_quote_not_found",
+        "qualifier_unattached",
         "visual_locator_missing",
         "evidence_check_failed",
         "delta_below_materiality",
@@ -450,11 +459,11 @@ FAILURE_STAGES: dict[str, str] = {
     **{code: "validation" for code in (
         "taxonomy_no_match", "quote_not_found", "quote_not_found_visual", "visual_locator_missing",
         "evidence_check_failed", "delta_below_materiality", "checker_sign_mismatch",
-        "checker_not_forward_looking", "checker_asset_mismatch", "checker_error",
+        "checker_not_forward_looking", "checker_asset_mismatch", "checker_error", "qualifier_quote_not_found",
     )},
     **{code: "assembly" for code in (
         "arbitrated_out", "unresolved_conflict", "duplicate_same_view", "duplicate_cross_leaf",
-        "implied_challenges_stated", "source_metadata_missing",
+        "implied_challenges_stated", "source_metadata_missing", "qualifier_unattached",
     )},
     "shared_evidence_weaker_fit": "shared_evidence",
     "json_parse_error": "extraction",
@@ -465,7 +474,7 @@ FAILURE_STAGES: dict[str, str] = {
     "near_leaf_merged": "near_leaf",
     "near_leaf_superseded": "near_leaf",
 }
-_CHUNK_FAILURES = frozenset({"json_parse_error", "engine_error"})
+_CHUNK_FAILURES = frozenset({"json_parse_error", "engine_error", "qualifier_quote_not_found", "qualifier_unattached"})
 _DOCUMENT_FAILURES = frozenset({"ingest_error", "checker_error"})
 # Hard validation failures happen before a validated call exists.
 _NO_CALL_FAILURES = frozenset(
@@ -593,6 +602,9 @@ class Candidate:
     processing_id: ProcessingId
     model_record: ModelRecordRef | None
     visual_verifier_record: ModelRecordRef | None
+    scope: str | None = field(default=None, metadata={"omit_if_none": True})
+    horizon: str | None = field(default=None, metadata={"omit_if_none": True})
+    qualifiers: tuple[QualifierProposal, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -622,6 +634,22 @@ class CharSpan:
 
     start: Offset
     end: Offset
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedQualifier:
+    """Verbatim limit found in the current material for a proposed leaf and view."""
+
+    kind: str
+    quote: str
+    document_version_id: DocumentVersionId
+    chunk: ChunkRef
+    evidence_origin: EvidenceOrigin
+    sub_asset_class: str
+    view: View
+    physical_page: Page | None = field(default=None, metadata={"omit_if_none": True})
+    char_span: CharSpan | None = field(default=None, metadata={"omit_if_none": True})
+    target_candidate_id: CandidateId | None = field(default=None, metadata={"omit_if_none": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -823,6 +851,9 @@ class AuthoritativeResult:
     lineage: Lineage
     decision_ref: DecisionRef | None
     display: ResultDisplay
+    scope: str | None = field(default=None, metadata={"omit_if_none": True})
+    horizon: str | None = field(default=None, metadata={"omit_if_none": True})
+    qualifiers: tuple[ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -850,6 +881,8 @@ class Failure:
     decision_id: DecisionId | None
     message: str
     checker_strength: EvidenceStrength | None
+    qualifiers: tuple[ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
+    rejected_qualifier: QualifierProposal | None = field(default=None, metadata={"omit_if_none": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -872,6 +905,7 @@ class ResultsFile:
     decisions: tuple[Decision, ...]
     results: tuple[AuthoritativeResult, ...]
     failures: tuple[Failure, ...]
+    validated_qualifiers: tuple[ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 # --------------------------------------------------------------------------- #
@@ -882,8 +916,15 @@ class ResultsFile:
 def to_plain(value: Any) -> Any:
     """Dataclasses to dicts and tuples to lists, recursively."""
     if is_dataclass(value):
-        return {item.name: to_plain(getattr(value, item.name)) for item in fields(value)
-                if not item.metadata.get("omit_if_none") or getattr(value, item.name) is not None}
+        record = {}
+        for item in fields(value):
+            entry = getattr(value, item.name)
+            if item.metadata.get("omit_if_none") and entry is None:
+                continue
+            if item.metadata.get("omit_if_empty") and not entry:
+                continue
+            record[item.name] = to_plain(entry)
+        return record
     if isinstance(value, tuple):
         return [to_plain(item) for item in value]
     if isinstance(value, dict):
@@ -949,12 +990,15 @@ def _decode_record(record_type: type, payload: Any, path: str) -> Any:
     unknown = sorted(set(payload) - set(names))
     if unknown:
         raise ResultsValidationError([f"{path}: unknown field {name}" for name in unknown])
-    missing = [item.name for item in record_fields
-               if item.name not in payload and not item.metadata.get("omit_if_none")]
+    missing = [item.name for item in record_fields if item.name not in payload and not _optional_field(item)]
     if missing:
         raise ResultsValidationError([f"{path}: missing field {name}" for name in missing])
     return record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
                           for name in names if name in payload})
+
+
+def _optional_field(item: Field[Any]) -> bool:
+    return bool(item.metadata.get("omit_if_none") or item.metadata.get("omit_if_empty"))
 
 
 def _decode_value(hint: Any, value: Any, path: str) -> Any:
@@ -1054,7 +1098,7 @@ def results_json_schema() -> dict[str, Any]:
                     "type": "object",
                     "additionalProperties": False,
                     "required": sorted(item.name for item in record_fields
-                                       if not item.metadata.get("omit_if_none")),
+                                       if not _optional_field(item)),
                     "properties": {field: schema_for(hints[field]) for field in sorted(names)},
                 }
             return {"$ref": f"#/$defs/{name}"}
@@ -1233,6 +1277,9 @@ def result_version(
             "lineage": [lineage.primary_call_id, lineage.contributing_call_ids, lineage.displaced_call_ids, lineage.decision_ids],
             "passages": [_passage_fingerprint(passages[item]) for item in result.passage_ids if item in passages],
             "calls": [_call_fingerprint(calls[item], candidates) for item in lineage.contributing_call_ids if item in calls],
+            **({"scope": result.scope} if result.scope is not None else {}),
+            **({"horizon": result.horizon} if result.horizon is not None else {}),
+            **({"qualifiers": sorted(result.qualifiers, key=_canonical)} if result.qualifiers else {}),
         },
     )
 
@@ -1266,6 +1313,8 @@ def _call_fingerprint(call: ValidatedCall, candidates: dict[str, Candidate]) -> 
         candidate.taxonomy_match, candidate.call_language, candidate.conflict, candidate.basis,
         candidate.delta_value, candidate.delta_unit, candidate.region_specific,
     ]
+    if candidate is not None and (candidate.scope is not None or candidate.horizon is not None):
+        facts.append([candidate.scope, candidate.horizon])
     return [
         call.call_id, call.confidence, call.band, call.review_status, call.effective_call_language,
         call.read_quality_ok, call.evidence_degraded, call.visual_unverified_by_text, list(call.score_caps), facts,
@@ -1782,6 +1831,10 @@ def _decision_problems(results: ResultsFile, context: _Context, taxonomy: Taxono
             problems.append(f"{name}: a near-leaf merge has one view; conflicting views are a supersede")
         if decision.kind == "reconcile_exact_merge" and len({m.view for m in decision.members}) != 1:
             problems.append(f"{name}: an exact merge has one view")
+        if decision.kind == "reconcile_exact_distinct" and (
+            len(decision.members) < 2 or len({(m.sub_asset_class, m.view) for m in decision.members}) != 1
+        ):
+            problems.append(f"{name}: an exact distinct decision has at least two members with one leaf and view")
         if decision.kind in ("reconcile_exact_precedence", "reconcile_near_leaf_supersede") and len({m.view for m in decision.members}) < 2:
             problems.append(f"{name}: a supersede needs conflicting views")
         if decision.kind in ("assembly_same_view", "reconcile_exact_merge", "reconcile_near_leaf_merge"):

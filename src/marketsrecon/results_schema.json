@@ -85,6 +85,16 @@
         "firm_key": {
           "type": "string"
         },
+        "horizon": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lineage": {
           "$ref": "#/$defs/Lineage"
         },
@@ -96,6 +106,12 @@
           "items": {
             "pattern": "^pas_[0-9a-f]{32}$",
             "type": "string"
+          },
+          "type": "array"
+        },
+        "qualifiers": {
+          "items": {
+            "$ref": "#/$defs/ValidatedQualifier"
           },
           "type": "array"
         },
@@ -134,6 +150,16 @@
             "strong_review"
           ],
           "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "sub_asset_class": {
           "type": "string"
@@ -278,6 +304,16 @@
           },
           "type": "array"
         },
+        "horizon": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "locator_text": {
           "type": "string"
         },
@@ -299,6 +335,12 @@
           "pattern": "^prc_[0-9a-f]{32}$",
           "type": "string"
         },
+        "qualifiers": {
+          "items": {
+            "$ref": "#/$defs/QualifierProposal"
+          },
+          "type": "array"
+        },
         "reasoning": {
           "type": "string"
         },
@@ -307,6 +349,16 @@
         },
         "region_specific": {
           "type": "boolean"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "sub_asset_class": {
           "type": "string"
@@ -562,6 +614,7 @@
             "assembly_shared_evidence_failed",
             "assembly_sibling_tripwire",
             "reconcile_exact_merge",
+            "reconcile_exact_distinct",
             "reconcile_exact_precedence",
             "reconcile_exact_unresolved",
             "reconcile_near_leaf_merge",
@@ -977,8 +1030,24 @@
           "minimum": 0,
           "type": "integer"
         },
+        "qualifiers": {
+          "items": {
+            "$ref": "#/$defs/ValidatedQualifier"
+          },
+          "type": "array"
+        },
         "reason_code": {
           "type": "string"
+        },
+        "rejected_qualifier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QualifierProposal"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "related_result_id": {
           "anyOf": [
@@ -1390,6 +1459,22 @@
       ],
       "type": "object"
     },
+    "QualifierProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "quote"
+      ],
+      "type": "object"
+    },
     "Resolution": {
       "additionalProperties": false,
       "properties": {
@@ -1521,6 +1606,12 @@
         "validated_calls": {
           "items": {
             "$ref": "#/$defs/ValidatedCall"
+          },
+          "type": "array"
+        },
+        "validated_qualifiers": {
+          "items": {
+            "$ref": "#/$defs/ValidatedQualifier"
           },
           "type": "array"
         }
@@ -1712,6 +1803,85 @@
         "review_status",
         "score_caps",
         "visual_unverified_by_text"
+      ],
+      "type": "object"
+    },
+    "ValidatedQualifier": {
+      "additionalProperties": false,
+      "properties": {
+        "char_span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CharSpan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chunk": {
+          "$ref": "#/$defs/ChunkRef"
+        },
+        "document_version_id": {
+          "pattern": "^doc_[0-9a-f]{32}$",
+          "type": "string"
+        },
+        "evidence_origin": {
+          "enum": [
+            "markdown",
+            "pdf"
+          ],
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "physical_page": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quote": {
+          "type": "string"
+        },
+        "sub_asset_class": {
+          "type": "string"
+        },
+        "target_candidate_id": {
+          "anyOf": [
+            {
+              "pattern": "^can_[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "view": {
+          "enum": [
+            "O",
+            "N",
+            "U",
+            "UNCERTAIN"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "chunk",
+        "document_version_id",
+        "evidence_origin",
+        "kind",
+        "quote",
+        "sub_asset_class",
+        "view"
       ],
       "type": "object"
     }

@@ -50,6 +50,32 @@ class SchemaError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class QualifierProposal:
+    """A model-proposed limit and its claimed verbatim wording."""
+
+    kind: str
+    quote: str
+
+
+@dataclass(frozen=True, slots=True)
+class QualifierOnly:
+    """Limits on a previously recorded stance with no new stance evidence."""
+
+    sub_asset_class: str
+    view: str
+    qualifiers: tuple[QualifierProposal, ...]
+
+    @classmethod
+    def from_mapping(cls, value: dict[str, Any]) -> QualifierOnly:
+        if not isinstance(value, dict) or set(value) != {"sub_asset_class", "view", "qualifiers"}:
+            raise SchemaError("qualifier_only items require sub_asset_class, view and qualifiers")
+        qualifiers = _qualifier_proposals(value)
+        if not qualifiers:
+            raise SchemaError("qualifier_only items require at least one qualifier")
+        return cls(_require_text(value, "sub_asset_class"), _require_choice(value, "view", VALID_VIEWS), qualifiers)
+
+
+@dataclass(frozen=True, slots=True)
 class CandidateCall:
     """One model-proposed allocation call before deterministic validation.
 
@@ -97,6 +123,9 @@ class CandidateCall:
     region_specific: bool = field(default=False, repr=False, compare=False, metadata={"record": False})
     _parsed_locator: str | None = field(default=None, repr=False, compare=False, metadata={"record": False})
     paragraph_chunk: bool = field(default=False, repr=False, compare=False, metadata={"record": False})
+    scope: str | None = field(default=None, metadata={"record_if_nonempty": True})
+    horizon: str | None = field(default=None, metadata={"record_if_nonempty": True})
+    qualifiers: tuple[QualifierProposal, ...] = field(default=(), metadata={"record_if_nonempty": True})
 
     def __post_init__(self) -> None:
         # The model-visible locator is parsed exactly once at intake. These
@@ -127,7 +156,9 @@ class CandidateCall:
         return " ... ".join(self.evidence_spans)
 
     @classmethod
-    def from_mapping(cls, value: dict[str, Any]) -> "CandidateCall":
+    def from_mapping(cls, value: dict[str, Any], *, include_qualifiers: bool = True) -> "CandidateCall":
+        if not isinstance(value, dict):
+            raise SchemaError("each candidate must be a JSON object")
         missing = [field for field in REQUIRED_CANDIDATE_FIELDS if field not in value]
         if missing:
             raise SchemaError(f"candidate missing required fields: {', '.join(missing)}")
@@ -150,6 +181,9 @@ class CandidateCall:
             basis=basis,
             delta_value=delta_value,
             delta_unit=delta_unit,
+            scope=_require_text(value, "scope") if include_qualifiers and "scope" in value else None,
+            horizon=_require_text(value, "horizon") if include_qualifiers and "horizon" in value else None,
+            qualifiers=_qualifier_proposals(value) if include_qualifiers else (),
         )
         return candidate
 
@@ -181,6 +215,10 @@ class CandidateCall:
                 if self.basis == "forecast_delta"
                 else {}
             ),
+            **({"scope": self.scope} if self.scope is not None else {}),
+            **({"horizon": self.horizon} if self.horizon is not None else {}),
+            **({"qualifiers": [{"kind": item.kind, "quote": item.quote} for item in self.qualifiers]}
+               if self.qualifiers else {}),
         }
 
 
@@ -261,6 +299,18 @@ def _require_text(value: dict[str, Any], field: str) -> str:
     if not isinstance(item, str) or item.strip() == "":
         raise SchemaError(f"{field} must be a non-empty string")
     return item
+
+
+def _qualifier_proposals(value: dict[str, Any]) -> tuple[QualifierProposal, ...]:
+    items = value.get("qualifiers", [])
+    if not isinstance(items, list):
+        raise SchemaError("qualifiers must be a list")
+    proposals: list[QualifierProposal] = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"kind", "quote"}:
+            raise SchemaError("each qualifier requires kind and quote")
+        proposals.append(QualifierProposal(_require_text(item, "kind"), _require_text(item, "quote")))
+    return tuple(proposals)
 
 
 def _require_spans(value: dict[str, Any], field: str) -> tuple[str, ...]:

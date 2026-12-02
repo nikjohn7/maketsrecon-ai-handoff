@@ -56,6 +56,7 @@ from marketsrecon.engine_settings import extract_json, resolve_engine_settings
 
 from marketsrecon.resources import PROMPTS_DIR
 ANALYZE_PROMPT = PROMPTS_DIR / "analyze_chunk.md"
+QUALIFIER_ANALYZE_PROMPT = PROMPTS_DIR / "analyze_qualifiers.md"
 BRAIN_PROMPT = PROMPTS_DIR / "brain.md"
 CONVENTIONS_FILE = PROMPTS_DIR / "conventions.md"
 CHECK_PROMPT = PROMPTS_DIR / "check_candidates.md"
@@ -1260,6 +1261,11 @@ def build_parser() -> argparse.ArgumentParser:
         "read as a PDF; any other URL takes the HTML path.",
     )
     parser.add_argument("--run-id", required=True)
+    parser.add_argument(
+        "--qualifier-experiment",
+        action="store_true",
+        help="use the experimental extraction prompt and qualifier output contract",
+    )
     # Defaults below are the model matrix (revamp 2026-10-23); a bare
     # `python -m marketsrecon.run --run-id X --sources ...` resolves to it fully.
     parser.add_argument("--engine", choices=("claude", "codex"), default="codex")
@@ -1472,6 +1478,7 @@ def main() -> int:
         evidence_effort=evidence_effort,
         text_layout=args.text_layout,
         out_root=args.out_root,
+        **({"analyze_prompt": QUALIFIER_ANALYZE_PROMPT} if args.qualifier_experiment else {}),
     )
     kept = len(result.output_rows)
     failed = len(result.failures) + len(chunk_failures)

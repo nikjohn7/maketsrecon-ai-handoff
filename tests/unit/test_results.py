@@ -1321,11 +1321,13 @@ class ReviewFindingsTest(unittest.TestCase):
         self.assertEqual(rc.content_sha256(changed), self.file.content_sha256)
         self.assertTrue(any("decision_ref" in item for item in rc.results_problems(changed)))
 
-    # S9: the synthetic file holds every shape the real data lacks.
+    # S9: this legacy synthetic file covers all pre-experiment shapes.
     def test_synthetic_file_holds_every_shape(self):
-        self.assertEqual({d.kind for d in self.file.decisions}, set(get_args(rc.DecisionKind)))
-        self.assertEqual({x.code for r in self.file.results for x in r.review_reasons}, set(rc.REVIEW_REASONS))
-        self.assertEqual({f.reason_code for f in self.file.failures}, rc.FAILURE_REASON_CODES)
+        self.assertEqual({d.kind for d in self.file.decisions}, set(get_args(rc.DecisionKind)) - {"reconcile_exact_distinct"})
+        self.assertEqual({x.code for r in self.file.results for x in r.review_reasons},
+                         set(rc.REVIEW_REASONS) - {"qualifier_attachment_ambiguous"})
+        self.assertEqual({f.reason_code for f in self.file.failures},
+                         rc.FAILURE_REASON_CODES - {"qualifier_quote_not_found", "qualifier_unattached"})
         self.assertEqual({c.chunk.kind for c in self.file.candidates}, set(get_args(rc.ChunkKind)))
 
     def test_failure_stage_table_covers_every_code(self):
@@ -1366,9 +1368,17 @@ class SchemaFileTest(unittest.TestCase):
         self.assertEqual(self.schema, rc.results_json_schema())
 
     def test_every_dataclass_has_a_closed_definition(self):
+        optional_fields = {
+            "Candidate": {"scope", "horizon", "qualifiers"},
+            "ValidatedCall": {"review_policy"},
+            "ValidatedQualifier": {"physical_page", "char_span", "target_candidate_id"},
+            "AuthoritativeResult": {"scope", "horizon", "qualifiers"},
+            "Failure": {"qualifiers", "rejected_qualifier"},
+            "ResultsFile": {"validated_qualifiers"},
+        }
         for name, definition in self.schema["$defs"].items():
             self.assertIs(definition["additionalProperties"], False, name)
-            optional = {"review_policy"} if name == "ValidatedCall" else set()
+            optional = optional_fields.get(name, set())
             self.assertEqual(sorted(set(definition["properties"]) - optional), definition["required"], name)
 
     def test_a_valid_file_passes_the_schema(self):

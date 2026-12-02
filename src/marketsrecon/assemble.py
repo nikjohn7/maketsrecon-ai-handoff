@@ -165,11 +165,12 @@ _ASSEMBLE_REASON_CODES = frozenset(
         "duplicate_cross_leaf",
         "implied_challenges_stated",
         "source_metadata_missing",
+        "qualifier_unattached",
         REASON_WEAKER_FIT,
     }
 )
 _RUN_REASON_CODES = frozenset(
-    {"json_parse_error", "engine_error", "checker_error", "ingest_error"}
+    {"json_parse_error", "engine_error", "checker_error", "ingest_error", "qualifier_quote_not_found"}
 )
 # Emitted by the post-run firm-reconcile stage (src/reconcile.py) and folded into
 # the run's failure files at the combine step. Registered here so the mapping
@@ -249,6 +250,14 @@ CLIENT_FAILURE_LABELS: dict[str, tuple[str, str]] = {
         "The exact supporting text couldn't be found in the document, so the "
         "call was dropped rather than kept unverified. A human can check the "
         "cited page.",
+    ),
+    "qualifier_quote_not_found": (
+        "Qualifier wording could not be verified",
+        "The exact wording of this proposed limit could not be found in the current material.",
+    ),
+    "qualifier_unattached": (
+        "Qualifier has no matching call",
+        "The verified limit could not be linked to a retained call from the same source.",
     ),
     "evidence_check_failed": (
         "Evidence could not be verified",

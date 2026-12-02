@@ -1490,7 +1490,25 @@ def _coverage(q: str, c: str, producer: str, note: str = "") -> tuple[str, str, 
     return q, c, producer, note
 
 
+_QUALIFIER_RECORD_FIELDS = (
+    "kind", "quote", "document_version_id", "chunk.chunk_id", "chunk.kind", "chunk.pages",
+    "chunk.char_start", "chunk.char_end", "evidence_origin", "sub_asset_class", "view",
+    "physical_page", "char_span.start", "char_span.end", "target_candidate_id",
+)
+
+
 FIELD_COVERAGE: dict[str, tuple[str, str, str, str]] = {
+    **{f"Candidate.{name}": _coverage(UNRECOVERABLE, UNRECOVERABLE, "experimental extraction")
+       for name in ("scope", "horizon", "qualifiers.kind", "qualifiers.quote")},
+    **{f"AuthoritativeResult.{name}": _coverage(UNRECOVERABLE, UNRECOVERABLE, "reconciliation")
+       for name in ("scope", "horizon")},
+    **{f"{record}.{name}": _coverage(UNRECOVERABLE, UNRECOVERABLE, producer)
+       for record, producer in (("ValidatedQualifier", "validation"),
+                                ("AuthoritativeResult.qualifiers", "reconciliation"),
+                                ("Failure.qualifiers", "failing stage"))
+       for name in _QUALIFIER_RECORD_FIELDS},
+    **{f"Failure.rejected_qualifier.{name}": _coverage(UNRECOVERABLE, UNRECOVERABLE, "validation")
+       for name in ("kind", "quote")},
     "ResultsFile.schema_version": _coverage(DERIVED, DERIVED, "results file writer"),
     "ResultsFile.id_scheme": _coverage(DERIVED, DERIVED, "results file writer"),
     "ResultsFile.content_sha256": _coverage(UNRECOVERABLE, DERIVED, "results file writer", "qv3 lacks the candidates and calls it covers"),

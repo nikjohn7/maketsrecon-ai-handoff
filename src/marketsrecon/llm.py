@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from marketsrecon.engine_settings import extract_json
 from marketsrecon.llm_watchdog import claude_result, run_cli, streaming_command
-from marketsrecon.schemas import CandidateCall, CheckVerdict, SchemaError
+from marketsrecon.schemas import CandidateCall, CheckVerdict, QualifierOnly, SchemaError
 from marketsrecon import provenance
 from marketsrecon.recording import (
     SCHEMA_VERSION, RecordingContext, RecordingError, content_hash, jsonable,
@@ -105,6 +105,7 @@ class LLMCallResult:
     engine: str
     attempts: int
     record_paths: tuple[Path, ...] = ()
+    qualifier_only: tuple[QualifierOnly, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +134,7 @@ def call(
     runner: Runner | None = None,
     template_vars: dict[str, Any] | None = None,
     context: RecordingContext | None = None,
+    qualifier_mode: bool = False,
 ) -> LLMCallResult:
     """Call one engine with fresh subprocess context and parse candidate JSON.
 
@@ -157,11 +159,13 @@ def call(
         max_repair_attempts=max_repair_attempts,
         runner=runner,
         template_vars=template_vars,
-        parser=parse_response,
+        parser=parse_qualifier_response if qualifier_mode else parse_response,
         context=context,
     )
     candidates, summary = result.payload
-    return LLMCallResult(candidates, summary, result.raw_response, engine, result.attempts, result.record_paths)
+    qualifier_only = _parse_qualifier_only(json.loads(extract_json(result.raw_response))) if qualifier_mode else ()
+    return LLMCallResult(candidates, summary, result.raw_response, engine, result.attempts, result.record_paths,
+                         qualifier_only)
 
 
 def call_parsed(
@@ -446,6 +450,14 @@ def _provider_output(engine: str, stdout: str, *, require_claude_result: bool = 
 
 
 def parse_response(raw_response: str) -> tuple[list[CandidateCall], str]:
+    return _parse_response(raw_response, qualifier_mode=False)
+
+
+def parse_qualifier_response(raw_response: str) -> tuple[list[CandidateCall], str]:
+    return _parse_response(raw_response, qualifier_mode=True)
+
+
+def _parse_response(raw_response: str, *, qualifier_mode: bool) -> tuple[list[CandidateCall], str]:
     payload = json.loads(extract_json(raw_response))
     if not isinstance(payload, dict):
         raise ValueError("LLM response must be a JSON object")
@@ -455,7 +467,16 @@ def parse_response(raw_response: str) -> tuple[list[CandidateCall], str]:
     summary = payload.get("summary", "")
     if not isinstance(summary, str):
         raise ValueError("LLM summary must be a string")
-    return [CandidateCall.from_mapping(item) for item in candidates_raw], summary
+    if qualifier_mode:
+        _parse_qualifier_only(payload)
+    return [CandidateCall.from_mapping(item, include_qualifiers=qualifier_mode) for item in candidates_raw], summary
+
+
+def _parse_qualifier_only(payload: dict[str, Any]) -> tuple[QualifierOnly, ...]:
+    qualifier_only = payload.get("qualifier_only", [])
+    if not isinstance(qualifier_only, list):
+        raise SchemaError("qualifier_only must be a list")
+    return tuple(QualifierOnly.from_mapping(item) for item in qualifier_only)
 
 
 def parse_verdicts(raw_response: str) -> list[CheckVerdict]:
