@@ -27,14 +27,16 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-02: [Task 21](tasks/21-30k-text-chunking.md) compared the
-  mixed-provider 30,000-character treatment with the saved 8,000-character
-  baseline. Review flags rose from 25 to 32, so production kept the
-  8,000-character default.
+- 2026-12-02: [Task 22](tasks/22-30k-evidence-selection.md) completed the
+  paired 30,000-character evidence trial. The treatment had zero avoidable
+  flag savings, one fewer supported row and one lost high-priority anchor.
+  It failed the quality gates and the evidence rule stays experimental.
 - 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) selected
-  fixed-width extraction after the blinded ten-source comparison. Fixed
-  width produced 121 source-supported final rows versus 102 with
-  whole-document extraction. Task 20 also added a progress-aware CLI watchdog.
+  fixed-width extraction after 121 source-supported final rows versus 102
+  with whole-document extraction in a blinded ten-source comparison. It added
+  a progress-aware CLI watchdog. [Task 21](tasks/21-30k-text-chunking.md) kept
+  the 8,000-character default after flags rose from 25 on the saved baseline
+  to 32 on the mixed-provider 30,000-character arm.
 - 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) completed the
   paired extraction comparison on two documents. The paragraph arm had one
   more supported final row and one more unresolved row, with no confirmed
@@ -62,8 +64,12 @@ dashboard and deployment are future milestones.
   failures, and published 102 final calls with cross-boundary merge lineage
   in a validated results file. Unit and qv3 gates passed with zero live calls.
 - 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
-- 2026-11-28: The output guide records the adopted view codes and definitions for Basis and Checker doubt. The export retains cited pages marked as lacking text verification and omits Stance doubt on `UNCERTAIN`.
-- 2026-11-27: Task 14 adopted conventions v1.6 and made `UNCERTAIN` alone informational. No-model replay reduced review flags from 48.9% to 24.8% on the six-document set. Six client decisions remain unresolved.
+- 2026-11-28: The output guide records the adopted view codes and definitions
+  for Basis and Checker doubt. The export retains cited pages marked as
+  lacking text verification and omits Stance doubt on `UNCERTAIN`. Task 14
+  adopted conventions v1.6 on 2026-11-27 and made `UNCERTAIN` alone
+  informational. No-model replay reduced review flags from 48.9% to 24.8% on
+  the six-document set. Six client decisions remain unresolved.
 
 ## Next / Open
 
