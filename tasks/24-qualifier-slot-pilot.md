@@ -18,6 +18,8 @@ lock. Keep the approval, frozen inputs, launch journals, source excerpts and
 judgments in the private external controls area. If the exact frozen scope
 would exceed the authorization, stop before dispatch and ask the user.
 
+Task 24 live approval SHA-256 `869602049641943d49e046350039d574c6dd2170faf018bbbccb1c686593bd29`.
+
 | Stage | Model and effort |
 | --- | --- |
 | Extraction | GPT-6.2 Sol high |
@@ -96,6 +98,72 @@ near-leaf judgment kept all members in three clusters separate. The treatment
 judgment covered four clusters and merged one other pair. No shared-evidence
 or near-leaf decision touched the traced call lineages. This trace used zero
 model launches.
+
+## Held-out draw and source-only reference
+
+The pinned Task 21 sizing archive and the Task 18 and 20–23 selected-source
+metadata leave 75 eligible documents after exclusions. The draw excludes
+21 normalized firms. Among 2,243 eligible two-firm pairs that fit the
+launch screen, it prefers multipart documents, then documents with selected
+PDF pages, then uses the seeded pair hash. The original source-list order
+determines run order. Opaque source `962a6b25621c82aa` supplies two text parts
+and two PDF analyses. `819be42fda1c8f46` supplies two text parts and three
+PDF analyses. The identical scope in each arm uses 11 of 32 physical pages.
+
+Nine extraction requests and up to two initial checker calls give 11
+initial calls per arm. The planning screen allows 12 conditional calls and
+two repairs per arm. The dispatch ceilings are 25 per arm and 100 total.
+The Task 23 per-provider, per-stage and per-request repair guards also apply.
+Both prompts pass all nine initial and capped-ledger payload probes. The
+maximal synthetic escaped-repair probes exceed the inherited context limit.
+The launcher screens the actual repair payload before reserving a launch.
+
+The owner-only destination is
+`/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task24/20261203-qualifier-slot-pilot-v1`.
+Before any live marker or result directory existed, a source-only reader
+closed 56 anchors, 34 on the first document and 22 on the second. The
+reference records 72 material limits and 269 evidence entries. Verification
+checked the pinned snapshots and page images, the locked taxonomy, the
+required anchor elements, all cited Markdown offsets and allowed physical
+page scope. The reference remains private.
+
+| Owner-only artifact | SHA-256 |
+| --- | --- |
+| `reference/source-inputs.json` | `4ea1f0930c7e7a3ee1bbe826157a2f231277d5b874c673ad79831e761055ffb3` |
+| `reference/source-only-anchors.json` | `16d2c7d5b842506b22f967567a94eca1e767a02e00829478d7b8cb93a2c1f3ca` |
+| `scope.json` | `fff03c8535b4e80df8ade1926a234eb2e557cf07cee8ea24202d471630f727c8` |
+| `sources.csv` | `af57a85109ab616d19ea99b3eddee11bdf9fb042e212ef09a5d9d93bab1c7b72` |
+
+Launcher SHA-256 `dc219dd8d962666d4d41f69a2287c89506c798b949c570d092272c320d4ec582`.
+Scorer SHA-256 `a467846794ff63988c537eb67d579a0bf9768967963e11359f392d3ccd7c689d`.
+The launch plan pins both prompts, the product implementation, the scorer,
+the stage matrix and the original guard scripts. Live page images must match
+the sealed review images byte for byte.
+
+The blinded reader groups equivalent claims by exact leaf, view and
+substantive scope, horizon and limits. Match rows one to one within each
+repeat pair. An anchor is captured when a supported row retains its asset
+scope and direction. A complete capture retains its required horizon and
+every separately sealed limit on the same row. Count unflagged rows that a
+reader links to an anchor but finds missing a required element. Lock row
+labels and matching groups before revealing arms or counting flags.
+
+## Runtime behavior
+
+The qualifier prompt is available through `--qualifier-experiment`. A
+same-view group with explicit scope or horizon differences reaches the
+existing exact-scope judgment. A distinct verdict preserves the rows and
+their existing review status. The shared-evidence and cross-leaf gates still
+apply. Qualifiers follow retained evidence through reconciliation. The
+checker still sees its original ledger rendering, and the authoritative
+results file holds the structured qualifier evidence and locations.
+
+PDF qualifier verification searches the text layer of eligible physical
+pages. It prefers a candidate's cited page when the exact wording repeats.
+Image-only wording, visual line wrapping and scrambled text can prevent an
+exact match and produce a qualifier failure without changing the call.
+Eight selected pages have an archived scrambled-text flag. This affects
+the interpretation of PDF qualifier rejection counts.
 
 ## Completion evidence
 
