@@ -10,10 +10,12 @@ processing writes typed diagnostics, and reconciliation owns final calls,
 lineage and review status in validated `<batch>/reconciled/results.json`.
 Exports and summaries consume those authoritative results. Text extraction
 defaults to fixed 8,000-character chunks. The paragraph and whole-document
-layouts are selectable. `--qualifier-experiment` adds a separate extraction
-prompt that carries validated qualifier quotes, scope and horizon into
-authoritative results. Assembly requires current-chunk evidence for prose
-calls. The production checker uses the candidate quote and extraction
+layouts are selectable. The experimental `--qualifier-experiment` prompt
+carries validated qualifier quotes, scope and horizon into authoritative
+results. PDF qualifiers use token-preserving normalization and can fall
+back to verbatim verification on a single visible page. Single-run prompt
+comparisons remain exploratory. Assembly requires current-chunk evidence
+for prose calls. The production checker uses the candidate quote and extraction
 ledger. The optional `--checker-context`
 adds a nearby quote window or directs the checker to the cited PDF page when
 the extracted text is unreliable. When a visual claim depends on an image the
@@ -29,11 +31,12 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-03: [Task 24](tasks/24-qualifier-slot-pilot.md) completed the
-  63-launch qualifier pilot. Each qualifier run retained every sealed
-  element for 20 anchors, compared with 15 in each revised-prompt run.
-  Anchor and flag variability leaves the overall effect unresolved. All
-  four later-part qualifier proposals failed PDF quote verification.
+- 2026-12-03: [Task 25](tasks/25-pilot-noise-and-qualifier-gaps.md) traced
+  most [Task 24](tasks/24-qualifier-slot-pilot.md) repeat differences to
+  extraction. Offline PDF replay recovered 13 qualifier quotes and
+  attached all four later-only proposals to their saved rows. Six quotes
+  need a live visual verdict. Independent readers agreed on 41 anchors,
+  of which 20 were missed by every pilot run.
 - 2026-12-02: [Task 23](tasks/23-30k-review-savings-trial.md) repeated the
   [Task 22](tasks/22-30k-evidence-selection.md) evidence-selection trial on
   six held-out documents. It had zero verified avoidable review savings
