@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from marketsrecon.engine_settings import extract_json
+from marketsrecon.llm_watchdog import claude_result, run_cli, streaming_command
 from marketsrecon.schemas import CandidateCall, CheckVerdict, SchemaError
 from marketsrecon import provenance
 from marketsrecon.recording import (
@@ -241,7 +242,6 @@ def call_parsed(
             }
     except (OSError, TypeError, ValueError) as exc:
         raise RecordingError(f"could not capture model-call inputs: {exc}") from exc
-    runner = runner or _default_runner
     prompt = _compose_prompt(base_prompt, inputs)
     last_error = ""
     raw_response = ""
@@ -268,10 +268,18 @@ def call_parsed(
             record["duration_seconds"] = time.monotonic() - started
             record_paths.append(write_attempt(context, record))
 
+        outbound = None
         try:
-            # Control harnesses may opt in to the declared inputs captured for
-            # this attempt. Ordinary two-argument runners remain unchanged.
-            if callable(getattr(type(runner), "run_recorded", None)):
+            if runner is None:
+                # Keep the canonical recorded request available to replay, and
+                # record the live transport separately. Piped stdin also avoids
+                # per-argument length limits for whole-document requests.
+                outbound = _transport_command(command)
+                record["transport_command"] = outbound
+                record["prompt_transport"] = "stdin"
+                completed = _default_runner(command, prompt)
+            elif callable(getattr(type(runner), "run_recorded", None)):
+                # Control harnesses can opt in to the declared attempt inputs.
                 completed = runner.run_recorded(command, prompt, dict(input_file_hashes))
             else:
                 completed = runner(command, prompt)
@@ -296,7 +304,9 @@ def call_parsed(
         record["raw_stderr"] = completed.stderr or ""
         record["exit_code"] = completed.returncode
         try:
-            raw_response, usage, provider_cost, provider_error = _provider_output(engine, completed.stdout or "")
+            raw_response, usage, provider_cost, provider_error = _provider_output(
+                engine, completed.stdout or "", require_claude_result=outbound is not None and completed.args == outbound,
+            )
         except (ValueError, TypeError, AttributeError):
             # Malformed event output still becomes a parse failure and is repairable.
             raw_response, usage, provider_cost, provider_error = completed.stdout or "", None, None, None
@@ -382,18 +392,19 @@ def _safe_provider_usage(value: Any) -> Any:
     return value
 
 
-def _provider_output(engine: str, stdout: str) -> tuple[str, Any, Any, str | None]:
+def _provider_output(engine: str, stdout: str, *, require_claude_result: bool = False) -> tuple[str, Any, Any, str | None]:
     """Unwrap CLI transport only; retain the original bytes separately in records.
 
     Plain stdout remains supported for injected runners and older CLI versions.
-    Claude's JSON result and Codex's JSONL agent_message/turn.completed events
-    are transport envelopes, not the step parser's domain JSON.
+    Claude's terminal result and Codex's agent_message/turn.completed events
+    are transport envelopes, independent of the step parser's domain JSON.
     """
-    try:
-        value = json.loads(stdout)
-    except json.JSONDecodeError:
-        value = None
-    if engine == "claude" and isinstance(value, dict) and value.get("type") == "result":
+    if engine == "claude":
+        value = claude_result(stdout)
+        if value is None:
+            if require_claude_result:
+                return "", None, None, "Claude CLI stream ended without a valid terminal result"
+            return stdout, None, None, None
         result = value.get("result", "")
         if not isinstance(result, str):
             result = json.dumps(result, ensure_ascii=False)
@@ -404,7 +415,7 @@ def _provider_output(engine: str, stdout: str) -> tuple[str, Any, Any, str | Non
         return result, value.get("usage"), cost, error
     if engine == "codex":
         events = []
-        for line in stdout.splitlines():
+        for line in stdout.split("\n"):
             if not line.strip():
                 continue
             try:
@@ -520,17 +531,16 @@ def parse_quote_visual_verification(raw_response: str) -> str:
     return judgment
 
 
+def _transport_command(command: list[str]) -> list[str]:
+    engine = command[0]
+    outbound = streaming_command(command[:-1], engine=engine)
+    if engine == "codex":
+        outbound.append("-")
+    return outbound
+
+
 def _default_runner(command: list[str], prompt: str) -> subprocess.CompletedProcess[str]:
-    # stdin must be closed: `codex exec` (and `claude -p`) treat piped stdin as
-    # extra prompt input and block waiting for EOF when the parent's stdin
-    # stays open (e.g. under an orchestrator).
-    return subprocess.run(
-        command,
-        text=True,
-        capture_output=True,
-        check=False,
-        stdin=subprocess.DEVNULL,
-    )
+    return run_cli(_transport_command(command), engine=command[0], stdin_prompt=prompt)
 
 
 def _fill_template(base_prompt: str, template_vars: dict[str, Any] | None) -> str:

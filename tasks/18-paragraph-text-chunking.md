@@ -5,15 +5,19 @@ verified on `task/18-paragraph-text-chunking`, based on the merged Task 17
 checker at `e284a00`. The user approved the frozen live comparison and
 confirmed that Claude Max usage credits are disabled. Both live arms completed
 under the approved plan. Adjudication of the final rows and protected cases
-is complete. The recommendation is to restore fixed-width text chunking
-while retaining the current evidence rules. Production still uses paragraph
-chunking.
+is complete. The comparison recommended restoring fixed-width text
+chunking with current-chunk evidence validation.
+
+**2026-12-02 follow-up.** The separate blinded
+[Task 20 comparison](20-whole-document-extraction.md) selected
+8,000-character fixed-width chunks with current-chunk quote validation.
+Paragraph chunking remains selectable.
 
 **2026-12-01 production update.** [Task 17](17-source-grounded-checker.md)
 restored the rolling-memory checker. The source-grounded passage rules below
-describe the earlier integration. Paragraph extraction, carried headings and
-previous-paragraph context remain active. Assembly still rejects unsupported
-out-of-chunk prose quotes as `quote_not_found`.
+describe the earlier integration. At that point, paragraph extraction
+retained carried headings and previous-paragraph context. Assembly rejects
+unsupported out-of-chunk prose quotes as `quote_not_found`.
 
 ## Scope
 

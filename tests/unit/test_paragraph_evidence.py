@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from marketsrecon import assemble, confidence, results
-from marketsrecon.ingest import SourceRecord
+from marketsrecon.ingest import PARAGRAPH_TEXT_LAYOUT, SourceRecord
 from marketsrecon.run import run_pipeline
 from marketsrecon.schemas import CandidateCall, SourceInfo
 from marketsrecon.source_records import parse_source_records
@@ -76,11 +76,14 @@ def test_text_call_uses_ingested_body_for_quote_and_passage_offsets(tmp_path, ch
         sources=[source], run_id="synthetic", engine="claude", model="sonnet",
         checker_engine="claude", checker_model="sonnet",
         runner=runner, out_root=tmp_path, evidence_gate=False, checker_context=checker_context,
+        text_layout=PARAGRAPH_TEXT_LAYOUT,
     )
     assert len(extraction_calls) == 2
     assert not chunk_failures
     assert [call.candidate.evidence_quote for call in result.scored_calls] == [repeated]
     assert [failure.reason_code for failure in result.failures] == ["quote_not_found"] * 2
+    manifest = (run_dir / "manifest.md").read_text(encoding="utf-8")
+    assert "- text layout: paragraph" in manifest
     records = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
     [passage] = records.passages
     chunk = records.candidates[0].chunk
