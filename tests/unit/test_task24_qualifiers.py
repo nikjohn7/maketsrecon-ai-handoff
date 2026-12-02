@@ -4,11 +4,15 @@ import json
 import subprocess
 from collections import Counter
 from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 
+import pdfplumber
+import pypdfium2
 import pytest
 
-from marketsrecon import ingest, reconcile, results, run
+from marketsrecon import ingest, pdfinventory, reconcile, results, run
 from marketsrecon.recording import RecordingContext
 from marketsrecon.schemas import CandidateCall
 
@@ -51,7 +55,7 @@ def _identified(candidate, inputs):
 def pipeline(tmp_path):
     def execute(
         sources, extraction, *, run_id="qualifiers", treatment=True, scope=None, near=None,
-        winner=None, rejected_stance=None,
+        winner=None, rejected_stance=None, visual=None,
     ):
         captured = {}
 
@@ -59,13 +63,18 @@ def pipeline(tmp_path):
             inputs = json.loads(prompt.rsplit(MACHINE_INPUTS, 1)[1])
             if "chunk_id" in inputs:
                 stage = "extraction"
-                first_chunk = inputs["chunk_id"].startswith("char:0-")
-                candidates, later = extraction[inputs["source_id"], first_chunk]
+                chunk = inputs["chunk_id"]
+                key = chunk if chunk.startswith("pdf:") else chunk.startswith("char:0-")
+                candidates, later = extraction[inputs["source_id"], key]
                 payload = {
                     "summary": "Outlook for the positions described here.",
                     "candidates": [_identified(candidate, inputs) for candidate in candidates],
                     "qualifier_only": later,
                 }
+            elif "evidence_quote" in inputs:
+                stage = "visual"
+                assert visual is not None
+                payload = {"judgment": visual(inputs)}
             elif "native_source_path" in inputs:
                 stage = "checker"
                 payload = {"verdicts": [
@@ -405,3 +414,108 @@ def test_pdf_qualifier_prefers_cited_page_and_rejects_out_of_range(tmp_path, mon
     [failure] = failed
     assert failure.reason_code == "qualifier_quote_not_found"
     assert failure.rejected_qualifier.quote == other
+
+
+@pytest.mark.parametrize(
+    ("proposed", "page_text", "earlier_page_text", "page_verdicts", "verified_page", "visual_pages"),
+    [
+        ("Limit increases to two percent.", "Limit increas-\nes to two\npercent.", "", {}, 3, []),
+        ("Use investment-grade assets only.", "Use investment-\ngrade assets only.", "", {}, 3, []),
+        ("Hold only short maturity bonds.", "Hold only Other column\nshort maturity bonds.", "",
+         {3: "present_verbatim"}, 3, [2, 3]),
+        ("Start with the first sleeve.", "", "", {3: "present_verbatim"}, 3, [2, 3]),
+        ("Use existing holdings only.", "", "Use existing holdings only.", {}, None, [2, 3]),
+        ("Raise the limit.", "We do not raise the limit.", "", {3: "present_paraphrase"}, None, [2, 3]),
+        ("Cap the position at 1 percent.", "Cap the position at 11 percent.", "", {}, None, [2, 3]),
+        ("Hold only … maturity bonds.", "Hold only short maturity bonds.", "", {}, None, []),
+        ("1%", "Hold 1%–2% for reserves.", "", {3: "present_verbatim"}, None, [2]),
+        ("1%", "The limit is -\n1%.", "", {3: "present_verbatim"}, None, [2]),
+        ("Cap at 102 percent.", "Cap at 10² percent.", "", {}, None, [2, 3]),
+        ("grade", "Use investment-\ngrade assets.", "", {3: "present_verbatim"}, None, [2]),
+        ("1", "The limit is 1 percent.", "", {3: "present_verbatim"}, None, [2]),
+        ("1.0", "Use 1.0 percentage points.", "", {3: "present_verbatim"}, None, [2]),
+        ("1", "Limit exposure to 1 000 units.", "", {3: "present_verbatim"}, None, [2]),
+        ("1%", "The sleeve accounts for 1%ish.", "", {3: "present_verbatim"}, None, [2]),
+        ("1%", "Hold 1% through 2% for reserves.", "", {3: "present_verbatim"}, None, [2]),
+        ("2%", "Hold 1% up to 2% for reserves.", "", {3: "present_verbatim"}, None, [2]),
+        ("Start with the first sleeve.", "", "", {3: "runner_missing"}, None, [2, 3]),
+    ],
+    ids=["wrap", "compound", "scrambled", "image-only", "wrong-page", "paraphrase", "absent", "ellipsis",
+         "range-prefix", "wrapped-sign", "exponent", "partial-compound", "dropped-unit",
+         "dropped-unit-words", "digit-group", "unit-prefix", "range-through", "range-up-to", "runner-error"],
+)
+def test_pdf_later_qualifiers_require_verbatim_evidence_on_a_requested_page(
+    tmp_path, monkeypatch, pipeline, proposed, page_text, earlier_page_text, page_verdicts,
+    verified_page, visual_pages,
+):
+    stance = "We are overweight US equities."
+    source = _source(tmp_path, "outlook", stance)
+    pdf = tmp_path / "outlook.pdf"
+    fixture = Path(__file__).parents[1] / "fixtures/printed_page.pdf"
+    with pypdfium2.PdfDocument(fixture) as original, pypdfium2.PdfDocument.new() as paired:
+        for _ in range(3):
+            paired.import_pages(original, [0])
+        paired.save(pdf)
+    source = replace(source, pdf_path=pdf)
+    layers = [earlier_page_text, "Notes for an adjacent allocation.", page_text]
+    monkeypatch.setattr(run, "_pdf_page_texts", lambda _: layers)
+    monkeypatch.setattr(
+        ingest, "_extract_pdf_text", lambda *args, **kwargs: ("\n\n".join(layers), len(layers), (3,), (), ""),
+    )
+    monkeypatch.setattr(
+        pdfinventory, "inventory_selection",
+        lambda *args: SimpleNamespace(selected_pages=(2, 3), shadow_addition_pages=()),
+    )
+
+    attempted = []
+
+    def visual(inputs):
+        page = int(inputs["locator"].removeprefix("p."))
+        attempted.append((page, inputs))
+        verdict = page_verdicts.get(page, "absent")
+        if verdict == "runner_missing":
+            raise FileNotFoundError("Synthetic runner missing")
+        return verdict
+
+    extraction = {("outlook", True): ([_candidate(stance)], []),
+                  ("outlook", "pdf:p2-3"): ([], [_later(proposed)])}
+    data, _, _ = pipeline([source], extraction, visual=visual)
+    assert [page for page, _ in attempted] == visual_pages
+    record_dir = tmp_path / "runs/work/qualifiers/model-records"
+    records = [json.loads(path.read_text(encoding="utf-8")) for path in record_dir.glob("attempt-*.json")]
+    visual_records = {record["inputs"]["locator"]: record
+                      for record in records if record["stage"] == "visual_verifier"}
+    assert set(visual_records) == {f"p.{page}" for page in visual_pages}
+    for page, request in attempted:
+        assert request["evidence_quote"] == proposed
+        assert request["sub_asset_class"] == LEAF and request["view"] == "O"
+        projection = Path(request["native_source_path"])
+        assert projection.parent.name == "qualifier-pages"
+        with pdfplumber.open(projection) as projected:
+            assert len(projected.pages) == 3
+            assert [p.page_number for p in projected.pages if p.extract_text().strip()] == [page]
+        record = visual_records[f"p.{page}"]
+        assert (record["source_id"], record["chunk_id"]) == (source.source_id, "pdf:p2-3")
+        assert record["visual_pdf"]["requested_pages"] == [page]
+        assert record["input_file_hashes"] == {
+            str(projection): sha256(projection.read_bytes()).hexdigest(),
+            str(tmp_path / "runs/work/qualifiers/outlook/outlook.pdf"): sha256(pdf.read_bytes()).hexdigest(),
+        }
+    [row] = data.results
+    if verified_page is None:
+        assert not row.qualifiers and not data.validated_qualifiers
+        [failure] = data.failures
+        assert failure.reason_code == "qualifier_quote_not_found"
+        assert failure.rejected_qualifier.quote == proposed
+    else:
+        assert not data.failures
+        [qualifier] = row.qualifiers
+        assert data.validated_qualifiers == (qualifier,)
+        assert (qualifier.quote, qualifier.evidence_origin, qualifier.physical_page) == (
+            proposed, "pdf", verified_page
+        )
+        assert qualifier.target_candidate_id is None and qualifier.char_span is None
+
+    baseline, baseline_requests, _ = pipeline([source], extraction, run_id="historical", treatment=False)
+    assert baseline_requests.keys() == {"extraction", "checker"}
+    assert not baseline.validated_qualifiers and not baseline.failures
