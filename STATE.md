@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-03_
 
 ## Current State
 
@@ -10,7 +10,9 @@ processing writes typed diagnostics, and reconciliation owns final calls,
 lineage and review status in validated `<batch>/reconciled/results.json`.
 Exports and summaries consume those authoritative results. Text extraction
 defaults to fixed 8,000-character chunks. The paragraph and whole-document
-layouts are selectable. Assembly requires current-chunk evidence for prose
+layouts are selectable. `--qualifier-experiment` adds a separate extraction
+prompt that carries validated qualifier quotes, scope and horizon into
+authoritative results. Assembly requires current-chunk evidence for prose
 calls. The production checker uses the candidate quote and extraction
 ledger. The optional `--checker-context`
 adds a nearby quote window or directs the checker to the cited PDF page when
@@ -27,6 +29,11 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-03: [Task 24](tasks/24-qualifier-slot-pilot.md) completed the
+  63-launch qualifier pilot. Each qualifier run retained every sealed
+  element for 20 anchors, compared with 15 in each revised-prompt run.
+  Anchor and flag variability leaves the overall effect unresolved. All
+  four later-part qualifier proposals failed PDF quote verification.
 - 2026-12-02: [Task 23](tasks/23-30k-review-savings-trial.md) repeated the
   [Task 22](tasks/22-30k-evidence-selection.md) evidence-selection trial on
   six held-out documents. It had zero verified avoidable review savings
@@ -37,12 +44,9 @@ dashboard and deployment are future milestones.
   with whole-document extraction in a blinded ten-source comparison. It added
   a progress-aware CLI watchdog. [Task 21](tasks/21-30k-text-chunking.md) kept
   the 8,000-character default after flags rose from 25 on the saved baseline
-  to 32 on the mixed-provider 30,000-character arm.
-- 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) completed the
-  paired extraction comparison on two documents. The paragraph arm had one
-  more supported final row and one more unresolved row, with no confirmed
-  protected boundary recovery. The comparison recommended restoring
-  fixed-width chunking while retaining current evidence rules.
+  to 32 on the mixed-provider 30,000-character arm. [Task 18](tasks/18-paragraph-text-chunking.md)
+  found one more supported and one more unresolved row on paragraph chunks,
+  with no confirmed boundary recovery on its two-document pair.
 - 2026-12-01: [Task 17](tasks/17-source-grounded-checker.md) restored the
   previous production checker and clarified the two cited-page routes.
   The comparison covered 263 fixed candidates across six documents. In the
