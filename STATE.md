@@ -13,7 +13,9 @@ defaults to fixed 8,000-character chunks. The paragraph and whole-document
 layouts are selectable. The experimental `--qualifier-experiment` prompt
 carries validated qualifier quotes, scope and horizon into authoritative
 results. PDF qualifiers use token-preserving normalization and can fall
-back to verbatim verification on a single visible page. Single-run prompt
+back to verbatim verification on a single visible page. Reconciliation's
+opt-in carries a displaced row's validated qualifiers on a recorded
+same-claim judgment when the final view matches. Single-run prompt
 comparisons remain exploratory. Assembly requires current-chunk evidence
 for prose calls. The production checker uses the candidate quote and extraction
 ledger. The optional `--checker-context`
@@ -31,12 +33,15 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-03: [Task 25](tasks/25-pilot-noise-and-qualifier-gaps.md) traced
-  most [Task 24](tasks/24-qualifier-slot-pilot.md) repeat differences to
-  extraction. Offline PDF replay recovered 13 qualifier quotes and
-  attached all four later-only proposals to their saved rows. Six quotes
-  need a live visual verdict. Independent readers agreed on 41 anchors,
-  of which 20 were missed by every pilot run.
+- 2026-12-03: [Tasks 25](tasks/25-pilot-noise-and-qualifier-gaps.md) and
+  [26](tasks/26-missed-anchor-trace.md) traced the four-arm
+  [Task 24](tasks/24-qualifier-slot-pilot.md) pilot. All arms missed 20 of
+  41 agreed anchors. Extraction or taxonomy mapping accounted for 73 of
+  80 anchor/run misses. PDF normalization recovered 13 qualifier quotes
+  and zero call quotes. All four later-only qualifiers attached in replay.
+  The saved qualifier runs had zero eligible same-claim supersessions.
+  The opt-in carry passed invented fake-runner cases and the unit, seed,
+  qv3 and corrected-control gates.
 - 2026-12-02: [Task 23](tasks/23-30k-review-savings-trial.md) repeated the
   [Task 22](tasks/22-30k-evidence-selection.md) evidence-selection trial on
   six held-out documents. It had zero verified avoidable review savings
