@@ -749,6 +749,7 @@ def run_reconcile(
     use_llm: bool = True,
     near_leaf: bool = False,
     taxonomy: Taxonomy | None = None,
+    qualifier_experiment: bool = False,
 ) -> ReconcileResult:
     """Load → group → scope gate → merge/precedence (the exact-leaf pass). When
     `near_leaf` is set, a second Phase 3 pass runs over the exact-reconciled rows
@@ -783,7 +784,8 @@ def run_reconcile(
         links = [link for source in sources for link in source.rows]
         if len(links) != len(rows):
             raise ReconcileError("source record row count does not match input CSVs")
-        tracker = Tracker(sources, processing_ref(captured, engine, model, effort, near_leaf))
+        tracker = Tracker(sources, processing_ref(captured, engine, model, effort, near_leaf),
+                          qualifier_experiment=qualifier_experiment)
         enriched = []
         for row, link in zip(rows, links, strict=True):
             try:
@@ -1803,6 +1805,8 @@ def render_summary(result: ReconcileResult, paths: list[Path]) -> str:
     lines.append("")
     for path in paths:
         lines.append(f"- {path}")
+    if result.results_tracker is not None and result.results_tracker.qualifier_experiment:
+        lines.append("- Qualifier carry-through was enabled with `--qualifier-experiment`.")
     lines.append("")
     lines.append("## Row totals")
     lines.append("")
@@ -2021,6 +2025,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="run the Phase 3 near-leaf pass over the exact-reconciled rows (opt-in; same model as the scope gate)",
     )
+    parser.add_argument(
+        "--qualifier-experiment", action="store_true",
+        help="carry validated qualifiers from superseded rows that share the winning view and claim",
+    )
     return parser
 
 
@@ -2037,6 +2045,7 @@ def main(argv: list[str] | None = None) -> int:
         effort=args.effort,
         use_llm=not args.no_llm,
         near_leaf=args.near_leaf,
+        qualifier_experiment=args.qualifier_experiment,
         context=RecordingContext(record_out_dir.name or "reconcile", record_out_dir.parent / "work" / record_out_dir.name / "model-records", "reconcile", input_files=tuple(args.outputs), upstream_lineage=tuple(str(p) for p in args.outputs)),
     )
     written = write_outputs(result, args.out_dir, args.outputs)

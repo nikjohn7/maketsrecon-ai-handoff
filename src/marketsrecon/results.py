@@ -15,6 +15,7 @@ name fields and identifiers and do not echo client text.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import Field, dataclass, field, fields, is_dataclass
 from datetime import datetime
 from functools import lru_cache
@@ -748,6 +749,18 @@ class Decision:
     token_overlap: str
     processing_id: ProcessingId
     model_record: ModelRecordRef | None
+
+
+def same_view_superseded_members(
+    decision: Decision, view: str, contributing_calls: Collection[CallId],
+) -> tuple[DecisionMember, ...]:
+    """Find same-claim losers whose winner still contributes the final view."""
+    if decision.kind != "reconcile_exact_precedence" or decision.verdict != "same_claim":
+        return ()
+    if not any(member.role == "winner" and member.view == view and member.primary_call_id in contributing_calls
+               for member in decision.members):
+        return ()
+    return tuple(member for member in decision.members if member.role == "superseded" and member.view == view)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2286,19 +2299,23 @@ def _qualifier_problems(results: ResultsFile, context: _Context) -> list[str]:
         attached = set(result.qualifiers)
         if len(attached) != len(result.qualifiers):
             problems.append(f"{name}: repeated qualifier")
-        eligible = set()
-        for cid in result.lineage.contributing_call_ids:
-            call = context.calls.get(cid)
-            candidate = context.candidates.get(call.candidate_id) if call else None
-            if candidate is None:
-                continue
-            key = (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
-            eligible.update(q for q in by_stance.get(key, ()) if _qualifier_matches(q, candidate))
+        contributing = result.lineage.contributing_call_ids
+        eligible = _qualifiers_for_calls(contributing, by_stance, context)
+        carried = set()
         if attached - eligible:
+            displaced = set(result.lineage.displaced_call_ids)
+            same_view_losers = (
+                call_id
+                for did in result.lineage.decision_ids if did in context.decisions
+                for member in same_view_superseded_members(context.decisions[did], result.view, contributing)
+                for call_id in member.call_ids if call_id in displaced
+            )
+            carried = {q for q in _qualifiers_for_calls(same_view_losers, by_stance, context) if q.view == result.view}
+        if attached - eligible - carried:
             problems.append(f"{name}: qualifier is unregistered or does not match its retained stance lineage")
         if eligible - attached:
             problems.append(f"{name}: validated qualifier missing from a matching retained stance")
-        accounted.update(attached & eligible)
+        accounted.update(attached & (eligible | carried))
 
     validated_proposals = {(q.target_candidate_id, QualifierProposal(q.kind, q.quote)) for q in registry}
     for candidate in results.candidates:
@@ -2324,6 +2341,17 @@ def _qualifier_problems(results: ResultsFile, context: _Context) -> list[str]:
             if membership and decision.decision_id not in result.lineage.decision_ids:
                 problems.append(f"result {result.result_id}: missing exact distinct decision in lineage")
     return problems
+
+
+def _qualifiers_for_calls(call_ids, by_stance, context: _Context) -> set[ValidatedQualifier]:
+    qualifiers = set()
+    for call_id in call_ids:
+        call = context.calls.get(call_id)
+        candidate = context.candidates.get(call.candidate_id) if call else None
+        if candidate is not None:
+            key = (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
+            qualifiers.update(q for q in by_stance.get(key, ()) if _qualifier_matches(q, candidate))
+    return qualifiers
 
 
 def _qualifier_matches(qualifier: ValidatedQualifier, candidate: Candidate) -> bool:

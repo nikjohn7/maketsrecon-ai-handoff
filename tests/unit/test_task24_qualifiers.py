@@ -55,7 +55,7 @@ def _identified(candidate, inputs):
 def pipeline(tmp_path):
     def execute(
         sources, extraction, *, run_id="qualifiers", treatment=True, scope=None, near=None,
-        winner=None, rejected_stance=None, visual=None,
+        winner=None, rejected_stance=None, visual=None, reconcile_qualifiers=False,
     ):
         captured = {}
 
@@ -118,6 +118,7 @@ def pipeline(tmp_path):
         reconciled = reconcile.run_reconcile(
             paths, runner=fake_runner, near_leaf=near is not None,
             context=RecordingContext(run_id, out_dir / "model-records", "reconcile"),
+            qualifier_experiment=reconcile_qualifiers,
         )
         reconcile.write_outputs(reconciled, out_dir, paths)
         published = results.load_results((out_dir / "results.json").read_text(encoding="utf-8"))
@@ -305,6 +306,79 @@ def test_duplicate_unions_survive_assembly_exact_and_near_leaf(tmp_path, pipelin
     }
 
 
+@pytest.mark.parametrize(
+    ("experiment", "verdict", "near_view", "carries"),
+    [
+        (False, "same_claim", None, False),
+        (True, "distinct_claims", None, False),
+        (True, "same_claim", None, True),
+        (True, "same_claim", "O", True),
+        (True, "same_claim", "U", False),
+    ],
+)
+def test_qualifiers_from_exact_precedence_follow_the_same_claim_and_view(
+    tmp_path, pipeline, experiment, verdict, near_view, carries,
+):
+    leaf = "AI"
+    older = "We hold AI equities overweight in this allocation."
+    older_repeat = "We maintain our overweight position in AI equities."
+    current = "We currently hold an overweight in AI equities."
+    opposite = "We hold AI equities underweight for this period."
+    limits = ("Hold listed shares only.", "Use cash instruments only.")
+    opposite_limit = "Apply the underweight to the core book only."
+    sources = [
+        _source(tmp_path, "older", "\n\n".join(("Published 1 January 2026", older, older_repeat, *limits))),
+        _source(tmp_path, "opposite", f"Published 1 January 2026\n\n{opposite}\n\n{opposite_limit}"),
+        _source(tmp_path, "current", f"Published 2 January 2026\n\n{current}"),
+    ]
+    extraction = {
+        ("older", True): ([_candidate(quote, leaf=leaf, qualifiers=[_qualifier(limit)])
+                           for quote, limit in zip((older, older_repeat), limits, strict=True)], []),
+        ("opposite", True): ([_candidate(opposite, leaf=leaf, view="U", qualifiers=[_qualifier(opposite_limit)])], []),
+        ("current", True): ([_candidate(current, leaf=leaf)], []),
+    }
+
+    def near(cluster):
+        [related] = [row for row in cluster["rows"] if row["leaf"] != leaf]
+        return [{
+            "member_row_ids": [row["row_id"] for row in cluster["rows"]], "primary_row_id": related["row_id"],
+            "relationship": "same_claim", "canonical_leaf": leaf, "reason": "The same allocation.",
+        }]
+
+    if near_view is not None:
+        related = "Our technology position implements our adopted view on AI."
+        sources.append(_source(tmp_path, "related", related))
+        extraction["related", True] = ([_candidate(related, leaf="IT/Tech/Telecomms (inc. AI)", view=near_view)], [])
+
+    data, _, _ = pipeline(sources, extraction, scope=lambda _: verdict,
+                          near=near if near_view else None, reconcile_qualifiers=experiment)
+    summary = tmp_path / "runs/qualifiers/reconciled/reconcile-summary.md"
+    assert ("`--qualifier-experiment`" in summary.read_text(encoding="utf-8")) == experiment
+    [row] = data.results
+    assert row.view == (near_view or "O")
+    assert {item.quote for item in row.qualifiers} == (set(limits) if carries else set())
+    [decision] = [d for d in data.decisions if d.kind == "reconcile_exact_precedence"]
+    assert decision.verdict == verdict
+    dropped_calls = {cid for member in decision.members if member.role == "superseded" for cid in member.call_ids}
+    assert dropped_calls <= set(row.lineage.displaced_call_ids)
+    assert dropped_calls.isdisjoint(row.lineage.contributing_call_ids)
+    failures = [f for f in data.failures if f.reason_code == "superseded_by_reconcile"]
+    assert len(failures) == 2
+    assert all(f.related_result_id == row.result_id and not f.evidence_retained for f in failures)
+    assert {f.view: {q.quote for q in f.qualifiers} for f in failures} == {
+        "O": set() if carries else set(limits), "U": {opposite_limit},
+    }
+    if carries:
+        with pytest.raises(results.ResultsValidationError, match="missing from every final result and failure row"):
+            results.validate_results(_with_result_qualifiers(data, ()))
+
+    invalid_quote = limits[0] if verdict == "distinct_claims" or near_view == "U" else opposite_limit
+    invalid = next(q for q in data.validated_qualifiers if q.quote == invalid_quote)
+    changed = _with_result_qualifiers(data, (*row.qualifiers, invalid))
+    with pytest.raises(results.ResultsValidationError, match="does not match its retained stance lineage"):
+        results.validate_results(changed)
+
+
 def test_conflict_arbitration_and_checker_ledger_are_preserved(tmp_path, pipeline):
     overweight = "We initially held US equities overweight."
     underweight = "Our current US equity allocation is now underweight."
@@ -370,6 +444,18 @@ def test_weak_commentary_cannot_supply_a_stance(tmp_path, pipeline):
     }
 
 
+def _with_result_qualifiers(data, qualifiers):
+    [row] = data.results
+    changed_row = replace(row, qualifiers=qualifiers)
+    version = results.result_version(
+        changed_row, {item.passage_id: item for item in data.passages},
+        {item.call_id: item for item in data.validated_calls},
+        {item.candidate_id: item for item in data.candidates},
+    )
+    changed = replace(data, results=(replace(changed_row, result_version=version),))
+    return replace(changed, content_sha256=results.content_sha256(changed))
+
+
 def test_dropping_validated_qualifier_fails_after_rehash(tmp_path, pipeline):
     stance = "We are overweight US equities."
     limit = "Add exposure only through existing mandates."
@@ -381,17 +467,8 @@ def test_dropping_validated_qualifier_fails_after_rehash(tmp_path, pipeline):
     [row] = data.results
     [qualifier] = row.qualifiers
     assert qualifier in data.validated_qualifiers
-    dropped = replace(row, qualifiers=())
-    version = results.result_version(
-        dropped, {item.passage_id: item for item in data.passages},
-        {item.call_id: item for item in data.validated_calls},
-        {item.candidate_id: item for item in data.candidates},
-    )
-    changed = replace(data, results=(replace(dropped, result_version=version),))
-    changed = replace(changed, content_sha256=results.content_sha256(changed))
-
     with pytest.raises(results.ResultsValidationError, match="qualifier"):
-        results.validate_results(changed)
+        results.validate_results(_with_result_qualifiers(data, ()))
 
 
 def test_pdf_qualifier_prefers_cited_page_and_rejects_out_of_range(tmp_path, monkeypatch):

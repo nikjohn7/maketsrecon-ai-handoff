@@ -38,9 +38,11 @@ def _reason(code: str, decision: str) -> rc.ReviewReason:
 
 
 class Tracker:
-    def __init__(self, sources: list[SourceRecords], processing: tuple[rc.ProcessingRef, ...]):
+    def __init__(self, sources: list[SourceRecords], processing: tuple[rc.ProcessingRef, ...], *,
+                 qualifier_experiment: bool = False):
         self.sources = sources
         self.processing = processing
+        self.qualifier_experiment = qualifier_experiment
         self.calls = {c.call_id: c for s in sources for c in s.validated_calls}
         self.candidates = {c.candidate_id: c for s in sources for c in s.candidates}
         self.passages = {p.passage_id: p for s in sources for p in s.passages}
@@ -190,6 +192,11 @@ class Tracker:
     def finish(self, rows, tracks, label: str) -> rc.ResultsFile:
         decision_map = {d.decision_id: d for d in self.decisions}
         processing = tuple({p.processing_id: p for s in self.sources for p in s.processing}.values()) + self.processing
+        superseded_qualifiers = {}
+        if self.qualifier_experiment:
+            superseded_qualifiers = {cid: qualifiers for f, cid, _, qualifiers in self.failures
+                                     if f.reason_code == "superseded_by_reconcile" and qualifiers}
+        carried = set()
         all_results = []
         for ordinal, (row, track) in enumerate(zip(rows, tracks, strict=True)):
             primary = self.calls[track.primary]
@@ -197,6 +204,15 @@ class Tracker:
             passages = tuple(self.calls[cid].passage_id for cid in track.contributing)
             decisions = tuple(_unique(track.decisions))
             reasons = tuple(_unique(track.reasons))
+            qualifiers = list(track.qualifiers)
+            if superseded_qualifiers:
+                # Wait for the final view because the near-leaf pass can change it.
+                for did in decisions:
+                    for member in rc.same_view_superseded_members(decision_map[did], row.view, track.contributing):
+                        for qualifier in superseded_qualifiers.get(member.primary_call_id, ()):
+                            if qualifier.view == row.view:
+                                qualifiers.append(qualifier)
+                                carried.add((member.primary_call_id, qualifier))
             unresolved = tuple(did for did in decisions if decision_map[did].kind in rc.UNRESOLVED_DECISION_KINDS
                                and any(set(track.contributing) & set(member.call_ids)
                                        for member in decision_map[did].members))
@@ -216,7 +232,7 @@ class Tracker:
                                    tuple(p.processing_id for p in processing)), decision_ref=None,
                 display=rc.ResultDisplay(*(row.raw.get(key, "") for key in ("Date", "Source", "URL", "Reasoning",
                     "Verbatim Evidence", "Locator", "Reviewer Notes", "Full Commentary"))),
-                scope=candidate.scope, horizon=candidate.horizon, qualifiers=tuple(_unique(track.qualifiers)),
+                scope=candidate.scope, horizon=candidate.horizon, qualifiers=tuple(_unique(qualifiers)),
             )
             result = replace(result, result_version=rc.result_version(result, self.passages, self.calls, self.candidates))
             all_results.append(result)
@@ -239,7 +255,7 @@ class Tracker:
                 view=f.view, document_version_id=document.document_version_id, chunk_id="", candidate_id=candidate.candidate_id,
                 call_id=cid, related_result_id=related[cid].result_id if cid in related else None,
                 evidence_retained=cid in retained, decision_id=decision, message=f.notes, checker_strength=None,
-                qualifiers=qualifiers,
+                qualifiers=tuple(q for q in qualifiers if (cid, q) not in carried),
             ))
         documents = tuple(d for s in self.sources for d in s.documents)
         data = rc.ResultsFile("1.0", "content-sha256-v1", "0" * 64,
