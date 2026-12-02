@@ -1367,6 +1367,21 @@
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         },
+        "text_layout": {
+          "anyOf": [
+            {
+              "enum": [
+                "fixed_width",
+                "paragraph",
+                "whole_document"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "working_tree_clean": {
           "anyOf": [
             {

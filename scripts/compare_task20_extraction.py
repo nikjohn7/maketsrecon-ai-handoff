@@ -335,6 +335,8 @@ def load_plan(root, plan_sha):
 
 def verify_plan(root, plan_sha, *, full=True):
     value = load_plan(root, plan_sha)
+    require(version("pypdfium2") == value["policy"]["pdf_implementation_version"],
+            "pypdfium2 version differs from the frozen plan")
     pins = (value["input_files"] if full else {}) | value["comparison_files"] | value["tool_sha256"]
     for row in value["selected_sources"]:
         for route in ("markdown", "pdf"):

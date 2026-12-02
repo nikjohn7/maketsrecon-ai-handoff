@@ -30,7 +30,8 @@ dashboard and deployment are future milestones.
 - 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) selected
   fixed-width extraction after the blinded ten-source comparison. Fixed
   width produced 121 source-supported final rows versus 102 with
-  whole-document extraction. Task 20 also added a progress-aware CLI watchdog.
+  whole-document extraction. Task 20 also added a progress-aware CLI watchdog,
+  layout-aware processing references and a shared comparison dispatch lock.
 - 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) completed the
   paired extraction comparison on two documents. The paragraph arm had one
   more supported final row and one more unresolved row, with no confirmed
@@ -48,8 +49,9 @@ dashboard and deployment are future milestones.
   Manifest SHA-256 `59ecaed9745426a72a00ec814eac68675747503d24b879a27ee3f01eda6a6dbd`.
   Sampling SHA-256 `bbca662834438726b265fb40dcccbabcf3ab75673c0aaaebf8c265777956210c`.
   Reproduce the frozen bundle from `5d4a8dffb4d8cc3f1953b51a294fc941b324af58`.
-  Paired-PDF ingest logs production selections, shadow additions and visual
-  request scope. Task 16 deferred the 25% raster-area and phrase-coverage
+  The paired-PDF ingest sidecar records production selections and shadow
+  additions; visual attempts log their request scope. Task 16 deferred the
+  25% raster-area and phrase-coverage
   alternatives. An October holdout page contained a stance cue absent from
   Markdown. [Task 16](tasks/16-pdf-inventory-coverage.md) records the other
   pins, sample design and checks.

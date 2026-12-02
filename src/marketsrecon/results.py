@@ -512,6 +512,9 @@ class ProcessingRef:
     taxonomy_sha256: Sha256
     prompt_sha256: dict[str, Sha256]
     model_settings: tuple[ModelSetting, ...]
+    text_layout: Literal["fixed_width", "paragraph", "whole_document"] | None = field(
+        default=None, metadata={"omit_if_none": True}
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1192,6 +1195,7 @@ def failure_id(
 def processing_id(
     stage: str, code_commit: str, working_tree_clean: bool | None, implementation_sha256: str,
     taxonomy_sha256: str, prompt_sha256: dict[str, str], model_settings: Iterable[ModelSetting],
+    text_layout: str | None = None,
 ) -> str:
     return _hash(
         "prc",
@@ -1203,6 +1207,7 @@ def processing_id(
             "taxonomy": taxonomy_sha256,
             "prompts": prompt_sha256,
             "models": sorted(_canonical(item) for item in model_settings),
+            **({"text_layout": text_layout} if text_layout is not None else {}),
         },
     )
 
@@ -1565,7 +1570,7 @@ def _batch_problems(results: ResultsFile, context: _Context) -> list[str]:
     for ref in results.processing:
         expected = processing_id(
             ref.stage, ref.code_commit, ref.working_tree_clean, ref.implementation_sha256,
-            ref.taxonomy_sha256, ref.prompt_sha256, ref.model_settings,
+            ref.taxonomy_sha256, ref.prompt_sha256, ref.model_settings, ref.text_layout,
         )
         if ref.processing_id != expected:
             problems.append(f"processing {ref.processing_id}: id does not match its content")

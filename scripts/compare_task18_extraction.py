@@ -511,13 +511,17 @@ def write_authorization(root, plan_sha, user_text, credits_text):
 
 @contextmanager
 def dispatch_lock(root):
-    path = root.parent / ".task18-dispatch.lock"
+    path = Path("/tmp") / f"marketsrecon-comparison-{os.getuid()}.lock"
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "r+") as lock:
+        info = os.fstat(lock.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1,
+                "comparison dispatch lock has unsafe ownership or permissions")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise RecordingError("a Task 18 dispatch owns the private lock") from error
+            raise RecordingError("another comparison dispatch owns the lock") from error
         yield
 
 

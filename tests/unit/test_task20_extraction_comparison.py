@@ -11,6 +11,7 @@ from scripts import compare_task20_extraction as task
 from scripts import task20_adjudication as review
 from scripts import task20_sizing as sizing
 from scripts.recorded_control import digest
+from marketsrecon import results as rc
 
 
 def test_argv_has_no_prompt_and_preserves_scoped_read():
@@ -88,6 +89,35 @@ def test_plan_drift_is_rejected_before_dispatch(tmp_path):
         task.load_plan(tmp_path, original)
 
 
+@pytest.mark.parametrize("full", [True, False])
+def test_pdf_library_version_drift_is_rejected(tmp_path, monkeypatch, full):
+    monkeypatch.setattr(task, "load_plan", lambda *_: {"policy": {"pdf_implementation_version": "1.0"}})
+    monkeypatch.setattr(task, "version", lambda _: "2.0")
+    with pytest.raises(task.prior.ComparisonError, match="pypdfium2 version"):
+        task.verify_plan(tmp_path, "plan-sha", full=full)
+
+
+def test_dispatch_lock_contends_across_task_roots(tmp_path, monkeypatch):
+    real_path = Path
+    monkeypatch.setattr(task.prior, "Path", lambda value: tmp_path if value == "/tmp" else real_path(value))
+    with task.prior.dispatch_lock(tmp_path / "task18" / "run"):
+        with pytest.raises(task.prior.RecordingError, match="another comparison"):
+            with task.prior.dispatch_lock(tmp_path / "elsewhere" / "task20" / "run"):
+                pass
+    with task.prior.dispatch_lock(tmp_path / "elsewhere" / "task20" / "run"):
+        pass
+
+
+def test_legacy_processing_reference_keeps_its_id_and_wire_shape():
+    args = ("extraction", "unknown", None, "a" * 64, "b" * 64, {}, ())
+    legacy = rc.ProcessingRef(rc.processing_id(*args), *args)
+    wire = rc.to_plain(legacy)
+    assert "text_layout" not in wire
+    decoded = rc.decode(rc.ProcessingRef, wire)
+    assert decoded == legacy
+    assert decoded.processing_id == rc.processing_id(*args, decoded.text_layout)
+
+
 def streamed_result(reason, *, compacted=False):
     model = task.prior.OPUS
     rows = [
@@ -152,6 +182,7 @@ def test_blind_union_covers_all_outputs_and_requires_support_from_long_evidence(
 
     labels[key]["supporting_evidence_ids"].append(by_doc["long"])
     score = review.score_rows(mapping, {key: task_row}, labels, {"short": 500, "long": 140_000})
+    assert score["counts"][fixed]["supported_above_60000_chars"] == 1
     assert score["counts"][whole]["supported_above_60000_chars"] == 1
 
 

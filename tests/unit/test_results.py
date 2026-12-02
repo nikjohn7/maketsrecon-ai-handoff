@@ -1368,7 +1368,7 @@ class SchemaFileTest(unittest.TestCase):
     def test_every_dataclass_has_a_closed_definition(self):
         for name, definition in self.schema["$defs"].items():
             self.assertIs(definition["additionalProperties"], False, name)
-            optional = {"review_policy"} if name == "ValidatedCall" else set()
+            optional = {"ValidatedCall": {"review_policy"}, "ProcessingRef": {"text_layout"}}.get(name, set())
             self.assertEqual(sorted(set(definition["properties"]) - optional), definition["required"], name)
 
     def test_a_valid_file_passes_the_schema(self):
