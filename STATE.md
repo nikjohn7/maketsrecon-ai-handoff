@@ -27,10 +27,11 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-02: [Task 22](tasks/22-30k-evidence-selection.md) completed the
-  paired 30,000-character evidence trial. The treatment had zero avoidable
-  flag savings, one fewer supported row and one lost high-priority anchor.
-  It failed the quality gates and the evidence rule stays experimental.
+- 2026-12-02: [Task 23](tasks/23-30k-review-savings-trial.md) repeated the
+  [Task 22](tasks/22-30k-evidence-selection.md) evidence-selection trial on
+  six held-out documents. It had zero verified avoidable review savings
+  and lost three critical control anchors. The evidence rule stays
+  experimental.
 - 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) selected
   fixed-width extraction after 121 source-supported final rows versus 102
   with whole-document extraction in a blinded ten-source comparison. It added
