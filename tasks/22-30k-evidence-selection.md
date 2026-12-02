@@ -1,7 +1,8 @@
 # Task 22 - Evidence selection for 30,000-character extraction
 
-Offline preparation completed on 2026-12-02 AEDT. The proposed live comparison
-awaits its own recorded authorization. Local branch
+Offline preparation completed on 2026-12-02 AEDT. The user authorized the
+sealed v3 comparison. Live execution awaits a sealed source-only reference
+and fresh billing verification. Local branch
 `task/22-30k-evidence-selection` is stacked on Task 21 commit `69e6a172`
 because Task 20 is still pending integration.
 
@@ -76,14 +77,24 @@ The owner-only destination is
 | `approval-packet.md` | `092369401a4938be5f91e495ea1df068e39e670a4b11ff34fafe8dc56d5769f9` |
 | `sources.csv` | `f3a4288b03238d668acb9d7833290a9b0e4ff5677bc68b1a253c53b07f2cd69e` |
 
-The packet requests US$0 incremental spend on the existing first-party
-subscriptions with both usage-credit features disabled. A live run requires
-separate recorded approval of this exact digest, ordered inputs, private
-destination, provider settings and caps. After approval, verify billing and
-the frozen runtime and confirm no concurrent live run. The planner currently
-exposes `plan` and `verify`, with tested input and cap mapping for each arm's
-dispatcher. The guarded live entry, live receipt and quality outcome are
-pending. Offline preparation made zero model and provider preflight calls.
+The recorded authorization covers the exact v3 plan and packet, the six
+ordered inputs, the private destination, and the frozen provider and stage
+settings. It allows up to 144 launches combined, up to 72 per arm with up to
+52 Codex and 20 Claude launches per arm, and up to two parser repairs per
+logical request. Stage caps also apply. The incremental spend ceiling is
+US$0. Dispatch requires both original first-party subscriptions with usage
+credits disabled, current billing checks, and confirmation that no other
+headless model run is in progress. Paid API fallback is prohibited.
+
+Task 22 live approval SHA-256 `8a202c9c41fdc94f4de46767f97cb6e30038fbd9371cec7d78f289081539d023`.
+The reviewed launcher SHA-256 is
+`053d935bff9222905a25887202e5ea45122004ad469f8242dcc5ad9bc45f4627`.
+The owner-only `user-authorization.json` binds the launcher, its supporting
+code, the exact input and packet hashes, billing policy, and launch caps.
+The launcher verifies the closed reference and fresh billing under one lock
+before creating the one-use marker. The live attempt journal and quality
+outcome are pending. Offline preparation made zero model and provider
+preflight calls.
 
 ## Blinded decision
 
@@ -151,6 +162,12 @@ env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
   and passed 17 tests. The v3 reseal changed the destination and normalized
   trailing whitespace in the planner and its test file. Verification and all
   17 targeted tests passed again against the final bytes.
+- The guarded launcher passed six synthetic tests covering both exact prompt
+  routes, approval and reference tamper, failed preflight, cap exhaustion,
+  per-attempt drift, and terminal digests. The broader targeted run passed 30
+  tests across the Task 22 launcher, plan and prompt and the Task 21 mixed
+  comparison and continuation. The launcher is independently reviewed at the
+  exact pinned SHA-256.
 - All 15 seed pins passed. The qv3 host wrapper passed 1,245 unit tests, 588
   subtests, 24 positive qv3 checks and both expected-negative fixture gates.
   It reverified 199 artifacts and 32 intake documents with zero changed file
