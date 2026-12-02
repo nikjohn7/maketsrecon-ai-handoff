@@ -1,8 +1,9 @@
 # Task 22 - Evidence selection for 30,000-character extraction
 
 Offline preparation completed on 2026-12-02 AEDT. The user authorized the
-sealed v3 comparison. Live execution awaits a sealed source-only reference
-and fresh billing verification. Local branch
+sealed v3 comparison, and the source-only reference is closed. Live
+execution awaits fresh billing verification for the corrected launcher.
+Local branch
 `task/22-30k-evidence-selection` is stacked on Task 21 commit `69e6a172`
 because Task 20 is still pending integration.
 
@@ -86,15 +87,27 @@ US$0. Dispatch requires both original first-party subscriptions with usage
 credits disabled, current billing checks, and confirmation that no other
 headless model run is in progress. Paid API fallback is prohibited.
 
-Task 22 live approval SHA-256 `8a202c9c41fdc94f4de46767f97cb6e30038fbd9371cec7d78f289081539d023`.
-The reviewed launcher SHA-256 is
-`053d935bff9222905a25887202e5ea45122004ad469f8242dcc5ad9bc45f4627`.
+Task 22 live approval SHA-256 `b47485304a3fe8d2697ab45917e0d193fddbd5a18a7352cf0646ad17e9c6a20c`.
+The corrected launcher SHA-256 is
+`91008909e66ef23182c8162d2d5a3e7e1dd2b7481ae4a516709393a763a4b71d`.
 The owner-only `user-authorization.json` binds the launcher, its supporting
 code, the exact input and packet hashes, billing policy, and launch caps.
 The launcher verifies the closed reference and fresh billing under one lock
 before creating the one-use marker. The live attempt journal and quality
 outcome are pending. Offline preparation made zero model and provider
 preflight calls.
+
+### Pre-dispatch correction
+
+Both subscription checks passed on the first invocation. A package-relative
+production pin was resolved against the checkout root and stopped execution
+before the one-use marker, with zero model launch reservations. The corrected
+launcher verifies all production pins against the package root during its
+read-only verification, before billing. The v3 inputs, runtime settings,
+closed reference and launch caps are unchanged. The original approval and
+both billing receipts are preserved with their digests under the owner-only
+`pre-marker-stop-01` directory. The canonical receipt records the same user
+authorization with the corrected launcher digest.
 
 ## Blinded decision
 
@@ -166,8 +179,9 @@ env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
   routes, approval and reference tamper, failed preflight, cap exhaustion,
   per-attempt drift, and terminal digests. The broader targeted run passed 30
   tests across the Task 22 launcher, plan and prompt and the Task 21 mixed
-  comparison and continuation. The launcher is independently reviewed at the
-  exact pinned SHA-256.
+  comparison and continuation. The package-path regression expanded the
+  focused run to 31 tests, and the corrected launcher verified all 44
+  frozen production pins before billing.
 - All 15 seed pins passed. The qv3 host wrapper passed 1,245 unit tests, 588
   subtests, 24 positive qv3 checks and both expected-negative fixture gates.
   It reverified 199 artifacts and 32 intake documents with zero changed file
