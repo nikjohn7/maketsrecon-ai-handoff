@@ -4,6 +4,23 @@ Status: Complete on 2026-12-02 (Australia/Melbourne). The blinded comparison
 selected fixed-width extraction. Production defaults to 8,000-character
 text chunks with current-chunk quote validation.
 
+Review follow-up: Processing references now reject a non-null text layout
+outside extraction in the schema, decoder and results validation. Historical
+records with an absent or null layout remain valid. Independent review found
+no blocking issues. The focused suite passed 295 tests and 154 subtests;
+the host qv3 wrapper passed 1,203 tests and 660 subtests, all 24 positive
+checks and both expected-negative checks, with 199 artifacts and 32 intake
+documents unchanged. The seed check passed all 15 pins; strict corrected-control
+replay matched 42 requests and validated 101 results and 99 failures. No model
+calls were made.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_results.py tests/unit/test_source_producer.py tests/unit/test_result_producer.py tests/unit/test_whole_document_chunks.py tests/unit/test_task20_extraction_comparison.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+```
+
 ## Text layout
 
 - Measure the captured text snapshot in characters after rendering Markdown.

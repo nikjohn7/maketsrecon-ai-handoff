@@ -184,6 +184,19 @@ class InconsistentRecordsTest(unittest.TestCase):
     def test_stale_content_hash(self):
         self._assert_problem(replace(self.file, content_sha256="0" * 64), "content_sha256", refresh=False)
 
+    def test_layout_is_only_allowed_on_extraction_processing(self):
+        base = self.file.processing[0]
+        for stage in get_args(rc.Stage):
+            for layout in (None, "fixed_width", "paragraph", "whole_document"):
+                with self.subTest(stage=stage, layout=layout):
+                    args = (stage, base.code_commit, base.working_tree_clean, base.implementation_sha256,
+                            base.taxonomy_sha256, base.prompt_sha256, base.model_settings, layout)
+                    ref = rc.ProcessingRef(rc.processing_id(*args), *args)
+                    changed = replace(self.file, processing=(*self.file.processing, ref))
+                    problems = self._problems(changed)
+                    expected = layout is not None and stage != "extraction"
+                    self.assertEqual(any("only extraction may specify" in p for p in problems), expected)
+
     def test_stale_result_version(self):
         self._assert_problem(self._with_result(self.first.result_id, result_version="ver_" + "1" * 32), "version does not match", refresh=False)
 
@@ -1373,6 +1386,23 @@ class SchemaFileTest(unittest.TestCase):
 
     def test_a_valid_file_passes_the_schema(self):
         self.assertEqual(json_schema_errors(self.schema, self.payload), [])
+
+    def test_processing_layout_stage_matches_decoder_and_schema(self):
+        base = self.payload["processing"][0]
+        for stage in get_args(rc.Stage):
+            for layout in ("absent", None, "fixed_width", "paragraph", "whole_document"):
+                with self.subTest(stage=stage, layout=layout):
+                    ref = {**base, "stage": stage}
+                    if layout != "absent":
+                        ref["text_layout"] = layout
+                    expected = stage == "extraction" or layout in (None, "absent")
+                    payload = {**self.payload, "processing": [ref]}
+                    self.assertEqual(not json_schema_errors(self.schema, payload), expected)
+                    if expected:
+                        rc.decode(rc.ProcessingRef, ref)
+                    else:
+                        with self.assertRaisesRegex(rc.ResultsValidationError, "only extraction"):
+                            rc.decode(rc.ProcessingRef, ref)
 
     def test_schema_rejects_what_the_decoder_rejects(self):
         cases = []

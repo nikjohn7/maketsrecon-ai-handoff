@@ -23,7 +23,7 @@ from marketsrecon.taxonomy import load_taxonomy
 
 _KEYWORDS = frozenset({
     "$schema", "$id", "title", "description", "$ref", "$defs", "type", "enum", "required", "properties",
-    "additionalProperties", "items", "anyOf", "pattern", "minimum", "maximum",
+    "additionalProperties", "items", "anyOf", "if", "else", "pattern", "minimum", "maximum",
 })
 _TYPES = {
     "object": lambda value: isinstance(value, dict),
@@ -55,6 +55,8 @@ def _errors(schema: dict[str, Any], value: Any, path: str, root: dict[str, Any])
     if "type" in schema and not _TYPES[schema["type"]](value):
         return [f"{path}: wrong type"]
     errors: list[str] = []
+    if "if" in schema and _errors(schema["if"], value, path, root):
+        errors.extend(_errors(schema.get("else", {}), value, path, root))
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path}: not an allowed value")
     if "pattern" in schema and isinstance(value, str):

@@ -1325,6 +1325,22 @@
     },
     "ProcessingRef": {
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "text_layout": {
+            "type": "null"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "stage": {
+            "enum": [
+              "extraction"
+            ]
+          }
+        }
+      },
       "properties": {
         "code_commit": {
           "type": "string"

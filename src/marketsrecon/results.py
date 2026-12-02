@@ -956,8 +956,11 @@ def _decode_record(record_type: type, payload: Any, path: str) -> Any:
                if item.name not in payload and not item.metadata.get("omit_if_none")]
     if missing:
         raise ResultsValidationError([f"{path}: missing field {name}" for name in missing])
-    return record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
-                          for name in names if name in payload})
+    record = record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
+                            for name in names if name in payload})
+    if record_type is ProcessingRef and record.text_layout is not None and record.stage != "extraction":
+        raise ResultsValidationError([f"{path}.text_layout: only extraction may specify a text layout"])
+    return record
 
 
 def _decode_value(hint: Any, value: Any, path: str) -> Any:
@@ -1065,6 +1068,8 @@ def results_json_schema() -> dict[str, Any]:
                 float: {"type": "number"}}[hint]
 
     root = schema_for(ResultsFile)
+    definitions["ProcessingRef"]["if"] = {"properties": {"stage": {"enum": ["extraction"]}}}
+    definitions["ProcessingRef"]["else"] = {"properties": {"text_layout": {"type": "null"}}}
     definitions["Passage"]["properties"]["page_outcome"]["description"] = (
         "A not_found outcome requires a PDF. Retained citations have match_basis unverified, "
         "pages equal to cited_pages, and empty found_pages. Uncited and legacy removed-page "
@@ -1568,6 +1573,8 @@ def _batch_problems(results: ResultsFile, context: _Context) -> list[str]:
     if any(result.decision_ref is not None for result in results.results):
         problems.append("the machine writer leaves decision_ref null: no hash covers it")
     for ref in results.processing:
+        if ref.text_layout is not None and ref.stage != "extraction":
+            problems.append(f"processing {ref.processing_id}: only extraction may specify a text layout")
         expected = processing_id(
             ref.stage, ref.code_commit, ref.working_tree_clean, ref.implementation_sha256,
             ref.taxonomy_sha256, ref.prompt_sha256, ref.model_settings, ref.text_layout,

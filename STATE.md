@@ -31,7 +31,8 @@ dashboard and deployment are future milestones.
   fixed-width extraction after the blinded ten-source comparison. Fixed
   width produced 121 source-supported final rows versus 102 with
   whole-document extraction. Task 20 also added a progress-aware CLI watchdog,
-  layout-aware processing references and a shared comparison dispatch lock.
+  extraction-only layout-aware processing references and a shared comparison
+  dispatch lock.
 - 2026-12-01: [Task 18](tasks/18-paragraph-text-chunking.md) completed the
   paired extraction comparison on two documents. The paragraph arm had one
   more supported final row and one more unresolved row, with no confirmed
