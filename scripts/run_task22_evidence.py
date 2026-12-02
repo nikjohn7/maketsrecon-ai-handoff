@@ -123,7 +123,7 @@ def verified_inputs(root, plan_sha, approval_sha, launcher_sha, reference_sha):
     reference_pins = verify_reference(root, plan, reference_sha)
     routing_path = root / frozen.ROUTING
     routing = read_private_file(routing_path, plan["artifacts"][str(routing_path)])
-    production = {str(frozen.task21.REPO / path): sha for path, sha in plan["product_files"].items()}
+    production = {str(mixed.provenance.PROJECT_ROOT / path): sha for path, sha in plan["product_files"].items()}
     fixed = (plan["artifacts"] | production | plan["tool_sha256"] | plan["comparison_files"]
              | approval_pins | reference_pins | code_pins())
     fixed[str(root / frozen.PLAN)] = plan_sha
@@ -131,6 +131,7 @@ def verified_inputs(root, plan_sha, approval_sha, launcher_sha, reference_sha):
     for row in plan["selected_sources"]:
         for kind in ("markdown", "pdf"):
             fixed[row[kind]["path"]] = row[kind]["sha256"]
+    mixed.verify_files(fixed)
     return plan, routing, fixed
 
 

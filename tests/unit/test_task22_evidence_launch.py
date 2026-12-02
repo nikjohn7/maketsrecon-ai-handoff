@@ -84,7 +84,8 @@ def trial(tmp_path, monkeypatch):
         "selected_sources": [{"source_id": src, **inputs}],
         "treatment_prompt": str(prompt), "baseline_prompt": str(frozen.evidence.BASELINE_PROMPT),
         "artifacts": {str(routing_path): routing_sha, str(rubric): runner.digest(rubric), str(prompt): runner.digest(prompt)},
-        "comparison_files": {}, "product_files": {},
+        "comparison_files": {},
+        "product_files": {"prompts/analyze_chunk.md": runner.digest(frozen.evidence.BASELINE_PROMPT)},
         "image_pins": {src: images},
         "transport": runner.transport.transport_profile({engine: Path(p) for engine, p in tools.items()}, runner.mixed.STAGES),
     }
@@ -229,6 +230,16 @@ def test_billing_failure_does_not_create_one_use_marker(trial, monkeypatch):
     with pytest.raises(runner.prior.ComparisonError, match="preflight rejection"):
         runner.live(*launch)
     assert not requests and not (root / "live").exists()
+
+
+def test_preflight_resolves_and_verifies_package_relative_production_pins(trial):
+    root, plan, _, launch, events, requests = trial
+    _, _, fixed = runner.verified_inputs(*launch)
+    assert fixed[str(frozen.evidence.BASELINE_PROMPT)] == frozen.evidence.BASELINE_SHA256
+    plan["product_files"]["prompts/analyze_chunk.md"] = "0" * 64
+    with pytest.raises(runner.prior.RecordingError, match="input hash mismatch"):
+        runner.live(*launch)
+    assert not events and not requests and not (root / "live").exists()
 
 
 def test_stage_cap_stops_before_second_launch_and_blocks_new_arm(trial, monkeypatch):
