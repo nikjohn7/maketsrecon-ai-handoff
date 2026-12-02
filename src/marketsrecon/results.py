@@ -1279,7 +1279,8 @@ def result_version(
             "calls": [_call_fingerprint(calls[item], candidates) for item in lineage.contributing_call_ids if item in calls],
             **({"scope": result.scope} if result.scope is not None else {}),
             **({"horizon": result.horizon} if result.horizon is not None else {}),
-            **({"qualifiers": sorted(result.qualifiers, key=_canonical)} if result.qualifiers else {}),
+            **({"qualifiers": sorted((to_plain(q) for q in result.qualifiers), key=_canonical)}
+               if result.qualifiers else {}),
         },
     )
 
@@ -1560,6 +1561,7 @@ def results_problems(results: ResultsFile, *, taxonomy: Taxonomy | None = None) 
     problems += _result_problems(results, context, locked)
     problems += _failure_problems(results, context)
     problems += _accounting_problems(results, context)
+    problems += _qualifier_problems(results, context)
     return problems
 
 
@@ -2199,6 +2201,135 @@ def _accounting_problems(results: ResultsFile, context: _Context) -> list[str]:
     for repeated in _duplicates(calls_held):
         problems.append(f"call {repeated}: contributes to more than one result")
     return problems
+
+
+def _qualifier_problems(results: ResultsFile, context: _Context) -> list[str]:
+    """Check source locations, lineage placement and coverage of validated limits."""
+    problems = []
+    registry = set(results.validated_qualifiers)
+    if len(registry) != len(results.validated_qualifiers):
+        problems.append("validated qualifiers: duplicate registry entry")
+    for qualifier in results.validated_qualifiers:
+        name = f"qualifier in {qualifier.document_version_id}/{qualifier.chunk.chunk_id}"
+        document = context.documents.get(qualifier.document_version_id)
+        if document is None:
+            problems.append(f"{name}: unknown document version")
+        if not qualifier.kind.strip() or not qualifier.quote.strip():
+            problems.append(f"{name}: requires nonempty kind and quote")
+        chunk, span, page = qualifier.chunk, qualifier.char_span, qualifier.physical_page
+        if qualifier.evidence_origin == "markdown":
+            if (chunk.kind != "text_chars" or chunk.pages or page is not None
+                    or span is None or chunk.char_start is None or chunk.char_end is None
+                    or not chunk.char_start <= span.start < span.end <= chunk.char_end
+                    or span.end - span.start != len(qualifier.quote)):
+                problems.append(f"{name}: Markdown qualifier needs a literal span inside its current text chunk")
+        elif (chunk.kind == "text_chars" or chunk.char_start is not None or chunk.char_end is not None
+              or span is not None or page not in chunk.pages or (document is not None and
+              (document.pdf_page_count is None or page > document.pdf_page_count))):
+            problems.append(f"{name}: PDF qualifier needs a physical page inside its presented PDF chunk")
+        if qualifier.target_candidate_id is not None:
+            candidate = context.candidates.get(qualifier.target_candidate_id)
+            proposal = QualifierProposal(qualifier.kind, qualifier.quote)
+            if (candidate is None or not _qualifier_matches(qualifier, candidate)
+                    or candidate.chunk != chunk or proposal not in candidate.qualifiers):
+                problems.append(f"{name}: direct qualifier must match its extracted candidate and proposal")
+
+    accounted = set()
+    rejected = set()
+    for failure in results.failures:
+        name = f"failure {failure.failure_id}"
+        code = failure.reason_code
+        proposal = failure.rejected_qualifier
+        if (proposal is not None) != (code == "qualifier_quote_not_found"):
+            problems.append(f"{name}: rejected qualifier belongs on a qualifier_quote_not_found failure")
+        if proposal is not None:
+            rejected.add((failure.document_version_id, failure.chunk_id, failure.sub_asset_class,
+                          failure.view, proposal))
+        if code == "qualifier_unattached" and not failure.qualifiers:
+            problems.append(f"{name}: unattached qualifier failure needs a validated qualifier")
+        if len(set(failure.qualifiers)) != len(failure.qualifiers):
+            problems.append(f"{name}: repeated qualifier")
+        match_ids = {failure.candidate_id}
+        decision = context.decisions.get(failure.decision_id)
+        if decision is not None and code == "superseded_by_reconcile":
+            for member in decision.members:
+                if member.role == "superseded" and member.primary_call_id == failure.call_id:
+                    match_ids.update(context.calls[cid].candidate_id for cid in member.call_ids if cid in context.calls)
+        for qualifier in failure.qualifiers:
+            if qualifier not in registry:
+                problems.append(f"{name}: qualifier is absent from the validated registry")
+            if code in {"duplicate_same_view", "merged_by_reconcile", "near_leaf_merged",
+                        "near_leaf_superseded", "qualifier_quote_not_found"}:
+                problems.append(f"{name}: a duplicate, merge or rejected quote cannot account for a validated qualifier")
+                continue
+            if code == "qualifier_unattached":
+                linked = ((failure.document_version_id, failure.chunk_id, failure.sub_asset_class, failure.view)
+                          == (qualifier.document_version_id, qualifier.chunk.chunk_id, qualifier.sub_asset_class, qualifier.view))
+            else:
+                linked = any(_qualifier_matches(qualifier, context.candidates[cid]) for cid in match_ids
+                             if cid in context.candidates)
+            if not linked:
+                problems.append(f"{name}: qualifier does not match the failed stance lineage")
+                continue
+            accounted.add(qualifier)
+
+    by_stance = {}
+    for qualifier in registry:
+        key = (qualifier.document_version_id, qualifier.sub_asset_class, qualifier.view)
+        by_stance.setdefault(key, set()).add(qualifier)
+    for result in results.results:
+        name = f"result {result.result_id}"
+        primary = context.calls.get(result.lineage.primary_call_id)
+        candidate = context.candidates.get(primary.candidate_id) if primary else None
+        if candidate is not None and (result.scope, result.horizon) != (candidate.scope, candidate.horizon):
+            problems.append(f"{name}: scope and horizon must match the primary candidate")
+        attached = set(result.qualifiers)
+        if len(attached) != len(result.qualifiers):
+            problems.append(f"{name}: repeated qualifier")
+        eligible = set()
+        for cid in result.lineage.contributing_call_ids:
+            call = context.calls.get(cid)
+            candidate = context.candidates.get(call.candidate_id) if call else None
+            if candidate is None:
+                continue
+            key = (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
+            eligible.update(q for q in by_stance.get(key, ()) if _qualifier_matches(q, candidate))
+        if attached - eligible:
+            problems.append(f"{name}: qualifier is unregistered or does not match its retained stance lineage")
+        if eligible - attached:
+            problems.append(f"{name}: validated qualifier missing from a matching retained stance")
+        accounted.update(attached & eligible)
+
+    validated_proposals = {(q.target_candidate_id, QualifierProposal(q.kind, q.quote)) for q in registry}
+    for candidate in results.candidates:
+        for proposal in candidate.qualifiers:
+            key = (candidate.document_version_id, candidate.chunk.chunk_id, candidate.sub_asset_class, candidate.view, proposal)
+            if (candidate.candidate_id, proposal) not in validated_proposals and key not in rejected:
+                problems.append(f"candidate {candidate.candidate_id}: qualifier proposal has no validation outcome")
+    for qualifier in results.validated_qualifiers:
+        if qualifier not in accounted:
+            problems.append(
+                f"validated qualifier in {qualifier.document_version_id}/{qualifier.chunk.chunk_id} "
+                "is missing from every final result and failure row"
+            )
+
+    for decision in results.decisions:
+        if decision.kind != "reconcile_exact_distinct":
+            continue
+        for result in results.results:
+            held = set(result.lineage.contributing_call_ids)
+            membership = sum(bool(held.intersection(member.call_ids)) for member in decision.members)
+            if membership > 1:
+                problems.append(f"result {result.result_id}: exact reconciliation kept these stances distinct")
+            if membership and decision.decision_id not in result.lineage.decision_ids:
+                problems.append(f"result {result.result_id}: missing exact distinct decision in lineage")
+    return problems
+
+
+def _qualifier_matches(qualifier: ValidatedQualifier, candidate: Candidate) -> bool:
+    return ((qualifier.document_version_id, qualifier.sub_asset_class, qualifier.view)
+            == (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
+            and qualifier.target_candidate_id in (None, candidate.candidate_id))
 
 
 # --------------------------------------------------------------------------- #

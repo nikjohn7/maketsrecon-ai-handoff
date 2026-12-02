@@ -1,0 +1,407 @@
+"""Exercise the qualifier experiment through extraction and authoritative reconciliation."""
+
+import json
+import subprocess
+from collections import Counter
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from marketsrecon import ingest, reconcile, results, run
+from marketsrecon.recording import RecordingContext
+from marketsrecon.schemas import CandidateCall
+
+
+LEAF = "US Equities"
+AMBIGUOUS = "qualifier_attachment_ambiguous"
+MACHINE_INPUTS = "## Machine-readable inputs\n"
+
+
+def _source(tmp_path, source_id, body, firm="Fixture Firm"):
+    path = tmp_path / f"{source_id}.md"
+    path.write_text(body + "\n", encoding="utf-8")
+    return ingest.SourceRecord(source_id, firm, "2026-01-01", source_id, "", "", "md", path)
+
+
+def _candidate(quote, *, leaf=LEAF, view="O", **fields):
+    return {
+        "sub_asset_raw": leaf, "sub_asset_class": leaf, "view": view, "taxonomy_match": "exact",
+        "call_language": "explicit_stance", "evidence_kind": "prose", "evidence_quote": quote,
+        "reasoning": "The position applies as stated.", "basis": "stated", **fields,
+    }
+
+
+def _qualifier(quote, kind="sizing"):
+    return {"kind": kind, "quote": quote}
+
+
+def _later(quote, *, leaf=LEAF, view="O", kind="sizing"):
+    return {"sub_asset_class": leaf, "view": view, "qualifiers": [_qualifier(quote, kind)]}
+
+
+def _identified(candidate, inputs):
+    return {
+        "source_id": inputs["source_id"], "chunk_id": inputs["chunk_id"],
+        "locator": inputs["chunk_id"], **candidate,
+    }
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    def execute(
+        sources, extraction, *, run_id="qualifiers", treatment=True, scope=None, near=None,
+        winner=None, rejected_stance=None,
+    ):
+        captured = {}
+
+        def fake_runner(command, prompt):
+            inputs = json.loads(prompt.rsplit(MACHINE_INPUTS, 1)[1])
+            if "chunk_id" in inputs:
+                stage = "extraction"
+                first_chunk = inputs["chunk_id"].startswith("char:0-")
+                candidates, later = extraction[inputs["source_id"], first_chunk]
+                payload = {
+                    "summary": "Outlook for the positions described here.",
+                    "candidates": [_identified(candidate, inputs) for candidate in candidates],
+                    "qualifier_only": later,
+                }
+            elif "native_source_path" in inputs:
+                stage = "checker"
+                payload = {"verdicts": [
+                    {
+                        "index": candidate["index"], "asset_match": "pass", "forward_looking": "pass",
+                        "supports_view": "fail" if candidate["evidence_quote"] == rejected_stance else "pass",
+                        "evidence_strength": "decisive",
+                    }
+                    for candidate in inputs["candidates"]
+                ]}
+            elif "candidates" in inputs:
+                stage = "arbiter"
+                assert winner is not None
+                [selected] = [candidate for candidate in inputs["candidates"] if candidate["view"] == winner]
+                payload = {"winning_index": selected["index"], "reasoning": "The current stance supersedes the old one."}
+            elif "clusters" in inputs:
+                stage = "near"
+                assert near is not None
+                payload = {"clusters": [
+                    {"cluster_id": cluster["cluster_id"], "groups": near(cluster)}
+                    for cluster in inputs["clusters"]
+                ]}
+            else:
+                stage = "scope"
+                assert scope is not None
+                payload = {"groups": [
+                    {"group_id": group["group_id"], "verdict": scope(group), "reason": "Claim comparison."}
+                    for group in inputs["groups"]
+                ]}
+            captured.setdefault(stage, []).append((inputs, prompt))
+            return subprocess.CompletedProcess(command, 0, json.dumps(payload), "")
+
+        _, chunk_failures, batch_dir = run.run_pipeline(
+            sources=sources, run_id=run_id, engine="claude", runner=fake_runner,
+            out_root=tmp_path / "runs", text_layout=ingest.FIXED_WIDTH_TEXT_LAYOUT, evidence_gate=False,
+            **({"analyze_prompt": run.QUALIFIER_ANALYZE_PROMPT} if treatment else {}),
+        )
+        assert len(captured["extraction"]) == len(extraction)
+        paths = [batch_dir / "output.csv"]
+        out_dir = batch_dir / "reconciled"
+        reconciled = reconcile.run_reconcile(
+            paths, runner=fake_runner, near_leaf=near is not None,
+            context=RecordingContext(run_id, out_dir / "model-records", "reconcile"),
+        )
+        reconcile.write_outputs(reconciled, out_dir, paths)
+        published = results.load_results((out_dir / "results.json").read_text(encoding="utf-8"))
+        return published, captured, chunk_failures
+
+    return execute
+
+
+@pytest.mark.parametrize(
+    ("identity", "values", "stances"),
+    [
+        ("scope", ("whole portfolio", "growth sleeve"), (
+            "We are overweight US equities in the whole portfolio.",
+            "Within the growth sleeve, we separately hold US equities overweight.",
+        )),
+        ("horizon", ("this quarter", "next twelve months"), (
+            "We are overweight US equities this quarter.",
+            "We separately favor an overweight in US equities for the next twelve months.",
+        )),
+    ],
+)
+def test_distinct_scopes_and_horizons_reach_reconciliation(tmp_path, pipeline, identity, values, stances):
+    source = _source(tmp_path, "outlook", "\n\n".join(stances))
+    candidates = [_candidate(quote, **{identity: value}) for quote, value in zip(stances, values, strict=True)]
+
+    def scope(group):
+        assert group["sub_asset_leaf"] == LEAF
+        assert {row[identity] for row in group["rows"]} == set(values)
+        assert {row["view"] for row in group["rows"]} == {"O"}
+        return "distinct_claims"
+
+    data, requests, chunk_failures = pipeline([source], {("outlook", True): (candidates, [])}, scope=scope)
+    assert not chunk_failures
+    assert len(requests["scope"]) == 1
+    assert len(data.results) == 2
+    assert {(row.sub_asset_class, row.view, getattr(row, identity)) for row in data.results} == {
+        (LEAF, "O", value) for value in values
+    }
+    passages = {passage.passage_id: passage for passage in data.passages}
+    assert {
+        getattr(row, identity): passages[row.passage_ids[0]].spans for row in data.results
+    } == dict(zip(values, ((quote,) for quote in stances), strict=True))
+    assert all(len(row.passage_ids) == 1 for row in data.results)
+
+
+def test_later_qualifier_matches_exact_source_leaf_and_view(tmp_path, pipeline):
+    portfolio = "We are overweight US equities in the total portfolio."
+    sleeve = "For the defensive sleeve, we also hold an overweight in US equities."
+    gold = "We are neutral on gold."
+    other_us = "Our US equities allocation remains overweight."
+    other_uk = "The committee holds an overweight in UK equities."
+    cap = "Size increases are capped at two percent."
+    single = "Keep this gold exposure in listed funds."
+    wrong_view = "This clause is scoped to the underweight."
+    wrong_leaf = "Cap the UK position at one percent."
+    prior_only = "The funding sleeve may supply new capital."
+    # Keep the proposed excerpts clear of the real fixed-width chunk boundary.
+    outlook = _source(
+        tmp_path, "outlook",
+        "\n\n".join((portfolio, sleeve, gold, prior_only, "Background. " * 690,
+                     cap, single, wrong_view, wrong_leaf)),
+    )
+    other = _source(tmp_path, "another-outlook", f"{other_us}\n\n{other_uk}", firm="Other Fixture Firm")
+    extraction = {
+        ("outlook", True): ([
+            _candidate(portfolio, scope="total portfolio"),
+            _candidate(sleeve, scope="defensive sleeve"),
+            _candidate(gold, leaf="Gold/Precious", view="N"),
+        ], []),
+        ("outlook", False): ([], [
+            _later(cap), _later(single, leaf="Gold/Precious", view="N", kind="instrument"),
+            _later(wrong_view, view="U"), _later(wrong_leaf, leaf="UK Equities"), _later(prior_only),
+        ]),
+        ("another-outlook", True): ([_candidate(other_us), _candidate(other_uk, leaf="UK Equities")], []),
+    }
+    data, requests, _ = pipeline([outlook, other], extraction, scope=lambda _: "distinct_claims")
+    assert len(data.results) == 5
+    assert {candidate["evidence_quote"] for payload, _ in requests["checker"] for candidate in payload["candidates"]} == {
+        portfolio, sleeve, gold, other_us, other_uk,
+    }
+    us_rows = [row for row in data.results if row.firm == outlook.firm and row.sub_asset_class == LEAF]
+    assert {row.scope for row in us_rows} == {"total portfolio", "defensive sleeve"}
+    for row in us_rows:
+        [qualifier] = row.qualifiers
+        assert qualifier.quote == cap
+        assert {reason.code for reason in row.review_reasons if reason.severity == "review"} == {AMBIGUOUS}
+    [gold_row] = [row for row in data.results if row.sub_asset_class == "Gold/Precious"]
+    assert [item.quote for item in gold_row.qualifiers] == [single]
+    assert gold_row.review_status == "none"
+    assert all(not row.qualifiers and row.review_status == "none" for row in data.results if row.firm == other.firm)
+    assert Counter(failure.reason_code for failure in data.failures) == {
+        "qualifier_unattached": 2, "qualifier_quote_not_found": 1,
+    }
+    unattached = {
+        qualifier.quote for failure in data.failures if failure.reason_code == "qualifier_unattached"
+        for qualifier in failure.qualifiers
+    }
+    assert unattached == {wrong_view, wrong_leaf}
+    [rejected] = [failure for failure in data.failures if failure.reason_code == "qualifier_quote_not_found"]
+    assert rejected.rejected_qualifier.quote == prior_only
+    snapshot = (tmp_path / "runs/work/qualifiers/outlook/snapshot.txt").read_text(encoding="utf-8")
+    documents = {document.document_version_id: document.source_id for document in data.documents}
+    assert {qualifier.quote for qualifier in data.validated_qualifiers} == {cap, single, wrong_view, wrong_leaf}
+    for qualifier in data.validated_qualifiers:
+        assert documents[qualifier.document_version_id] == outlook.source_id
+        assert qualifier.evidence_origin == "markdown"
+        span = qualifier.char_span
+        assert span.start >= ingest.HTML_CHAR_CHUNK_SIZE
+        assert snapshot[span.start:span.end] == qualifier.quote
+
+
+def test_two_scopes_survive_arbitration_of_a_conflict_in_one_scope(tmp_path, pipeline):
+    portfolio = "We are overweight US equities in the total portfolio."
+    sleeve = "The growth sleeve is also overweight US equities."
+    older = "The total portfolio previously held US equities underweight."
+    source = _source(tmp_path, "outlook", "\n\n".join((portfolio, sleeve, older)))
+    extraction = {("outlook", True): ([
+        _candidate(portfolio, scope="total portfolio", conflict=True),
+        _candidate(sleeve, scope="growth sleeve"),
+        _candidate(older, scope="Total  portfolio", view="U", conflict=True),
+    ], [])}
+
+    def scope(group):
+        assert {(row["scope"], row["view"]) for row in group["rows"]} == {
+            ("total portfolio", "O"), ("growth sleeve", "O"),
+        }
+        return "distinct_claims"
+
+    data, requests, _ = pipeline([source], extraction, scope=scope, winner="O")
+    assert len(requests["arbiter"]) == len(requests["scope"]) == 1
+    assert len(requests["arbiter"][0][0]["candidates"]) == 2
+    assert {row.scope for row in data.results} == {"total portfolio", "growth sleeve"}
+    assert {failure.reason_code for failure in data.failures} == {"arbitrated_out"}
+
+
+def test_duplicate_unions_survive_assembly_exact_and_near_leaf(tmp_path, pipeline):
+    general = "We overweight AI equities across technology allocations."
+    repeat = "We hold a standing overweight in AI equities."
+    exact = "AI equities remain our technology overweight."
+    related = "We keep technology equities overweight through our AI allocation."
+    limits = (
+        "This tilt is restricted to listed companies.",
+        "Position sizes may rise by one percent at most.",
+        "Begin with companies that already generate operating profit.",
+        "Use unlevered instruments for the allocation.",
+    )
+    related_leaf = "IT/Tech/Telecomms (inc. AI)"
+    sources = [
+        _source(tmp_path, "first", "\n\n".join((general, repeat, *limits[:2]))),
+        _source(tmp_path, "second", f"{exact}\n\n{limits[2]}"),
+        _source(tmp_path, "third", f"{related}\n\n{limits[3]}"),
+    ]
+    extraction = {
+        ("first", True): ([
+            _candidate(general, leaf="AI", qualifiers=[_qualifier(limits[0], "mandate")]),
+            _candidate(repeat, leaf="AI", qualifiers=[_qualifier(limits[1])]),
+        ], []),
+        ("second", True): ([_candidate(exact, leaf="AI", qualifiers=[_qualifier(limits[2], "quality")])], []),
+        ("third", True): (
+            [_candidate(related, leaf=related_leaf, qualifiers=[_qualifier(limits[3], "instrument")])], [],
+        ),
+    }
+
+    def scope(group):
+        assert group["sub_asset_leaf"] == "AI"
+        assert {row["source_title"] for row in group["rows"]} == {"first", "second"}
+        return "same_claim"
+
+    def near(cluster):
+        assert {row["leaf"] for row in cluster["rows"]} == {"AI", related_leaf}
+        return [{
+            "member_row_ids": [row["row_id"] for row in cluster["rows"]],
+            "relationship": "same_claim", "canonical_leaf": "AI", "reason": "The same implementation.",
+        }]
+
+    data, requests, chunk_failures = pipeline(sources, extraction, scope=scope, near=near)
+    assert not chunk_failures
+    assert {"scope", "near"} <= requests.keys()
+    [row] = data.results
+    assert (row.sub_asset_class, row.view) == ("AI", "O")
+    assert Counter(item.quote for item in row.qualifiers) == Counter(limits)
+    assert len(row.lineage.contributing_call_ids) == 4
+    assert {"assembly_same_view", "reconcile_exact_merge", "reconcile_near_leaf_merge"} <= {
+        decision.kind for decision in data.decisions if decision.decision_id in row.lineage.decision_ids
+    }
+
+
+def test_conflict_arbitration_and_checker_ledger_are_preserved(tmp_path, pipeline):
+    overweight = "We initially held US equities overweight."
+    underweight = "Our current US equity allocation is now underweight."
+    expired = "Limit the original overweight to established issuers."
+    valid = "Reduce the position only in liquid names."
+    paraphrased = "Reduce the position only in highly liquid names."
+    scope_marker = "Surplus allocation book"
+    horizon_marker = "Through the next committee review"
+    first = "\n\n".join((overweight, underweight, expired, valid, "Background. " * 690))
+    source = _source(tmp_path, "conflict", f"{first}\n\nPlaceholder for the second extraction part.")
+    candidates = [
+        _candidate(overweight, conflict=True, qualifiers=[_qualifier(expired, "quality")]),
+        _candidate(underweight, view="U", conflict=True, scope=scope_marker, horizon=horizon_marker,
+                   qualifiers=[_qualifier(valid, "condition"), _qualifier(paraphrased, "condition")]),
+    ]
+    extraction = {("conflict", True): (candidates, []), ("conflict", False): ([], [])}
+    baseline, old_requests, old_failures = pipeline(
+        [source], extraction, run_id="historical", treatment=False, winner="U",
+    )
+    treatment, new_requests, _ = pipeline([source], extraction, winner="U")
+    assert not old_failures
+    [old] = baseline.results
+    [treated] = treatment.results
+    assert old.view == treated.view == "U"
+    assert old.confidence == treated.confidence
+    assert {reason.code for reason in old.review_reasons} == {reason.code for reason in treated.review_reasons}
+    assert not old.qualifiers
+    assert not baseline.validated_qualifiers
+    assert [item.quote for item in treated.qualifiers] == [valid]
+    assert new_requests["arbiter"] == old_requests["arbiter"]
+    for data in (baseline, treatment):
+        [decision] = [decision for decision in data.decisions if decision.kind == "assembly_arbiter"]
+        assert {member.role for member in decision.members} == {"winner", "arbitrated_out"}
+    [displaced] = [failure for failure in treatment.failures if failure.reason_code == "arbitrated_out"]
+    assert [item.quote for item in displaced.qualifiers] == [expired]
+    [rejected] = [failure for failure in treatment.failures if failure.reason_code == "qualifier_quote_not_found"]
+    assert (rejected.rejected_qualifier.kind, rejected.rejected_qualifier.quote) == ("condition", paraphrased)
+    [(old_inputs, old_prompt)] = old_requests["checker"]
+    [(new_inputs, new_prompt)] = new_requests["checker"]
+    # The staged native document paths differ by run ID. The rest of the
+    # historical checker payload, including every byte of its ledger, must match.
+    old_path = old_inputs["native_source_path"]
+    new_path = new_inputs["native_source_path"]
+    assert new_prompt.replace(new_path, old_path).encode() == old_prompt.encode()
+    assert all(set(candidate).isdisjoint({"scope", "horizon", "qualifiers"}) for candidate in new_inputs["candidates"])
+    assert all(piece not in new_prompt for piece in (scope_marker, horizon_marker, expired, valid, paraphrased))
+    second_extractor = new_requests["extraction"][1][1]
+    assert scope_marker in second_extractor and horizon_marker in second_extractor
+    assert "qualifiers=2" in second_extractor
+
+
+def test_weak_commentary_cannot_supply_a_stance(tmp_path, pipeline):
+    weak = "Smaller moves might be preferable if volatility rises."
+    source = _source(tmp_path, "commentary", weak)
+    data, requests, _ = pipeline([source], {("commentary", True): (
+        [_candidate(weak, call_language="implied", basis="inferred")], [_later(weak, kind="condition")],
+    )}, rejected_stance=weak)
+    assert not data.results
+    assert not data.validated_calls
+    assert "arbiter" not in requests
+    assert Counter(failure.reason_code for failure in data.failures) == {
+        "checker_sign_mismatch": 1, "qualifier_unattached": 1,
+    }
+
+
+def test_dropping_validated_qualifier_fails_after_rehash(tmp_path, pipeline):
+    stance = "We are overweight US equities."
+    limit = "Add exposure only through existing mandates."
+    source = _source(tmp_path, "outlook", f"{stance}\n\n{limit}")
+    data, _, chunk_failures = pipeline([source], {("outlook", True): (
+        [_candidate(stance, qualifiers=[_qualifier(limit, "mandate")])], [],
+    )})
+    assert not chunk_failures
+    [row] = data.results
+    [qualifier] = row.qualifiers
+    assert qualifier in data.validated_qualifiers
+    dropped = replace(row, qualifiers=())
+    version = results.result_version(
+        dropped, {item.passage_id: item for item in data.passages},
+        {item.call_id: item for item in data.validated_calls},
+        {item.candidate_id: item for item in data.candidates},
+    )
+    changed = replace(data, results=(replace(dropped, result_version=version),))
+    changed = replace(changed, content_sha256=results.content_sha256(changed))
+
+    with pytest.raises(results.ResultsValidationError, match="qualifier"):
+        results.validate_results(changed)
+
+
+def test_pdf_qualifier_prefers_cited_page_and_rejects_out_of_range(tmp_path, monkeypatch):
+    text = "Existing positions only."
+    other = "Use only unlevered instruments."
+    source = tmp_path / "outlook.pdf"
+    chunk = ingest.Chunk("pdf:p2-3", "p.2-3", source, kind="paired_pdf_pages", pages=(2, 3))
+    candidate = CandidateCall.from_mapping({
+        "source_id": "fixture", "chunk_id": chunk.chunk_id, "locator": "p.3",
+        **_candidate("We overweight US equities.", qualifiers=[_qualifier(text), _qualifier(other)]),
+    })
+    candidate = replace(candidate, candidate_id="candidate")
+    monkeypatch.setattr(run, "_pdf_page_texts", lambda _: [other, text, text])
+    document = SimpleNamespace(source_id="fixture", document_version_id="document")
+    accepted, failed = run._validate_qualifiers(
+        chunk, [candidate], (), document, visual_pdf=run.VisualPdfRequest(source, (2, 3), True), pdf_texts={},
+    )
+    [qualifier] = accepted
+    assert (qualifier.physical_page, qualifier.evidence_origin, qualifier.char_span) == (3, "pdf", None)
+    [failure] = failed
+    assert failure.reason_code == "qualifier_quote_not_found"
+    assert failure.rejected_qualifier.quote == other

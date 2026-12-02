@@ -38,8 +38,13 @@ def source_failure_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
         c = candidates.get(f.candidate_id)
         call = calls.get(f.call_id)
         if c is None:
+            diagnostics = {name: "" for name in assemble.FAILURE_COLUMNS[4:]}
+            if f.reason_code in {"qualifier_quote_not_found", "qualifier_unattached"}:
+                diagnostics.update(sub_asset_class=f.sub_asset_class, view=f.view or "",
+                    evidence_quote=(f.rejected_qualifier.quote if f.rejected_qualifier is not None else
+                                    " ... ".join(q.quote for q in f.qualifiers)))
             rows.append({"reason_code": f.reason_code, "message": f.message, "source_id": f.source_ref,
-                         "chunk_id": f.chunk_id, **{name: "" for name in assemble.FAILURE_COLUMNS[4:]}})
+                         "chunk_id": f.chunk_id, **diagnostics})
             continue
         rows.append({"reason_code": f.reason_code, "message": f.message, "source_id": f.source_ref,
                      "chunk_id": f.chunk_id, "sub_asset_raw": c.sub_asset_raw, "sub_asset_class": c.sub_asset_class,
@@ -94,7 +99,9 @@ def exact_audit_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
             _pipe_join_dedupe([m.source_display for m in d.members]) if d.kind == "reconcile_exact_merge" else winner.source_display)
         for m in d.members:
             action = m.role
-            if action == "kept_unresolved":
+            if d.kind == "reconcile_exact_distinct":
+                action = "kept_distinct"
+            elif action == "kept_unresolved":
                 action = "kept_distinct" if d.verdict == "distinct_claims" else "needs_human"
             rows.append({"Firm": m.firm_display, "Sub-Asset Class": m.sub_asset_class, "action": action,
                          "scope_verdict": d.verdict, "scope_reason": d.reason, "precedence_rule": d.rule,

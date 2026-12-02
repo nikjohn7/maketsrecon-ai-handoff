@@ -5,7 +5,7 @@ display cells are never parsed to reconstruct decisions or evidence.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from marketsrecon import results as rc
@@ -19,11 +19,13 @@ class Tracked:
     displaced: list[str]
     decisions: list[str]
     reasons: list[rc.ReviewReason]
+    qualifiers: list[rc.ValidatedQualifier] = field(default_factory=list)
+    distinct_decisions: set[str] = field(default_factory=set)
 
     @classmethod
     def source(cls, row: SourceRow) -> Tracked:
         return cls(row.primary_call_id, list(row.contributing_call_ids), list(row.displaced_call_ids),
-                   list(row.decision_ids), list(row.review_reasons))
+                   list(row.decision_ids), list(row.review_reasons), list(row.qualifiers))
 
 
 def _unique(items):
@@ -82,14 +84,23 @@ class Tracker:
     def exact(self, decision, tracks: dict[int, Tracked]) -> None:
         from marketsrecon import reconcile as rec
         kind = {"merged": "reconcile_exact_merge", "superseded": "reconcile_exact_precedence",
-                "distinct": "reconcile_exact_unresolved", "needs_human": "reconcile_exact_unresolved"}[decision.action_bucket]
+                "distinct": "reconcile_exact_unresolved", "needs_human": "reconcile_exact_unresolved",
+                "scope_distinct": "reconcile_exact_distinct"}[decision.action_bucket]
         role = {rec.ACTION_WINNER: "winner", rec.ACTION_MERGED: "merged", rec.ACTION_SUPERSEDED: "superseded",
                 rec.ACTION_KEPT_DISTINCT: "kept_unresolved", rec.ACTION_NEEDS_HUMAN: "kept_unresolved"}
+        if kind == "reconcile_exact_distinct":
+            role[rec.ACTION_KEPT_DISTINCT] = "kept"
         members = [self.member(row, tracks[id(row)], role[decision.per_row_action[id(row)]]) for row in decision.members]
         record = self.decide("exact_scope", kind, members, verdict=decision.scope.verdict,
                              rule=decision.precedence_rule, detail=decision.rule_detail, reason=decision.scope.reason)
         record = replace(record, model_record=decision.scope.model_record)
         self.decisions[-1] = record
+        if kind == "reconcile_exact_distinct":
+            for row in decision.members:
+                track = tracks[id(row)]
+                track.decisions.append(record.decision_id)
+                track.distinct_decisions.add(record.decision_id)
+            return
         if kind == "reconcile_exact_unresolved":
             code = {"needs_human": "scope_needs_human", "same_claim": "conflict_unresolved",
                     "distinct_claims": "distinct_unresolved"}[decision.scope.verdict]
@@ -111,7 +122,8 @@ class Tracker:
                 continue
             other = tracks[id(row)]
             failure = next(failures)
-            self.failures.append((failure, other.primary, record.decision_id))
+            self.failures.append((failure, other.primary, record.decision_id,
+                                  () if kind == "reconcile_exact_merge" else tuple(other.qualifiers)))
             if kind == "reconcile_exact_merge":
                 self._retain(track, other)
             else:
@@ -127,6 +139,8 @@ class Tracker:
         winner.contributing.extend(other.contributing)
         winner.displaced.extend(other.displaced)
         winner.decisions.extend(other.decisions)
+        winner.distinct_decisions.update(other.distinct_decisions)
+        winner.qualifiers.extend(other.qualifiers)
 
     def near(self, cluster_decision, verdict, tracks: dict[int, Tracked]) -> None:
         from marketsrecon import reconcile as rec
@@ -170,7 +184,7 @@ class Tracker:
             for row in ordered[1:]:
                 other = tracks[id(row)]
                 failure = next(failures)
-                self.failures.append((failure, other.primary, record.decision_id))
+                self.failures.append((failure, other.primary, record.decision_id, ()))
                 self._retain(track, other)
 
     def finish(self, rows, tracks, label: str) -> rc.ResultsFile:
@@ -202,6 +216,7 @@ class Tracker:
                                    tuple(p.processing_id for p in processing)), decision_ref=None,
                 display=rc.ResultDisplay(*(row.raw.get(key, "") for key in ("Date", "Source", "URL", "Reasoning",
                     "Verbatim Evidence", "Locator", "Reviewer Notes", "Full Commentary"))),
+                scope=candidate.scope, horizon=candidate.horizon, qualifiers=tuple(_unique(track.qualifiers)),
             )
             result = replace(result, result_version=rc.result_version(result, self.passages, self.calls, self.candidates))
             all_results.append(result)
@@ -211,7 +226,7 @@ class Tracker:
         failures = [replace(f, related_result_id=related[f.call_id].result_id if f.call_id in related else None,
                             evidence_retained=f.call_id in retained if f.call_id else False)
                     for source in self.sources for f in source.failures]
-        for f, cid, decision in self.failures:
+        for f, cid, decision, qualifiers in self.failures:
             call = self.calls[cid]
             candidate = self.candidates[call.candidate_id]
             document = self.documents[candidate.document_version_id]
@@ -224,6 +239,7 @@ class Tracker:
                 view=f.view, document_version_id=document.document_version_id, chunk_id="", candidate_id=candidate.candidate_id,
                 call_id=cid, related_result_id=related[cid].result_id if cid in related else None,
                 evidence_retained=cid in retained, decision_id=decision, message=f.notes, checker_strength=None,
+                qualifiers=qualifiers,
             ))
         documents = tuple(d for s in self.sources for d in s.documents)
         data = rc.ResultsFile("1.0", "content-sha256-v1", "0" * 64,
@@ -232,7 +248,8 @@ class Tracker:
                               processing, documents, tuple(c for s in self.sources for c in s.candidates),
                               tuple(c for s in self.sources for c in s.validated_calls),
                               tuple(p for s in self.sources for p in s.passages), tuple(self.decisions),
-                              tuple(all_results), tuple(failures))
+                              tuple(all_results), tuple(failures),
+                              tuple(_unique(q for source in self.sources for q in source.validated_qualifiers)))
         data = replace(data, content_sha256=rc.content_sha256(data))
         rc.validate_results(data)
         return data

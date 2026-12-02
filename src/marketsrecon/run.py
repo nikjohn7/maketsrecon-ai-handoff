@@ -37,7 +37,7 @@ from marketsrecon.llm import (
     parse_quote_visual_verification,
     parse_verdicts,
 )
-from marketsrecon import ingest, provenance, sharedevidence
+from marketsrecon import ingest, provenance, results as rc, sharedevidence
 from marketsrecon.pagecheck import cited_pages
 from marketsrecon.recording import (
     RecordingContext,
@@ -49,7 +49,7 @@ from marketsrecon.recording import (
     model_attempt,
     require_context,
 )
-from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
+from marketsrecon.schemas import CandidateCall, CheckVerdict, QualifierOnly, SourceInfo
 from marketsrecon.taxonomy import load_taxonomy
 from marketsrecon.engine_settings import extract_json, resolve_engine_settings
 
@@ -228,6 +228,9 @@ def run_pipeline(
     source_infos: dict[str, SourceInfo] = {}
     source_summaries: list[dict[str, object]] = []
     group_ledgers: dict[str, str] = {}
+    qualifier_mode = Path(analyze_prompt).name == QUALIFIER_ANALYZE_PROMPT.name
+    qualifier_group_ledgers: dict[str, str] = {}
+    validated_qualifiers: list[rc.ValidatedQualifier] = []
 
     for source in sources:
         source_infos[source.source_id] = SourceInfo(
@@ -342,19 +345,27 @@ def run_pipeline(
             initial_memory=group_ledgers.get(group_id, "") if group_id else "",
             document_version_id=document.document_version_id,
             document_record=document, processing_id=processing.processing_id,
+            **({"validated_qualifiers": validated_qualifiers,
+                "initial_extractor_memory": qualifier_group_ledgers.get(group_id, "")}
+               if qualifier_mode else {}),
         )
         # The source's rolling memory is complete once every chunk is analyzed;
         # it seeds the group ledger (grouped sources) and is handed to the
         # checker as whole-file context for this same source.
-        source_memory = (work_dir / source.source_id / "memory.md").read_text(encoding="utf-8")
+        memory_dir = work_dir / source.source_id
+        checker_memory_name = "checker-memory.md" if qualifier_mode else "memory.md"
+        source_memory = (memory_dir / checker_memory_name).read_text(encoding="utf-8")
         if group_id:
-            group_ledgers[group_id] = (
+            companion_prefix = (
                 "\n## Companion document already analyzed in this grouped source set\n"
                 "Report this document's own stances normally - corroboration and\n"
                 "conflicts across the set are resolved downstream; mark `conflict:\n"
                 "true` where this document disagrees with the companion.\n\n"
-                f"{source_memory}\n"
             )
+            group_ledgers[group_id] = companion_prefix + source_memory + "\n"
+            if qualifier_mode:
+                extractor_memory = (memory_dir / "memory.md").read_text(encoding="utf-8")
+                qualifier_group_ledgers[group_id] = companion_prefix + extractor_memory + "\n"
         offset = len(all_candidates)
         all_candidates.extend(candidates)
         chunk_failures.extend(failures)
@@ -467,6 +478,9 @@ def run_pipeline(
         quote_visual_verifier=quote_visual_verifier,
         native_source_paths=native_source_paths,
         shared_evidence_judge=shared_evidence_judge,
+        validated_qualifiers=tuple(dict.fromkeys(validated_qualifiers)),
+        qualifier_sources={doc.document_version_id: doc.source_id for doc in source_documents.values()}
+        if validated_qualifiers else None,
     )
     run_config = {
         "engine": engine,
@@ -531,6 +545,8 @@ def analyze_source(
     document_version_id: str | None = None,
     document_record=None,
     processing_id: str | None = None,
+    validated_qualifiers: list[rc.ValidatedQualifier] | None = None,
+    initial_extractor_memory: str | None = None,
 ) -> tuple[list[CandidateCall], list[FailureRecord]]:
     """Analyze every chunk of one source with rolling memory between chunks.
 
@@ -540,12 +556,18 @@ def analyze_source(
     source = ingested.source
     context = context or RecordingContext(Path(work_dir).name, Path(work_dir) / "model-records", "analyze")
     memory_path = Path(work_dir) / source.source_id / "memory.md"
-    memory_path.write_text(_memory_header(source) + initial_memory, encoding="utf-8")
+    qualifier_mode = Path(analyze_prompt).name == QUALIFIER_ANALYZE_PROMPT.name
+    extractor_seed = initial_memory if initial_extractor_memory is None else initial_extractor_memory
+    memory_path.write_text(_memory_header(source) + extractor_seed, encoding="utf-8")
+    checker_memory_path = memory_path.with_name("checker-memory.md") if qualifier_mode else None
+    if checker_memory_path is not None:
+        checker_memory_path.write_text(_memory_header(source) + initial_memory, encoding="utf-8")
 
     candidates: list[CandidateCall] = []
     from marketsrecon.source_producer import CandidateFactory, chunk_reference
     candidate_factory = CandidateFactory()
     failures: list[FailureRecord] = []
+    qualifier_pdf_texts: dict[Path, list[str]] = {}
     for chunk_number, chunk in enumerate(ingested.chunks):
         visual_pdf = None
         if _reads_pdf_pages(ingested, chunk):
@@ -568,6 +590,7 @@ def analyze_source(
                 effort=effort,
                 runner=runner,
                 template_vars=template_vars,
+                **({"qualifier_mode": True} if qualifier_mode else {}),
                 context=context.for_stage(
                     "analyze", source_id=source.source_id, chunk_id=chunk.chunk_id,
                     input_files=(Path(chunk.source_path),), visual_pdf=visual_pdf,
@@ -581,6 +604,8 @@ def analyze_source(
                 FailureRecord.from_chunk(reason, str(exc)[:300], source.source_id, chunk.chunk_id)
             )
             _append_memory(memory_path, chunk.chunk_id, f"({reason}; chunk skipped)", [])
+            if checker_memory_path is not None:
+                _append_memory(checker_memory_path, chunk.chunk_id, f"({reason}; chunk skipped)", [])
             continue
 
         atomic_json(
@@ -613,10 +638,85 @@ def analyze_source(
                 assigned.append(replace(candidate, candidate_id=record.candidate_id,
                                         candidate_occurrence=record.occurrence))
             chunk_candidates = assigned
+        if qualifier_mode and validated_qualifiers is not None and document_record is not None:
+            qualifiers, rejected = _validate_qualifiers(
+                chunk, chunk_candidates, call_result.qualifier_only, document_record,
+                visual_pdf=visual_pdf, pdf_texts=qualifier_pdf_texts,
+            )
+            validated_qualifiers.extend(qualifiers)
+            failures.extend(rejected)
         candidates.extend(chunk_candidates)
-        _append_memory(memory_path, chunk.chunk_id, call_result.summary, chunk_candidates)
+        _append_memory(memory_path, chunk.chunk_id, call_result.summary, chunk_candidates,
+                       qualifier_mode=qualifier_mode)
+        if checker_memory_path is not None:
+            _append_memory(checker_memory_path, chunk.chunk_id, call_result.summary, chunk_candidates)
 
     return candidates, failures
+
+
+def _validate_qualifiers(
+    chunk: Chunk,
+    candidates: list[CandidateCall],
+    qualifier_only: tuple[QualifierOnly, ...],
+    document: rc.DocumentVersion,
+    *,
+    visual_pdf: VisualPdfRequest | None,
+    pdf_texts: dict[Path, list[str]],
+) -> tuple[list[rc.ValidatedQualifier], list[FailureRecord]]:
+    """Look for each literal only in the current text or one requested physical page."""
+    entries = [
+        (item.sub_asset_class, item.view, item.candidate_id, item.cited_pages, item.qualifiers)
+        for item in candidates if item.qualifiers
+    ]
+    entries.extend((item.sub_asset_class, item.view, None, (), item.qualifiers) for item in qualifier_only)
+    if not entries:
+        return [], []
+    if visual_pdf is not None:
+        pdf_path = visual_pdf.pdf_path
+        if pdf_path not in pdf_texts:
+            pdf_texts[pdf_path] = _pdf_page_texts(pdf_path) or []
+        all_pages = pdf_texts[pdf_path]
+        chunks = [(page, all_pages[page - 1]) for page in visual_pdf.requested_pages
+                  if 1 <= page <= len(all_pages)]
+        start = end = None
+        pages = visual_pdf.requested_pages
+    else:
+        text = chunk.source_path.read_text(encoding="utf-8")
+        match = re.fullmatch(r"char:(\d+)-(\d+)", chunk.chunk_id)
+        if chunk.char_start is not None and chunk.char_end is not None:
+            start, end = chunk.char_start, chunk.char_end
+        elif match:
+            start, end = int(match[1]), int(match[2])
+        else:
+            start, end = 0, len(text)
+        chunks = [(None, text[start:end])]
+        pages = ()
+    kind = chunk.kind or ("text_chars" if visual_pdf is None else
+                         "paired_pdf_pages" if _paired_pdf_chunk(chunk) else "native_pdf_pages")
+    ref = rc.ChunkRef(chunk.chunk_id, kind, pages, start, end)
+    validated, failures = [], []
+    for leaf, view, candidate_id, cited, proposals in entries:
+        ranges = sorted(chunks, key=lambda item: item[0] not in cited) if cited and pages else chunks
+        for proposal in proposals:
+            found = next(((page, pos) for page, text in ranges
+                          if (pos := text.find(proposal.quote)) >= 0), None)
+            if found is None:
+                failures.append(FailureRecord(
+                    "qualifier_quote_not_found", "qualifier quote could not be verified in the current source text",
+                    document.source_id, chunk.chunk_id, sub_asset_class=leaf, view=view,
+                    evidence_quote=proposal.quote, rejected_qualifier=proposal,
+                ))
+                continue
+            page, pos = found
+            span = None
+            if start is not None:
+                span = rc.CharSpan(start + pos, start + pos + len(proposal.quote))
+            validated.append(rc.ValidatedQualifier(
+                proposal.kind, proposal.quote, document.document_version_id, ref,
+                "pdf" if visual_pdf is not None else "markdown", leaf, view,
+                physical_page=page, char_span=span, target_candidate_id=candidate_id,
+            ))
+    return validated, failures
 
 
 def _check_candidates(
@@ -1218,9 +1318,18 @@ def _append_memory(
     chunk_id: str,
     summary: str,
     candidates: list[CandidateCall],
+    *,
+    qualifier_mode: bool = False,
 ) -> None:
+    def item(candidate: CandidateCall) -> str:
+        label = f"{candidate.sub_asset_class}={candidate.view}[{candidate.locator}]"
+        if qualifier_mode and (candidate.scope or candidate.horizon or candidate.qualifiers):
+            label += (f" (scope={candidate.scope or 'none'}, horizon={candidate.horizon or 'none'}, "
+                      f"qualifiers={len(candidate.qualifiers)})")
+        return label
+
     ledger = (
-        "; ".join(f"{c.sub_asset_class}={c.view}[{c.locator}]" for c in candidates)
+        "; ".join(item(candidate) for candidate in candidates)
         if candidates
         else "none"
     )

@@ -57,6 +57,7 @@ from marketsrecon.assemble import (
     FAILURE_COLUMNS,
     OUTPUT_COLUMNS,
     client_failure_label,
+    stance_identity,
 )
 from marketsrecon.commentary import Commentary, append_note, commentary_from_row, merge_commentaries, row_columns
 from marketsrecon.csvio import write_csv
@@ -159,6 +160,9 @@ class Row:
     structured_origin: str | None = None
     structured_commentary: Commentary | None = None
     structured_documents: tuple[str, ...] | None = None
+    scope: str | None = None
+    horizon: str | None = None
+    distinct_decisions: frozenset[str] = frozenset()
 
 
 _REQUIRED_COLUMNS = frozenset({"Firm", "Sub-Asset Class", "View"})
@@ -329,6 +333,8 @@ def scope_verdicts(
                         "source_title": row.source_title,
                         "date": row.date,
                         "full_commentary": row.commentary,
+                        **({"scope": row.scope} if row.scope else {}),
+                        **({"horizon": row.horizon} if row.horizon else {}),
                     }
                     for row in members
                 ],
@@ -540,7 +546,7 @@ class KeyDecision:
     leaf: str
     members: tuple[Row, ...]
     scope: Verdict
-    action_bucket: str  # merged | distinct | superseded | needs_human
+    action_bucket: str  # merged | distinct | scope_distinct | superseded | needs_human
     precedence_rule: str
     emit: dict[int, dict[str, str] | None]  # id(row) -> row to emit, or None to drop
     per_row_action: dict[int, str]  # id(row) -> audit action
@@ -619,6 +625,15 @@ def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> Key
 
     views = {row.view for row in members}
     if len(views) == 1:
+        identities = {stance_identity(row.scope, row.horizon) for row in members if row.scope or row.horizon}
+        identities.discard(("", ""))
+        if distinct and len(identities) > 1:
+            return KeyDecision(
+                firm, leaf, tuple(members), scope, "scope_distinct", "",
+                {id(row): dict(row.raw) for row in members},
+                {id(row): ACTION_KEPT_DISTINCT for row in members},
+                "(all rows kept)", (),
+            )
         merged, winner, losers = merge_same_view(members)
         if distinct:
             append_note(
@@ -807,7 +822,8 @@ def run_reconcile(
                 raise ReconcileError("source record evidence origin does not match its input row")
             enriched.append(replace(row, review_flag=status, structured_date=date, has_structured_date=True,
                                     structured_origin=origin, structured_commentary=commentary,
-                                    structured_documents=document_ids))
+                                    structured_documents=document_ids,
+                                    scope=candidate.scope, horizon=candidate.horizon))
         rows = enriched
         tracks = {id(row): Tracked.source(link) for row, link in zip(rows, links, strict=True)}
     groups = group_rows(rows)
@@ -1256,6 +1272,8 @@ def _nearleaf_cluster_input(local_id: int, cluster: NearLeafCluster) -> dict:
                 "date": row.date,
                 "full_commentary": row.commentary,
                 "candidate_reason": _candidate_reason(cluster, row.leaf),
+                **({"scope": row.scope} if row.scope else {}),
+                **({"horizon": row.horizon} if row.horizon else {}),
             }
             for rid, row in enumerate(cluster.rows)
         ],
@@ -1461,6 +1479,12 @@ def apply_cluster(
     for group in verdict.groups:
         members = [cluster.rows[rid] for rid in group.member_row_ids]
 
+        distinct = [identifier for row in members for identifier in row.distinct_decisions]
+        if len(distinct) != len(set(distinct)):
+            return _keep_cluster(
+                cluster, NL_ACTION_NEEDS_HUMAN, "needs_human",
+                "near-leaf merge grouped stances exact reconciliation kept distinct",
+            )
         if len(members) == 1:
             row = members[0]
             emit[id(row)] = dict(row.raw)
@@ -1701,7 +1725,10 @@ def run_near_leaf(
                                     p.document_version_id, tracker.documents[p.document_version_id].source_id)
                             for cid in track.contributing for p in (tracker.passages[tracker.calls[cid].passage_id],)),
                             row.raw.get("Reviewer Notes", "")),
-                        structured_documents=tracker.document_ids(track.contributing))
+                        structured_documents=tracker.document_ids(track.contributing),
+                        scope=tracker.candidates[tracker.calls[track.primary].candidate_id].scope,
+                        horizon=tracker.candidates[tracker.calls[track.primary].candidate_id].horizon,
+                        distinct_decisions=frozenset(track.distinct_decisions))
                 for row, track in zip(rows, tracked_rows, strict=True)]
     candidates = generate_candidates(rows, taxonomy)
     clusters = build_clusters(rows, candidates, taxonomy)
