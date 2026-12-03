@@ -221,7 +221,7 @@ def run_arm(sources, frames, prompt, dispatcher):
     return result, source_output, context
 
 
-def verified_arm(plan, dispatcher, context):
+def verified_arm(plan, dispatcher, context, *, allow_qualifier_failures=False):
     dispatcher.verify_journal()
     entries = dispatcher.entries
     require(not dispatcher.incomplete_calls, "the arm has incomplete model judgments")
@@ -246,10 +246,17 @@ def verified_arm(plan, dispatcher, context):
     for position, (row, attempt) in enumerate(zip(entries, attempts, strict=True), 1):
         stage, request = row["stage"], row["logical_request"]
         key = (stage, request)
+        optional_qualifier = (allow_qualifier_failures and stage == "visual_verifier"
+                              and str(row["chunk_id"]).startswith("qualifiers:p"))
+        settings = dispatcher.plan["stage_settings"][stage]
+        returned = prior_review.verified_return(row, settings, plan["transport"])
+        stopped_qualifier = (optional_qualifier and row["status"] == "stopped"
+                             and (row["engine"], row["planned_model"], row["planned_effort"])
+                             == (settings["engine"], settings["model"], settings["effort"]))
         require(row["sequence"] == position and row["arm"] == layout
                 and 1 <= row["attempt"] == logical[key] + 1 <= 1 + limits["max_repairs_per_request"]
                 and key not in completed
-                and prior_review.verified_return(row, dispatcher.plan["stage_settings"][stage], plan["transport"]),
+                and (returned or stopped_qualifier),
                 "terminal attempt differs from the approved request or provider")
         logical[key] += 1
         if stage == "analyze":
@@ -268,9 +275,15 @@ def verified_arm(plan, dispatcher, context):
         saved = read_json(path)
         require(all(row[k] == attempt[k] == saved[k] for k in ("stage", "source_id", "chunk_id", "attempt"))
                 and sizing.sha_text(saved["full_prompt"]) == row["prompt_sha256"]
-                and saved["status"] == attempt["status"] and saved["status"] in {"success", "parse_error"},
+                and saved["status"] == attempt["status"]
+                and ((returned and saved["status"] in {"success", "parse_error"})
+                     or (stopped_qualifier and saved["status"] in {"runner_error", "timeout"})),
                 "model attempt record differs from the reservation journal")
-        if saved["status"] == "success":
+        if optional_qualifier:
+            require(saved["prompt_file_hash"] == dispatcher.plan["qualifier_visual_prompt"]
+                    and saved["configuration"]["max_repair_attempts"] == 0
+                    and saved["attempt"] == 1, "qualifier page request differs from the frozen verifier")
+        if saved["status"] == "success" or optional_qualifier:
             completed.add(key)
         record_pins[filename] = digest(path)
     require(analysis_count == len(analyze) and completed == set(logical)

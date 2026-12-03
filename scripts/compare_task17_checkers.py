@@ -750,25 +750,35 @@ def verify_authorization(root, plan, amended_sha256, approval_sha256):
             "recorded approval differs from the approved live scope")
 
 
-def check_concurrency(binary):
+def check_concurrency(binary, *, approved_parents=()):
     # Inspect locally and keep process arguments (which can include private
     # prompts) out of status messages, errors and evidence files.
+    fields = "pid=,uid=,etime=,command="
+    if approved_parents:
+        fields = "ppid=," + fields
     had_other_run = subprocess.run(
-        ["/bin/ps", "-axww", "-o", "pid=,uid=,etime=,command="], capture_output=True, text=True,
+        ["/bin/ps", "-axww", "-o", fields], capture_output=True, text=True,
         check=True, timeout=10,
     )
     now = datetime.now(timezone.utc).timestamp()
     pattern = re.compile(r"^(?:\S*/)?(?:claude|codex)(?:\s|$)")
     idle_sdk_sessions = 0
+    concurrent_headless = 0
     for line in had_other_run.stdout.splitlines():
+        parent = None
+        if approved_parents:
+            parent, line = line.strip().split(maxsplit=1)
         pid, uid, age, command = line.strip().split(maxsplit=3)
         if (pattern.match(command) or command.startswith(f"{binary} ")) and re.search(
             r"(?:^|\s)(?:-p|--print|exec)(?:\s|$)", command
         ):
+            if parent in approved_parents and uid == str(os.getuid()):
+                concurrent_headless += 1
+                continue
             require(uid == str(os.getuid()) and idle_interactive_sdk_session(pid, age, command, now),
                     "another headless model CLI process is in progress")
             idle_sdk_sessions += 1
-    return {"idle_interactive_sdk_sessions": idle_sdk_sessions, "concurrent_headless_runs": 0}
+    return {"idle_interactive_sdk_sessions": idle_sdk_sessions, "concurrent_headless_runs": concurrent_headless}
 
 
 def idle_interactive_sdk_session(pid, age, command, now):
