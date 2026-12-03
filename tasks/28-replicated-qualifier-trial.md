@@ -1,6 +1,6 @@
 # Task 28 - Replicated six-document qualifier trial
 
-In preparation on 2026-12-03 AEDT on `task/28-replicated-qualifier-trial`, stacked on Task 27 at `9976619`.
+Inconclusive on 2026-12-03 AEDT. The one-use run stopped at Q2's per-provider guard. R1, R2 and Q1 published validated results. Branch `task/28-replicated-qualifier-trial` is stacked on Task 27 at `9976619`.
 
 ## Design and authorization
 
@@ -63,3 +63,57 @@ The resolver sealed 35 positions with unique witnesses from both readers and acc
 | Gate scorer | `8dfc3f2c68506e978a7d5a2c417283383f2315529770d162b8fd3fffa0210608` |
 
 Task 28 live approval SHA-256 `e39139f6743aadca91cf419d895a49897567a2ff40cad05b85f1cbc459884005`.
+
+## Execution and terminal audit
+
+The approved one-use dispatch reserved 163 of 240 launches. All 163 returned successfully, with zero repairs. Q2 reached the inherited ceiling of 20 Claude launches after four production checker calls and 16 visual verifications. Its next visual verification stopped before a reservation or provider process. The 47th Q2 recorder entry is that local rejection. Q2 had four frozen extraction requests outstanding and had not published an authoritative result. The process exited 1. The source packet, closed reference, three completed arms and partial Q2 records remain in the owner-only trial directory.
+
+Each cell gives all launches / launches after excluding the dominant source's attributed requests. Both columns include recorded batch-stage launches. This is an attribution of actual work.
+
+| Stage | R1 | R2 | Q1 | Q2 partial |
+| --- | ---: | ---: | ---: | ---: |
+| Extraction | 30 / 24 | 30 / 24 | 30 / 24 | 26 / 20 |
+| Production checker | 5 / 4 | 5 / 4 | 5 / 4 | 4 / 4 |
+| Arbitration | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Visual quote verification | 0 / 0 | 0 / 0 | 5 / 2 | 16 / 15 |
+| Shared-evidence check | 1 / 1 | 1 / 1 | 1 / 1 | 0 / 0 |
+| Exact-leaf reconciliation | 0 / 0 | 0 / 0 | 1 / 1 | 0 / 0 |
+| Near-leaf reconciliation | 1 / 1 | 1 / 1 | 1 / 1 | 0 / 0 |
+| **Total** | **37 / 30** | **37 / 30** | **43 / 33** | **46 / 39** |
+
+The fresh preflight verified the first-party subscription identities, disabled extra usage and zero paid credits. Claude's local billing profile initially exceeded the inherited 24-hour freshness window. An interactive startup in an empty folder refreshed the profile without a model prompt. The dispatch preflight passed under lock. Incremental spend was capped at US$0. The providers did not independently report actual incremental expenditure.
+
+The lead and independent reviewer matched every returned reservation to the stage, source, chunk, attempt and full-prompt hash of its recorder entry. All three completed results passed contract and source-coverage validation. The terminal audit binds all 47 Q2 recorder files, including the rejected request, and verifies every completed-arm attempt and result against the frozen receipts.
+
+| Private receipt | SHA-256 |
+| --- | --- |
+| Runtime | `0381979cefeec8f6cac225bf4f4805453c3db062e5d5d87cee8c26e1d0fe501c` |
+| Stopped outcome | `e402a80532ca0c94a46f774679c37c32d7301fb73ad270c78fa24008495ec600` |
+| Terminal audit | `97a125a93d1236f1f0fcb7f832bed24e26949f805042bf7512f8a2f8c7c13540` |
+
+## Decision
+
+**Inconclusive.** Completeness, stable losses, support, unsupported exposure, review work, qualifier quality and unresolved conflicts are all **unscored**, both on 35 anchors and on the 17-anchor sensitivity set. The R-repeat noise veto was also unscored. The four-arm terminal check requires a published Q2 result before generating the blinded packets. Primary grading, disagreement resolution and qualifier-quality grading did not start. The repeat-noise tables, wording-site leaf errors, taxonomy review counts, evidence failure causes, conflict candidate and multi-view counts, and later-part attachment examples and accuracy remain pending. The launch counts above are verified.
+
+Retain the current production configuration. A Q2-only continuation would require separate authorization, strict replay verification of its 46 returned requests and a fresh one-use continuation guard with cumulative limits. The original authorization has been consumed.
+
+## Verification commands
+
+From the repository root, the frozen dispatch and read-only terminal audit used the following commands. The live command is one-use.
+
+```sh
+export PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1
+SCOPE=370c0f6821d2cf1cdd9ede2f3063ba6cdeb0083b9a8b67e2d6afcb9222b90cd7
+LAUNCHER=76c203aac6de562aa79fa130994e9b46488183278da392464cdbb5a384918a70
+APPROVAL=e39139f6743aadca91cf419d895a49897567a2ff40cad05b85f1cbc459884005
+.venv/bin/python -B scripts/run_task28_qualifier_trial.py verify-scope --scope-sha256 "$SCOPE"
+.venv/bin/python -B scripts/run_task28_qualifier_trial.py live --scope-sha256 "$SCOPE" --approval-sha256 "$APPROVAL" --launcher-sha256 "$LAUNCHER"
+.venv/bin/python -B scripts/verify_task28_stopped_run.py
+.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_task28_qualifier_trial_launch.py tests/unit/test_task28_qualifier_score.py tests/unit/test_task24_qualifiers.py tests/unit/test_resources.py
+.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_task28_adjudication.py
+.venv/bin/python -B scripts/check_seed_assets.py
+MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+```
+
+The integrated branch passed 69 focused tests with 15 subtests, plus two adjudication tests. The gate scorer's 18 invented tests ran before dispatch. All 15 seed assets matched. The full unit set passed 1,413 tests and 590 subtests. All 24 positive qv3 checks and both expected-negative fixture checks passed. Both checkouts had zero changed entries during the suite. All 199 artifacts and 32 intake documents matched. Strict corrected-control replay matched 42 recorded requests, configurations and judgments, 19 upstream files and nine projections, validating 101 results and 99 failures with zero model calls.

@@ -33,6 +33,11 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-03: [Task 28](tasks/28-replicated-qualifier-trial.md) sealed 35 agreed
+  anchors on six new firms. Three arms finished. The last qualifier repeat
+  reached its 20-launch Claude ceiling and stopped before its 17th visual
+  verification. The trial used 163 launches and is inconclusive. Quality
+  grading awaits a complete fourth arm.
 - 2026-12-03: [Task 27](tasks/27-leaf-mapping-review-packet.md) prepared a
   40-case blind review and offline anchor scorer for the four-arm
   [Task 24](tasks/24-qualifier-slot-pilot.md) pilot.
@@ -87,6 +92,8 @@ dashboard and deployment are future milestones.
 
 ## Next / Open
 
+- Decide whether to authorize a bounded Q2-only continuation from its 46
+  successful records. Production keeps its current settings.
 - Complete the Task 27 owner answer sheet and score the four saved runs.
 - Prepare the live 105-source batch brief and obtain separate authorization.
   Task 15 remains optional.
