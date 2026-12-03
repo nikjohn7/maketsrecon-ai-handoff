@@ -37,7 +37,7 @@ Blind support, claim-match and individual retention judgments to arms and flags,
 
 | Gate | Requirement |
 | --- | --- |
-| Completeness | Each Q run exceeds each R run in complete anchors and stable complete Q exceeds stable complete R by at least three. |
+| Completeness (original gate, superseded by the continuation amendment) | Each Q run exceeds each R run in complete anchors and stable complete Q exceeds stable complete R by at least three. |
 | Stable losses | At most one anchor captured by both R and neither Q, strictly fewer than the reverse. |
 | Support | Q mean supported rows at least R mean minus one. |
 | Unsupported exposure | Q mean unflagged unsupported rows at most R mean. |
@@ -215,7 +215,8 @@ Each paired cell gives the full six-document result first and the five-document 
 
 | Decision or diagnostic | 35 anchors | 17 anchors |
 | --- | --- | --- |
-| Completeness | pass | pass |
+| Completeness (amended gate, each Q run beats each R run) | pass | pass |
+| Stable complete anchors (descriptive, Q vs R) | 21 vs 19 (+2) | 8 vs 6 (+2) |
 | Unsupported exposure | fail | fail |
 | Qualifier quality | fail | fail |
 | Stable losses | pass | pass |

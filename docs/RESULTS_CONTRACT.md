@@ -527,7 +527,8 @@ proposal contains `kind` and the verbatim `quote` proposed by the extractor.
 The authoritative row carries its primary scope and horizon and the qualifier
 records retained across contributing calls. Each qualifier has its own quote,
 `document_version_id`, `chunk`, `evidence_origin`, proposed `sub_asset_class` and
-`view`. In-part proposals also name their `target_candidate_id`.
+`view`. Direct qualifier proposals name their `target_candidate_id`.
+Qualifier-only proposals leave `target_candidate_id` unset.
 
 `verification_status` records `text_verified`, `visual_verified`, `not_verified`
 (the visual check did not confirm the wording), or `not_independently_checked`

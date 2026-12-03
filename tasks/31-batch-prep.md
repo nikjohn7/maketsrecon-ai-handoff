@@ -4,9 +4,9 @@ Run A's two regional real-estate outlooks put 27 calls into one cluster of relat
 
 Status: prepared offline. Branch `task/31-batch-prep` starts at `3d9dc7d`. The flag fix is `8b703d3`. Live execution needs separate owner authorization.
 
-Merge follow-up: the Task 20 review merge changed pinned files, so the plan
-hash and commands recorded below are historical and must not be used for live
-dispatch. Refresh and validate the plan, then obtain separate owner approval.
+The refreshed plan includes the Task 20 merge and the offline review fixes
+below. Separate owner approval must name the refreshed plan hash before any
+live billing checks or dispatch.
 
 ## Review reasons
 
@@ -35,7 +35,7 @@ The offline replay used the saved source-stage CSVs and typed sidecars, matched 
 
 ## Frozen batch plan
 
-Plan SHA-256 `1d78cfa16ee054cdd6bbbff8689892262353d61cbbb3f93d723aac05b7a0a237`.
+Plan SHA-256 `b138e9008bc71d106fe61acdd5faa716a5a1b60d400cbf5d1d9b28470d03e36c`.
 
 The launcher checks the Task 30 prompt, model and effort matrix, subscription transport, 30k target and 40k ceiling, frozen PDF selections, and five qualifier page attempts per document. It groups the 101 new sources by normalized firm before packing shards. The frozen list has no analyst companion notes, and Task 30 records the regional editions as independent inputs. Positions 1–4 enter final reconciliation through their two saved source CSVs and sidecars. `--plan` prints the frozen positions for each shard.
 
@@ -60,10 +60,19 @@ Each `runs/<shard>/` under `../private-controls/task31/20261203-batch-v1` has it
 
 ## Commands
 
-Run from the product root. For a dry-run omit `--live-plan-sha256 "$TASK31_PLAN_SHA"`. After separate owner approval, the `0600` owner-only `authorization.json` in the private batch root must contain `plan_sha256` equal to the value below, `owner_approved` equal to `true`, and `incremental_spend_usd` equal to `0`. Live billing checks run before dispatch and on resume.
+Run the preflight from the product root.
 
 ```sh
-TASK31_PLAN_SHA=1d78cfa16ee054cdd6bbbff8689892262353d61cbbb3f93d723aac05b7a0a237
+PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --plan
+for shard in r1s1 r1s2 r1s3 r2s1 r2s2 r2s3 r3s1 r3s2 r3s3; do
+  PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard "$shard"
+done
+```
+
+The live commands below require separate owner approval. The `0600` owner-only `authorization.json` in the private batch root must contain `plan_sha256` equal to the value below, `owner_approved` equal to `true`, and `incremental_spend_usd` equal to `0`. Live billing checks run before dispatch and on resume.
+
+```sh
+TASK31_PLAN_SHA=b138e9008bc71d106fe61acdd5faa716a5a1b60d400cbf5d1d9b28470d03e36c
 ```
 
 ### Round 1 (45 sources)
@@ -90,23 +99,83 @@ PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r3s2 --li
 PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r3s3 --live-plan-sha256 "$TASK31_PLAN_SHA"
 ```
 
-After all nine source indexes are present, reconcile the 105 inputs in frozen order. Exact-scope requests use batches of up to 40 rows, keeping each exact-scope group intact. The result lands in `final/reconciled/results.json` under the private batch root.
+After all nine source indexes are present, reconcile the 105 inputs in frozen order. Exact-scope requests use batches of up to 40 rows, keeping each exact-scope group intact. Under the private batch root, `final/reconciled/results.json` is published with `completion-receipt.json`. Resume checks the current plan and exact result bytes against that receipt.
 
 ```sh
 PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --reconcile --live-plan-sha256 "$TASK31_PLAN_SHA"
 ```
 
+## Review fixes
+
+- Markdown qualifier quotes use whole-word and whole-amount matching. Null optional fields parse as absent. Reconciliation requires typed sidecars when the qualifier experiment is enabled.
+- Distinct same-view groups merge repeated scope and horizon identities and retain a failure and lineage for each merged row. Empty identities share their own group when distinct identities trigger this path. The near-leaf guard still keeps the surviving identities separate.
+- Task 31 pins the transitive script imports, verifies the final completion receipt on resume, and enforces saved-canary audit checks under optimized Python.
+- Historical tooling requires the relevant index and answer-key pins, records a terminal state after a continuation startup failure, checks Task 25 trace and replay integrity, and validates qualifier scoring inputs and budget limits.
+- Task 23 requires reader agreement on material terms before accepting consensus. An unresolved judgment with no structured claim must be resolved or supplied with a claim before sensitivity enumeration.
+
 ## Completion evidence
 
 ```sh
 PYTHONPATH=src .venv/bin/python -B scripts/audit_task31_canary_flags.py
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --plan
-.venv/bin/python -m pytest -q tests/unit/test_task31_batch.py tests/unit/test_task30_batch_canary.py tests/unit/test_task24_qualifiers.py tests/unit/test_reconcile.py tests/unit/test_results.py tests/unit/test_authoritative_replay.py
+PYTHONPATH=src .venv/bin/python -B -O scripts/audit_task31_canary_flags.py
+.venv/bin/python -m pytest -q tests/unit/test_task31_batch.py tests/unit/test_task30_batch_canary.py \
+  tests/unit/test_task24_qualifiers.py tests/unit/test_reconcile.py tests/unit/test_results.py \
+  tests/unit/test_authoritative_replay.py tests/unit/test_result_projection.py tests/unit/test_schemas.py \
+  tests/unit/test_task23_review_savings_adjudication.py tests/unit/test_task31_task23_hardening.py \
+  tests/unit/test_task21_mixed_adjudication.py tests/unit/test_task21_mixed_continuation.py \
+  tests/unit/test_task24_scoring.py tests/unit/test_task27_leaf_mapping.py \
+  tests/unit/test_task28_continuation_grading.py tests/unit/test_task28_qualifier_score.py \
+  tests/unit/test_task29_qualifier_layout_score.py tests/unit/test_task31_older_hardening.py
 .venv/bin/python -m pytest -q
-MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -m pytest -q tests/regression
+MR_POC_ROOT=../poc .venv/bin/python -m pytest -q tests/regression
 git diff --check
 ```
 
-All nine shard commands above passed with the live argument omitted and the same plan hash. They checked 101 input pairs and 428 initial and full-ledger request probes, with zero launches. Three shards emitted PDF font metrics notices and completed their checks. A separate coverage check matched positions 5–105 exactly once, kept every normalized firm intact, and verified all four reused source pairs.
+The normal and optimized canary audits reproduced **12/26** flagged rows
+for Run A and **3/8** for Run B after the reconciliation change. Both
+replays matched all saved requests and preserved the contributing call IDs.
 
-The focused suite passed 364 tests and 101 subtests. The fake-provider tests cover a failed source, followed by an interruption and resume, a 429 wait and retry, a qualifier denied reserved checker capacity, and final publication with explicit source failures. The full suite passed 1,461 tests and 605 subtests with local Chromium permitted to start. The qv3 saved-output regression passed all 24 checks. Live subscription status, provider rate-limit format, actual conditional request demand, elapsed time and final batch output remain unverified. The task ran zero product models and used no sub-agents.
+The focused suite passed 504 tests and 182 subtests. Fake-provider tests
+covered interruption and resume, refusal after final-result tampering,
+explicit source failures, rate limits, and reserved checker capacity.
+The first full-suite run hit two sandbox permission errors starting local
+Chromium. The same command passed 1,493 tests and 677 subtests with
+Chromium permitted to start. The qv3 saved-output regression passed all
+24 checks. Both working-tree and branch diff whitespace checks passed.
+
+All nine shard dry runs reported the same refreshed plan SHA-256 and zero
+launches. They covered 101 new input pairs and 428 request probes. The
+plan also verified the four saved canary inputs and the transitive script
+pins. The checked plan retains the 1,271-launch ceiling.
+
+### Historical offline checks
+
+```sh
+PYTHONPATH=src .venv/bin/python -B -c 'from scripts import adjudicate_task23_review_savings as s; root=s.launcher.ROOT; scope=s.launcher.task22.read_private_file(root / "scope.json", s.launcher.SCOPE_SHA); s.load_reference(root, scope, "1e07accaefeb837fb3e93f5e82c573e152e9d659950be7e89e057a264cc3ff31", s.source_catalog(root, scope))'
+PYTHONPATH=src .venv/bin/python -B -O scripts/report_task25_repeat_traces.py \
+  ../private-controls/task24/20261203-qualifier-slot-pilot-v1
+PYTHONPATH=src .venv/bin/python -B scripts/replay_task25_pdf_qualifiers.py \
+  --task24 ../private-controls/task24/20261203-qualifier-slot-pilot-v1 \
+  --seal ../private-controls/task25/20261203-pilot-noise-v1/pdf-image-review.json \
+  --seal-sha256 cd12c22eecc7a717de08f23f80c31c2c7f5f185b04722ff55d37e2ffdf6c5bfd
+.venv/bin/python -m pytest -q tests/unit/test_task29_qualifier_layout_score.py \
+  tests/unit/test_task31_older_hardening.py -k 'task29 or qualifier_layout'
+PYTHONPATH=src .venv/bin/python -B scripts/replay_task29_qualifier_verifier.py
+```
+
+The Task 23 offline adjudication stopped at the sealed reference. All 17
+former consensus groups require resolver review under the stricter check.
+The seal already contains resolver judgments for 28 other groups. A revised
+score requires the missing judgments. The three phase-lock digests and the
+published score digest still match the Task 23 brief. The old sensitivity
+code could count a null claim as supported. The sealed Phase A lock had zero
+unresolved judgments with null claims.
+
+Task 25's trace report passed with optimization enabled. PDF replay
+preserved all eight prior acceptances and recovered 13 qualifier quotes with
+zero model launches. Task 29's targeted suite passed 11 tests and the
+saved-response replay passed with zero launches. The pre-fix and updated
+Task 29 `plan_bytes` produced identical bytes on the same Task 31 plan.
+Building and hashing the Task 31 plan succeeded with Task 29's `budget`
+disabled. The plan fields other than `pins` retained the same digest
+(`e17f96cfe8241546599f4b22ddc85263db1b96ee5eae603466b13e7216ececd2`).

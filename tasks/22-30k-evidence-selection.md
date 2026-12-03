@@ -230,12 +230,16 @@ decision-sensitive dispute gives no quality decision.
 | Strong review flags | 0 | 0 | 0 |
 | Supported rows with supporting evidence from snapshots over 60,000 characters | 11 | 10 | -1 |
 | Unflagged unsupported rows | 0 | 1 | +1 |
-| Captured genuine warrants | 9 | 7 | -2 |
+| Distinct genuine issues on flagged rows | 9 | 7 | -2 |
 | Flagged rows with a genuine warrant | 6 | 5 | -1 |
 | Genuine issues on unflagged rows | 3 | 3 | 0 |
 | Unflagged rows with a genuine warrant | 2 | 2 | 0 |
 | Confirmed anchors captured | 13 of 20 | 14 of 20 | +1 |
 | High-priority anchors captured | 12 of 14 | 13 of 14 | +1 |
+
+The sealed Phase B grades count distinct issues by source, row and issue
+identity. One flagged row can account for several issues. The six flagged
+and two unflagged control rows with a genuine warrant are row counts.
 
 Review status remained the same in all 27 equivalent supported pairs. Nineteen
 pairs were unflagged and eight were flagged in both arms. The 13 unmatched

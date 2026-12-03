@@ -90,8 +90,9 @@ OUTCOME=56f9495508363070a9b4d015bd78ef065428048cbbc3630b236fc2563bb05001
 .venv/bin/python -B scripts/grade_task29_qualifier_layout.py blind --outcome-sha256 "$OUTCOME"
 .venv/bin/python -B scripts/replay_task29_qualifier_verifier.py
 .venv/bin/python -B scripts/check_seed_assets.py
-MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
-.venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+MR_POC_ROOT=../poc
+MR_POC_ROOT="$MR_POC_ROOT" .venv/bin/python -B scripts/check_qv3_acceptance.py
+.venv/bin/python -B scripts/check_authoritative_replay.py --root ../private-controls/task04/20261028-corrected01 --poc-root "$MR_POC_ROOT"
 ```
 
 ## Blinded grades and agreement
@@ -120,7 +121,7 @@ A whole-row match requires identical support, anchor nominations and element gra
 
 ```sh
 export PYTHONPATH=src
-GRADES=/Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task29/20261203-qualifier-layout-check-v1/scoring
+GRADES=../private-controls/task29/20261203-qualifier-layout-check-v1/scoring
 KEY=99c05b0b73f037888c3dad6da848250dcc76295e888f5194035441a5e35e61cf
 QUALIFIERS=ab218cee86665517e001477b5f5070df7185b243df564de01b0327e5f7c55fbe
 .venv/bin/python -B scripts/grade_task29_qualifier_layout.py lock-primary --key-sha256 "$KEY" --reader-a "$GRADES/reader-a" --reader-b "$GRADES/reader-b" --resolver "$GRADES/resolver"

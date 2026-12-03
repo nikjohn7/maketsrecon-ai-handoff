@@ -74,12 +74,12 @@ env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B -m pytest \
   -p no:cacheprovider -q --tb=short tests/unit/test_task24_qualifiers.py \
   tests/unit/test_result_producer.py tests/unit/test_stage_recording.py
 env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
-env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
-  MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc \
+MR_POC_ROOT=../poc
+env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src MR_POC_ROOT="$MR_POC_ROOT" \
   .venv/bin/python -B scripts/check_qv3_acceptance.py
 env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
-  --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 \
-  --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+  --root ../private-controls/task04/20261028-corrected01 \
+  --poc-root "$MR_POC_ROOT"
 TASK26_PRIVATE=../private-controls/task26/20261203-missed-anchor-trace-v1
 env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:scripts .venv/bin/python -B \
   "$TASK26_PRIVATE/task26_verify_traces.py" "$TASK26_PRIVATE"
