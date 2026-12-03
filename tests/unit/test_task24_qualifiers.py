@@ -13,7 +13,7 @@ import pypdfium2
 import pytest
 
 from marketsrecon import ingest, pdfinventory, reconcile, results, run
-from marketsrecon.recording import RecordingContext
+from marketsrecon.recording import RecordingContext, RecordingError
 from marketsrecon.schemas import CandidateCall
 
 
@@ -77,6 +77,12 @@ def pipeline(tmp_path):
                 stage = "visual"
                 assert visual is not None
                 payload = {"judgment": visual(inputs)}
+            elif "quotes" in inputs:
+                stage = "visual"
+                assert visual is not None
+                judgment = visual(inputs)
+                payload = {"judgments": [{"quote_id": item["quote_id"], "judgment": judgment}
+                                         for item in inputs["quotes"]]} if isinstance(judgment, str) else judgment
             elif "native_source_path" in inputs:
                 stage = "checker"
                 payload = {"verdicts": [
@@ -559,10 +565,13 @@ def test_pdf_qualifier_prefers_cited_page_and_rejects_out_of_range(tmp_path, mon
         ("1%", "Hold 1% through 2% for reserves.", "", {3: "present_verbatim"}, None, [2]),
         ("2%", "Hold 1% up to 2% for reserves.", "", {3: "present_verbatim"}, None, [2]),
         ("Start with the first sleeve.", "", "", {3: "runner_missing"}, None, [2, 3]),
+        ("Only the first tranche.", "", "", {2: "recording_error"}, None, [2]),
+        ("Only the first tranche.", "", "", {2: "duplicate_id", 3: "omitted_id"}, None, [2, 3]),
     ],
     ids=["wrap", "compound", "scrambled", "image-only", "wrong-page", "paraphrase", "absent", "ellipsis",
          "range-prefix", "wrapped-sign", "exponent", "partial-compound", "dropped-unit",
-         "dropped-unit-words", "digit-group", "unit-prefix", "range-through", "range-up-to", "runner-error"],
+         "dropped-unit-words", "digit-group", "unit-prefix", "range-through", "range-up-to", "runner-error",
+         "optional-recorder-error", "invalid-ids"],
 )
 def test_pdf_later_qualifiers_require_verbatim_evidence_on_a_requested_page(
     tmp_path, monkeypatch, pipeline, proposed, page_text, earlier_page_text, page_verdicts,
@@ -590,11 +599,17 @@ def test_pdf_later_qualifiers_require_verbatim_evidence_on_a_requested_page(
     attempted = []
 
     def visual(inputs):
-        page = int(inputs["locator"].removeprefix("p."))
+        page = inputs["physical_page"]
         attempted.append((page, inputs))
         verdict = page_verdicts.get(page, "absent")
         if verdict == "runner_missing":
             raise FileNotFoundError("Synthetic runner missing")
+        if verdict == "recording_error":
+            raise RecordingError("Synthetic recording failure")
+        if verdict == "duplicate_id":
+            return {"judgments": [{"quote_id": 0, "judgment": "present_verbatim"}] * 2}
+        if verdict == "omitted_id":
+            return {"judgments": []}
         return verdict
 
     extraction = {("outlook", True): ([_candidate(stance)], []),
@@ -603,39 +618,131 @@ def test_pdf_later_qualifiers_require_verbatim_evidence_on_a_requested_page(
     assert [page for page, _ in attempted] == visual_pages
     record_dir = tmp_path / "runs/work/qualifiers/model-records"
     records = [json.loads(path.read_text(encoding="utf-8")) for path in record_dir.glob("attempt-*.json")]
-    visual_records = {record["inputs"]["locator"]: record
+    visual_records = {record["inputs"]["physical_page"]: record
                       for record in records if record["stage"] == "visual_verifier"}
-    assert set(visual_records) == {f"p.{page}" for page in visual_pages}
+    assert set(visual_records) == set(visual_pages)
+    assert sum(record["stage"] == "visual_verifier" for record in records) == len(visual_pages)
     for page, request in attempted:
-        assert request["evidence_quote"] == proposed
-        assert request["sub_asset_class"] == LEAF and request["view"] == "O"
+        assert request["quotes"] == [{"quote_id": 0, "quote": proposed}]
         projection = Path(request["native_source_path"])
         assert projection.parent.name == "qualifier-pages"
         with pdfplumber.open(projection) as projected:
             assert len(projected.pages) == 3
             assert [p.page_number for p in projected.pages if p.extract_text().strip()] == [page]
-        record = visual_records[f"p.{page}"]
-        assert (record["source_id"], record["chunk_id"]) == (source.source_id, "pdf:p2-3")
+        record = visual_records[page]
+        assert (record["source_id"], record["chunk_id"]) == (source.source_id, f"qualifiers:p{page}")
         assert record["visual_pdf"]["requested_pages"] == [page]
+        assert record["configuration"]["max_repair_attempts"] == 0
         assert record["input_file_hashes"] == {
             str(projection): sha256(projection.read_bytes()).hexdigest(),
             str(tmp_path / "runs/work/qualifiers/outlook/outlook.pdf"): sha256(pdf.read_bytes()).hexdigest(),
         }
     [row] = data.results
-    if verified_page is None:
-        assert not row.qualifiers and not data.validated_qualifiers
-        [failure] = data.failures
-        assert failure.reason_code == "qualifier_quote_not_found"
-        assert failure.rejected_qualifier.quote == proposed
+    assert not data.failures
+    [qualifier] = row.qualifiers
+    assert data.validated_qualifiers == (qualifier,)
+    assert (qualifier.quote, qualifier.evidence_origin, qualifier.physical_page) == (proposed, "pdf", verified_page)
+    assert qualifier.target_candidate_id is None and qualifier.char_span is None
+    assert qualifier.attachment_status == "not_independently_checked"
+    if verified_page is not None:
+        assert qualifier.verification_status == ("visual_verified" if visual_pages else "text_verified")
+    elif any(page_verdicts.get(page, "absent") in {"absent", "present_paraphrase"} for page in visual_pages):
+        assert qualifier.verification_status == "not_verified"
     else:
-        assert not data.failures
-        [qualifier] = row.qualifiers
-        assert data.validated_qualifiers == (qualifier,)
-        assert (qualifier.quote, qualifier.evidence_origin, qualifier.physical_page) == (
-            proposed, "pdf", verified_page
-        )
-        assert qualifier.target_candidate_id is None and qualifier.char_span is None
+        assert qualifier.verification_status == "not_independently_checked"
 
     baseline, baseline_requests, _ = pipeline([source], extraction, run_id="historical", treatment=False)
     assert baseline_requests.keys() == {"extraction", "checker"}
     assert not baseline.validated_qualifiers and not baseline.failures
+
+
+def test_qualifier_visual_budget_resets_per_document_and_preserves_unchecked_proposals(tmp_path, monkeypatch, pipeline):
+    stance = "We are overweight US equities."
+    pdf = tmp_path / "paired.pdf"
+    with pypdfium2.PdfDocument.new() as paired:
+        for _ in range(6):
+            paired.new_page(612, 792).close()
+        paired.save(pdf)
+    monkeypatch.setattr(run, "_pdf_page_texts", lambda _: [""] * 6)
+    monkeypatch.setattr(ingest, "_extract_pdf_text", lambda *args, **kwargs: ("", 6, (), (), ""))
+    monkeypatch.setattr(pdfinventory, "inventory_selection",
+                        lambda *args: SimpleNamespace(selected_pages=tuple(range(1, 7)), shadow_addition_pages=()))
+    sources = [replace(_source(tmp_path, source_id, stance, firm=source_id), pdf_path=pdf)
+               for source_id in ("synthetic-one", "synthetic-two")]
+    first = "Use only listed instruments."
+    second = "Use only existing holdings."
+    unchecked = "The guidance covers new subscriptions."
+    extraction = {}
+    for source in sources:
+        extraction[source.source_id, True] = ([_candidate(stance)], [])
+        extraction[source.source_id, "pdf:p1-5"] = ([], [_later(first), _later(second)])
+        extraction[source.source_id, "pdf:p6-6"] = ([], [_later(unchecked)])
+
+    def visual(inputs):
+        if inputs["physical_page"] == 1:
+            assert [item["quote"] for item in inputs["quotes"]] == [first, second]
+            return {"judgments": [{"quote_id": 0, "judgment": "present_verbatim"}]}
+        assert [item["quote"] for item in inputs["quotes"]] == [second]
+        return "absent"
+
+    data, requests, _ = pipeline(sources, extraction, visual=visual)
+    assert [inputs["physical_page"] for inputs, _ in requests["visual"]] == list(range(1, 6)) * 2
+    assert len(data.results) == 2
+    for row in data.results:
+        by_quote = {q.quote: q for q in row.qualifiers}
+        assert by_quote[first].physical_page == 1 and by_quote[first].verification_status == "visual_verified"
+        assert by_quote[second].verification_status == "not_verified" and by_quote[second].physical_page is None
+        assert by_quote[unchecked].verification_status == "not_independently_checked"
+        assert by_quote[unchecked].physical_page is None and by_quote[unchecked].chunk.pages == (6,)
+        assert {q.attachment_status for q in row.qualifiers} == {"not_independently_checked"}
+
+
+def test_qualifier_batch_tries_in_scope_candidate_citation_first(tmp_path, monkeypatch):
+    pdf = tmp_path / "outlook.pdf"
+    quotes = ("Use existing holdings only.", "Allow no new hedges.")
+    chunk = ingest.Chunk("pdf:p2-3", "p.2-3", pdf, kind="paired_pdf_pages", pages=(2, 3))
+    candidate = CandidateCall.from_mapping({
+        "source_id": "fixture", "chunk_id": chunk.chunk_id, "locator": "p.1, p.3",
+        **_candidate("We overweight US equities.", qualifiers=[_qualifier(quote) for quote in quotes]),
+    })
+    candidate = replace(candidate, candidate_id="candidate")
+    monkeypatch.setattr(run, "_pdf_page_texts", lambda _: ["", "", ""])
+    document = SimpleNamespace(source_id="fixture", document_version_id="document")
+    pending = []
+    accepted, failures = run._validate_qualifiers(
+        chunk, [candidate], (), document, visual_pdf=run.VisualPdfRequest(pdf, (2, 3), True),
+        pdf_texts={}, pending_pdf=pending,
+    )
+    attempts = []
+
+    def verify(path, page, batch):
+        assert path == pdf
+        attempts.append((page, batch))
+        return {quotes[0]: "absent", quotes[1]: "present_verbatim"} if page == 3 else {quotes[0]: "present_verbatim"}
+
+    checked = run._verify_pdf_qualifiers(pending, verify)
+    assert not failures and attempts == [(3, quotes), (2, quotes[:1])]
+    assert [(checked[q].physical_page, checked[q].candidate_cited_pages) for q in accepted] == [(2, (3,)), (3, (3,))]
+
+
+def test_crossed_qualifier_citations_share_page_reads_and_favor_own_cited_location(tmp_path):
+    pdf = tmp_path / "outlook.pdf"
+    chunk = results.ChunkRef("pdf:p2-3", "paired_pdf_pages", (2, 3), None, None)
+    a = results.ValidatedQualifier("sizing", "Use existing holdings only.", "doc", chunk, "pdf", LEAF, "O",
+                                   candidate_cited_pages=(2,))
+    b = replace(a, quote="Allow no new hedges.", candidate_cited_pages=(3,))
+    requests = [run._PendingPdfQualifier(a, pdf, (2, 3)), run._PendingPdfQualifier(b, pdf, (3, 2))]
+    pages = []
+
+    def verify(path, page, quotes):
+        assert path == pdf
+        pages.append((page, quotes))
+        return {quote: "present_verbatim" for quote in quotes}
+
+    checked = run._verify_pdf_qualifiers(requests, verify)
+    assert pages == [(2, (a.quote, b.quote)), (3, (b.quote,))]
+    assert (checked[a].physical_page, checked[b].physical_page) == (2, 3)
+
+    pages.clear()
+    checked = run._verify_pdf_qualifiers(requests, verify, page_budget=1)
+    assert pages == [(2, (a.quote, b.quote))] and set(checked) == {a}

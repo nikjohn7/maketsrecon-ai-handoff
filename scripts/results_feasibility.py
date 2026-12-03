@@ -1494,6 +1494,7 @@ _QUALIFIER_RECORD_FIELDS = (
     "kind", "quote", "document_version_id", "chunk.chunk_id", "chunk.kind", "chunk.pages",
     "chunk.char_start", "chunk.char_end", "evidence_origin", "sub_asset_class", "view",
     "physical_page", "char_span.start", "char_span.end", "target_candidate_id",
+    "verification_status", "attachment_status", "candidate_cited_pages",
 )
 
 

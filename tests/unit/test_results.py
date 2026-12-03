@@ -78,6 +78,104 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(rc.results_problems(other_attempt, taxonomy=load_taxonomy()), [])
 
 
+class QualifierContractTest(unittest.TestCase):
+    def setUp(self):
+        build = SyntheticBuilder()
+        document = build.document("qualifiers", "Invented Firm")
+        pdf_args = {
+            "chunk_id": "pdf:p4-5", "kind": "visual", "locator": "p.5; p.4 - Allocation chart",
+            "cited": (5, 4), "region": "Allocation chart", "match_basis": "pdf_read",
+            "outcome": "pdf_read", "pages": (5, 4), "found": (), "tier": "none",
+        }
+        pdf = build.call(document, "Duration", "O", "We are overweight duration.", **pdf_args)
+        text = build.call(document, "US Large Cap", "N", "We are neutral on US large caps.")
+        for call, (kind, quote, origin) in zip(
+            (pdf, text),
+            (("maturity", "Use four-year bonds only.", "pdf"), ("scope", "Existing positions only.", "markdown")),
+            strict=True,
+        ):
+            index = len(build.results)
+            candidate = build.candidates[index]
+            build.candidates[index] = replace(candidate, qualifiers=(schemas.QualifierProposal(kind, quote),))
+            qualifier = rc.ValidatedQualifier(
+                kind, quote, document.document_version_id, candidate.chunk, origin, candidate.sub_asset_class,
+                candidate.view, target_candidate_id=candidate.candidate_id,
+                physical_page=4 if origin == "pdf" else None,
+                char_span=rc.CharSpan(100, 100 + len(quote)) if origin == "markdown" else None,
+            )
+            row = build.result(document.firm, candidate.sub_asset_class, candidate.view, [call])
+            build.results[index] = replace(row, qualifiers=(qualifier,))
+        self.file = build.finish()
+        self.pdf, self.text = (row.qualifiers[0] for row in self.file.results)
+        self.file = refreshed(replace(self.file, validated_qualifiers=(self.pdf, self.text)))
+
+    def _with(self, qualifier):
+        old = self.pdf if qualifier.target_candidate_id == self.pdf.target_candidate_id else self.text
+        rows = tuple(replace(row, qualifiers=(qualifier,)) if row.qualifiers == (old,) else row
+                     for row in self.file.results)
+        return refreshed(replace(self.file, results=rows, validated_qualifiers=tuple(
+            qualifier if item == old else item for item in self.file.validated_qualifiers
+        )))
+
+    def test_historical_qualifiers_omit_status_fields_and_reload(self):
+        for qualifier in (self.pdf, self.text):
+            fields = rc.to_plain(qualifier)
+            self.assertFalse({"verification_status", "attachment_status", "candidate_cited_pages"} & fields.keys())
+        self.assertEqual(rc.load_results(rc.dumps(self.file)), self.file)
+
+    def test_pdf_statuses_round_trip_without_altering_call_evidence(self):
+        for status in ("text_verified", "visual_verified", "not_verified", "not_independently_checked"):
+            with self.subTest(status=status):
+                verified = status in ("text_verified", "visual_verified")
+                qualifier = replace(
+                    self.pdf, verification_status=status, attachment_status="not_independently_checked",
+                    physical_page=4 if verified else None, candidate_cited_pages=(5,),
+                )
+                changed = self._with(qualifier)
+                encoded = rc.dumps(changed)
+                self.assertEqual(json_schema_errors(rc.results_json_schema(), json.loads(encoded)), [])
+                self.assertEqual(rc.load_results(encoded), changed)
+                self.assertEqual(changed.passages, self.file.passages)
+                self.assertEqual(changed.results[0].passage_ids, self.file.results[0].passage_ids)
+                self.assertNotEqual(changed.results[0].result_version, self.file.results[0].result_version)
+
+    def test_markdown_status_requires_its_text_span(self):
+        verified = replace(self.text, verification_status="text_verified", attachment_status="not_independently_checked")
+        self.assertEqual(rc.results_problems(self._with(verified)), [])
+        for qualifier, message in (
+            (replace(verified, char_span=None), "literal span"),
+            (replace(verified, verification_status="visual_verified"), "only supports text verification"),
+            (replace(verified, candidate_cited_pages=(4,)), "only supports text verification"),
+        ):
+            with self.subTest(message=message):
+                self.assertTrue(any(message in problem for problem in rc.results_problems(self._with(qualifier))))
+
+    def test_unverified_pdf_cannot_hold_a_verified_locator(self):
+        pending = replace(self.pdf, verification_status="not_independently_checked", physical_page=None)
+        for changes in ({"physical_page": 4}, {"char_span": rc.CharSpan(0, 4)}):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(rc.ResultsValidationError, "unverified qualifier cannot carry"):
+                    rc.validate_results(self._with(replace(pending, **changes)))
+        for page in (None, 6):
+            with self.subTest(page=page):
+                verified = replace(self.pdf, verification_status="visual_verified", physical_page=page)
+                with self.assertRaisesRegex(rc.ResultsValidationError, "verified PDF qualifier needs a physical page"):
+                    rc.validate_results(self._with(verified))
+
+    def test_candidate_citation_is_an_ordered_in_scope_hint(self):
+        for pages, message in (((4, 5), "citation order"), ((5, 5), "citation order"), ((9,), "presented PDF chunk")):
+            with self.subTest(pages=pages):
+                tampered = replace(self.pdf, verification_status="visual_verified", candidate_cited_pages=pages)
+                with self.assertRaisesRegex(rc.ResultsValidationError, message):
+                    rc.validate_results(self._with(tampered))
+
+    def test_qualifier_chunk_must_stay_within_its_pdf(self):
+        chunk = replace(self.pdf.chunk, pages=(4, 21))
+        pending = replace(self.pdf, verification_status="not_verified", physical_page=None, chunk=chunk)
+        with self.assertRaisesRegex(rc.ResultsValidationError, "PDF chunk inside its source"):
+            rc.validate_results(self._with(pending))
+
+
 class StrictDecodingTest(unittest.TestCase):
     def setUp(self):
         self.payload = json.loads(rc.dumps(synthetic_results()))
@@ -1371,7 +1469,8 @@ class SchemaFileTest(unittest.TestCase):
         optional_fields = {
             "Candidate": {"scope", "horizon", "qualifiers"},
             "ValidatedCall": {"review_policy"},
-            "ValidatedQualifier": {"physical_page", "char_span", "target_candidate_id"},
+            "ValidatedQualifier": {"physical_page", "char_span", "target_candidate_id", "verification_status",
+                                   "attachment_status", "candidate_cited_pages"},
             "AuthoritativeResult": {"scope", "horizon", "qualifiers"},
             "Failure": {"qualifiers", "rejected_qualifier"},
             "ResultsFile": {"validated_qualifiers"},

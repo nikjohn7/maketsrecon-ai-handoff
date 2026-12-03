@@ -129,6 +129,7 @@ SourceType = Literal["md", "txt", "pdf", "html"]
 DateFrom = Literal["", "md_text", "txt_text", "pdf_text", "html"]
 EvidenceOrigin = Literal["markdown", "pdf"]
 RowEvidenceOrigin = Literal["markdown", "pdf", "both"]
+QualifierVerificationStatus = Literal["text_verified", "visual_verified", "not_verified", "not_independently_checked"]
 MatchBasis = Literal["whole_page", "columns", "pdf_read", "unverified", "ambiguous", "not_found"]
 PageOutcome = Literal[
     "confirmed", "corrected", "added", "ambiguous", "not_found", "pdf_read", "no_pdf", "not_checked",
@@ -639,7 +640,7 @@ class CharSpan:
 
 @dataclass(frozen=True, slots=True)
 class ValidatedQualifier:
-    """Verbatim limit found in the current material for a proposed leaf and view."""
+    """Proposed limit with its own source location and verification status."""
 
     kind: str
     quote: str
@@ -651,6 +652,11 @@ class ValidatedQualifier:
     physical_page: Page | None = field(default=None, metadata={"omit_if_none": True})
     char_span: CharSpan | None = field(default=None, metadata={"omit_if_none": True})
     target_candidate_id: CandidateId | None = field(default=None, metadata={"omit_if_none": True})
+    verification_status: QualifierVerificationStatus | None = field(default=None, metadata={"omit_if_none": True})
+    attachment_status: Literal["not_independently_checked"] | None = field(
+        default=None, metadata={"omit_if_none": True},
+    )
+    candidate_cited_pages: tuple[Page, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -2216,8 +2222,41 @@ def _accounting_problems(results: ResultsFile, context: _Context) -> list[str]:
     return problems
 
 
+def _qualifier_locator_problems(
+    qualifier: ValidatedQualifier, document: DocumentVersion | None, name: str,
+) -> list[str]:
+    chunk, span, page = qualifier.chunk, qualifier.char_span, qualifier.physical_page
+    status = qualifier.verification_status
+    cited = qualifier.candidate_cited_pages
+    problems = []
+    if qualifier.evidence_origin == "markdown":
+        if status not in (None, "text_verified") or cited:
+            problems.append(f"{name}: Markdown qualifier only supports text verification")
+        if (chunk.kind != "text_chars" or chunk.pages or page is not None
+                or span is None or chunk.char_start is None or chunk.char_end is None
+                or not chunk.char_start <= span.start < span.end <= chunk.char_end
+                or span.end - span.start != len(qualifier.quote)):
+            problems.append(f"{name}: Markdown qualifier needs a literal span inside its current text chunk")
+        return problems
+
+    if (chunk.kind == "text_chars" or not chunk.pages or chunk.char_start is not None or chunk.char_end is not None):
+        problems.append(f"{name}: PDF qualifier needs a presented PDF chunk inside its source")
+    elif document is not None:
+        last_page = max(chunk.pages) if status is not None else page
+        if last_page is not None and (document.pdf_page_count is None or last_page > document.pdf_page_count):
+            problems.append(f"{name}: PDF qualifier needs a presented PDF chunk inside its source")
+    if status in ("not_verified", "not_independently_checked"):
+        if page is not None or span is not None:
+            problems.append(f"{name}: unverified qualifier cannot carry a verified locator")
+    elif page not in chunk.pages or span is not None:
+        problems.append(f"{name}: verified PDF qualifier needs a physical page inside its presented PDF chunk")
+    if not set(cited) <= set(chunk.pages):
+        problems.append(f"{name}: candidate-cited pages must be inside the qualifier's presented PDF chunk")
+    return problems
+
+
 def _qualifier_problems(results: ResultsFile, context: _Context) -> list[str]:
-    """Check source locations, lineage placement and coverage of validated limits."""
+    """Check source locations, lineage placement and coverage of qualifiers."""
     problems = []
     registry = set(results.validated_qualifiers)
     if len(registry) != len(results.validated_qualifiers):
@@ -2229,23 +2268,18 @@ def _qualifier_problems(results: ResultsFile, context: _Context) -> list[str]:
             problems.append(f"{name}: unknown document version")
         if not qualifier.kind.strip() or not qualifier.quote.strip():
             problems.append(f"{name}: requires nonempty kind and quote")
-        chunk, span, page = qualifier.chunk, qualifier.char_span, qualifier.physical_page
-        if qualifier.evidence_origin == "markdown":
-            if (chunk.kind != "text_chars" or chunk.pages or page is not None
-                    or span is None or chunk.char_start is None or chunk.char_end is None
-                    or not chunk.char_start <= span.start < span.end <= chunk.char_end
-                    or span.end - span.start != len(qualifier.quote)):
-                problems.append(f"{name}: Markdown qualifier needs a literal span inside its current text chunk")
-        elif (chunk.kind == "text_chars" or chunk.char_start is not None or chunk.char_end is not None
-              or span is not None or page not in chunk.pages or (document is not None and
-              (document.pdf_page_count is None or page > document.pdf_page_count))):
-            problems.append(f"{name}: PDF qualifier needs a physical page inside its presented PDF chunk")
+        problems += _qualifier_locator_problems(qualifier, document, name)
+        candidate = context.candidates.get(qualifier.target_candidate_id)
         if qualifier.target_candidate_id is not None:
-            candidate = context.candidates.get(qualifier.target_candidate_id)
             proposal = QualifierProposal(qualifier.kind, qualifier.quote)
             if (candidate is None or not _qualifier_matches(qualifier, candidate)
-                    or candidate.chunk != chunk or proposal not in candidate.qualifiers):
+                    or candidate.chunk != qualifier.chunk or proposal not in candidate.qualifiers):
                 problems.append(f"{name}: direct qualifier must match its extracted candidate and proposal")
+        if qualifier.candidate_cited_pages:
+            cited = set(qualifier.candidate_cited_pages)
+            if (candidate is None
+                    or qualifier.candidate_cited_pages != tuple(page for page in candidate.cited_pages if page in cited)):
+                problems.append(f"{name}: candidate-cited pages must follow the direct target's citation order")
 
     accounted = set()
     rejected = set()

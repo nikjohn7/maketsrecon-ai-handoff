@@ -1809,6 +1809,26 @@
     "ValidatedQualifier": {
       "additionalProperties": false,
       "properties": {
+        "attachment_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "not_independently_checked"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidate_cited_pages": {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": "array"
+        },
         "char_span": {
           "anyOf": [
             {
@@ -1857,6 +1877,22 @@
           "anyOf": [
             {
               "pattern": "^can_[0-9a-f]{32}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verification_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "text_verified",
+                "visual_verified",
+                "not_verified",
+                "not_independently_checked"
+              ],
               "type": "string"
             },
             {

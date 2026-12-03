@@ -523,15 +523,24 @@ Failure reason codes equal `assemble.ALL_REASON_CODES`.
 
 Candidates can carry `scope`, `horizon` and `qualifiers`. Each qualifier
 proposal contains `kind` and the verbatim `quote` proposed by the extractor.
-The authoritative row carries its primary scope and horizon and the validated
-qualifiers retained across contributing records. A validated qualifier has the
-exact `document_version_id` and `chunk`, `evidence_origin`, proposed
-`sub_asset_class` and `view`, and either its `physical_page` or its exact
-`char_span`. In-part proposals also name their `target_candidate_id`.
+The authoritative row carries its primary scope and horizon and the qualifier
+records retained across contributing calls. Each qualifier has its own quote,
+`document_version_id`, `chunk`, `evidence_origin`, proposed `sub_asset_class` and
+`view`. In-part proposals also name their `target_candidate_id`.
+
+`verification_status` records `text_verified`, `visual_verified`, `not_verified`
+(the visual check did not confirm the wording), or `not_independently_checked`
+(no usable visual judgment was available). Verified quotes have a
+`physical_page` for PDF evidence or an exact `char_span` for Markdown. Unverified
+PDF quotes retain their source chunk and may carry the direct candidate's
+ordered in-chunk `candidate_cited_pages` as locator hints. `attachment_status`
+records `not_independently_checked` when the attachment to the stance has no
+independent judgment. Historical qualifiers omit these fields and retain their
+verified locator.
 
 The source and results files carry a `validated_qualifiers` ledger. A source row,
-final row or failure records the relevant entries in `qualifiers`. Each
-validated entry must appear on a final row or a failure. A rejected quote is
+final row or failure records the relevant entries in `qualifiers`. Each entry
+must appear on a final row or a failure. A rejected quote is
 recorded as `rejected_qualifier` on a `qualifier_quote_not_found` chunk failure.
 These fields are omitted when absent or empty.
 
