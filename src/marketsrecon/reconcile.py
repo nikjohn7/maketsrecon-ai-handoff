@@ -806,6 +806,8 @@ def run_reconcile(
         if (not sidecar.is_file() and manifest.is_file()
                 and "- source records: source_records.json" in manifest.read_text(encoding="utf-8").splitlines()):
             raise ReconcileError("source records are missing for a structured source run")
+    if qualifier_experiment and not any(path.exists() for path in sidecars):
+        raise ReconcileError("qualifier experiment requires source records for all inputs")
     if any(path.exists() for path in sidecars):
         if not all(path.is_file() for path in sidecars):
             raise ReconcileError("source records are missing for one or more inputs")

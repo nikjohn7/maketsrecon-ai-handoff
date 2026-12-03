@@ -254,6 +254,16 @@ class PrecedenceLadderTests(unittest.TestCase):
 
 
 class ScopeOutcomeTests(unittest.TestCase):
+    def test_qualifier_experiment_requires_source_sidecars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "output.csv"
+            with path.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=reconcile.OUTPUT_COLUMNS)
+                writer.writeheader()
+                writer.writerow(_row().raw)
+            with self.assertRaisesRegex(reconcile.ReconcileError, "requires source records"):
+                run_reconcile([path], use_llm=False, qualifier_experiment=True)
+
     def test_distinct_identities_merge_duplicates_and_keep_unspecified_separate(self):
         rows = [replace(_row(view="O", source=name), scope=scope) for name, scope in
                 [("A", "US"), ("B", "US"), ("C", "Europe"), ("D", None), ("E", None)]]

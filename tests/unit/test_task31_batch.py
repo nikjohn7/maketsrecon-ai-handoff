@@ -76,6 +76,45 @@ def test_shard_continues_after_failed_provider_and_resumes_after_stop(tmp_path, 
     first = batch.finish_batch(plan, sources, final, lambda: None, {})
     assert first["launches"] == 0
     assert batch.finish_batch(plan, sources, final, lambda: None, {}) == {"results_sha256": first["results_sha256"]}
+    receipt_path = final / "reconciled/completion-receipt.json"
+    receipt = receipt_path.read_text()
+    receipt_path.unlink()
+    with pytest.raises(RuntimeError, match="receipt or results missing"):
+        batch.finish_batch(plan, sources, final, lambda: None, {})
+    receipt_path.write_text(receipt)
+    with pytest.raises(RuntimeError, match="receipt does not match"):
+        batch.finish_batch({**plan, "changed": True}, sources, final, lambda: None, {})
+    receipt_path.unlink()
+    target = final / "receipt-copy.json"
+    target.write_text(receipt)
+    receipt_path.symlink_to(target)
+    with pytest.raises(RuntimeError, match="symlinks"):
+        batch.finish_batch(plan, sources, final, lambda: None, {})
+    receipt_path.unlink()
+    receipt_path.write_text(receipt)
+    result_path = final / "reconciled/results.json"
+    result_path.write_text(result_path.read_text() + " ")
+    with pytest.raises(RuntimeError, match="receipt does not match"):
+        batch.finish_batch(plan, sources, final, lambda: None, {})
+
+
+def test_transitive_script_pins_include_live_dependencies(tmp_path, monkeypatch):
+    paths = batch.script_dependencies()
+    names = {path.name for path in paths}
+    assert {"run_task28_qualifier_trial.py", "run_task29_qualifier_layout.py",
+            "compare_task21_extraction.py", "audit_task31_canary_flags.py"} <= names
+    roots = {batch, batch.audit, batch.canary, batch.canary.trial, batch.canary.task29,
+             batch.frozen.task21}
+    assert {Path(module.__file__).resolve() for module in roots} <= {Path(p) for p in batch.script_pins()}
+    entry = tmp_path / "entry.py"
+    entry.write_text("from scripts import middle\n")
+    (tmp_path / "middle.py").write_text("def use():\n    from scripts import leaf\n")
+    leaf = tmp_path / "leaf.py"
+    leaf.write_text("VALUE = 1\n")
+    monkeypatch.setattr(batch, "__file__", str(entry))
+    pins = batch.script_pins()
+    assert {str(entry), str(tmp_path / "middle.py"), str(leaf)} <= set(pins)
+    assert pins[str(leaf)] == batch.digest(leaf)
 
 
 def test_qualifier_cannot_spend_the_checker_reserve(tmp_path, monkeypatch):

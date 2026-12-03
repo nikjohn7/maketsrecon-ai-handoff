@@ -40,13 +40,13 @@ def replay(arm, plan, outcome):
         row = next(attempts)
         path = records / row["file"]
         saved = canary.read_private(path, receipt["attempt_record_sha256"][row["file"]])
-        assert saved["status"] == "success" and saved["stage"] == context.stage
-        assert (saved["engine"], saved["model"], saved["effort"]) == (engine, model, effort)
-        assert saved["inputs"] == jsonable(inputs) and saved["prompt_file_hash"] == canary.digest(Path(prompt))
-        assert saved["full_prompt"] == llm._compose_prompt(Path(prompt).read_text(), inputs)
+        canary.require(saved["status"] == "success" and saved["stage"] == context.stage, "saved attempt stage or status changed")
+        canary.require((saved["engine"], saved["model"], saved["effort"]) == (engine, model, effort), "saved attempt settings changed")
+        canary.require(saved["inputs"] == jsonable(inputs) and saved["prompt_file_hash"] == canary.digest(Path(prompt)), "saved inputs or prompt hash changed")
+        canary.require(saved["full_prompt"] == llm._compose_prompt(Path(prompt).read_text(), inputs), "saved full prompt changed")
         raw = saved["response_text"]
         payload = parser(raw)
-        assert jsonable(payload) == saved["parsed_payload"]
+        canary.require(jsonable(payload) == saved["parsed_payload"], "saved parsed payload changed")
         return llm.ParsedCallResult(payload, raw, engine, saved["attempt"], (path,))
 
     settings = plan["stage_settings"][arm]["reconcile_scope"]
@@ -56,13 +56,13 @@ def replay(arm, plan, outcome):
             engine=settings["engine"], model=settings["model"], effort=settings["effort"],
             context=RecordingContext(canary.LAYOUT, records, "run"),
         )
-    assert next(attempts, None) is None
+    canary.require(next(attempts, None) is None, "unused saved reconciliation attempts")
     rows = [reconcile.row_from_raw(raw, "reconciled", i) for i, raw in enumerate(replayed.output_rows)]
     rebuilt = replayed.results_tracker.finish(rows, replayed.tracked_rows, canary.LAYOUT)
     checked = rc.load_results(json.dumps(rc.to_plain(rebuilt)))
-    assert {call for row in checked.results for call in row.lineage.contributing_call_ids} == {
+    canary.require({call for row in checked.results for call in row.lineage.contributing_call_ids} == {
         call for row in saved_results.results for call in row.lineage.contributing_call_ids
-    }
+    }, "replayed lineage differs from saved results")
     return {"saved": counts(saved_results.results), "replay": counts(checked.results)}
 
 

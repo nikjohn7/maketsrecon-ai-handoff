@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 from collections import Counter, defaultdict
 from contextlib import contextmanager, nullcontext
 from functools import partial
@@ -41,6 +42,39 @@ REQUEST_SIZE_ERRORS = {
     "source ledger exceeds the byte cap", "Codex outbound prompt or pages exceed frozen context or input guard",
     "Claude prompt exceeds frozen size guard", "scoped PDF exceeds frozen Claude transport envelope",
 }
+
+
+def script_dependencies():
+    """Find statically imported scripts, including imports inside functions."""
+    directory = Path(__file__).resolve().parent
+    pending = [Path(__file__).resolve()]
+    found = set()
+    while pending:
+        path = pending.pop()
+        if path in found:
+            continue
+        found.add(path)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+            names = []
+            if isinstance(node, ast.ImportFrom) and node.module == "scripts":
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("scripts."):
+                names = [node.module.split(".")[1]]
+            elif isinstance(node, ast.Import):
+                names = [alias.name.split(".")[1] for alias in node.names if alias.name.startswith("scripts.")]
+            for name in names:
+                dependency = directory / f"{name}.py"
+                require(dependency.is_file(), f"imported script is missing: {name}")
+                pending.append(dependency.resolve())
+    return found
+
+
+def script_pins():
+    paths = script_dependencies()
+    for module in (canary, audit, mixed, prior, frozen, task22, mixed.sizing, canary.transport,
+                   prior.checker_control, canary.trial, canary.task29, frozen.task21):
+        paths.add(Path(module.__file__).resolve())
+    return {str(path): digest(path) for path in paths}
 
 
 def requests(geometry):
@@ -154,10 +188,7 @@ def build_plan():
                  str(frame_path): canary.FRAME_SHA, str(archived_path): frozen.AUDIT_SHA, **candidate["tool_sha256"]})
     pins.update({str(mixed.provenance.PROJECT_ROOT / key): value
                  for key, value in mixed.provenance.file_hashes().items()})
-    for module in (canary, mixed, prior, frozen, task22, mixed.sizing, canary.transport, prior.checker_control):
-        path = Path(module.__file__).resolve()
-        pins[str(path)] = digest(path)
-    pins[str(Path(__file__).resolve())] = digest(Path(__file__))
+    pins.update(script_pins())
     mixed.verify_files(pins)
     plan = {"pins": pins, "source_pins": source_pins, "geometry": geometries, "shards": slots, "budgets": budgets,
             "final_cap": FINAL_CAP, "total_cap": total, "incremental_spend_usd": 0, "canary_csvs": canary_csvs,
@@ -474,11 +505,23 @@ def finish_batch(plan, sources, root, verify, env):
     destination = root / "reconciled"
     existing = destination / "results.json"
     expected = {source.source_id for source in sources.values()}
-    if existing.is_file():
-        result = mixed.rc.load_results(existing.read_text())
+    receipt_path = destination / "completion-receipt.json"
+    require(not destination.is_symlink(), "saved full-batch destination is a symlink")
+    if destination.exists():
+        require(not existing.is_symlink() and not receipt_path.is_symlink(), "saved full-batch files are symlinks")
+        require(existing.is_file() and receipt_path.is_file(), "saved full-batch completion receipt or results missing")
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            result_bytes = existing.read_bytes()
+        except (ValueError, OSError) as exc:
+            raise RuntimeError("invalid full-batch completion receipt") from exc
+        result_digest = sha256(result_bytes).hexdigest()
+        require(receipt == {"plan_sha256": plan_sha(plan), "results_sha256": result_digest},
+                "saved full-batch completion receipt does not match plan or results")
+        result = mixed.rc.load_results(result_bytes.decode("utf-8"))
         require({doc.source_id for doc in result.documents} | {failure.source_ref for failure in result.failures} == expected,
                 "saved full-batch results do not cover the frozen scope")
-        return {"results_sha256": digest(existing)}
+        return {"results_sha256": result_digest}
     journal = Journal(root / "launches.json", {"total": FINAL_CAP, "codex": FINAL_CAP, "claude": 0})
     attempt = root / f"reconcile-attempt-{len(list(root.glob('reconcile-attempt-*'))) + 1:03d}"
     (attempt / "live" / "empty-cli-cwd").mkdir(parents=True, mode=0o700)
@@ -493,6 +536,10 @@ def finish_batch(plan, sources, root, verify, env):
     validated = mixed.rc.load_results((staged / "results.json").read_text())
     require({doc.source_id for doc in validated.documents} | {failure.source_ref for failure in validated.failures} == expected,
             "full-batch results do not account for every frozen source")
+    canary.trial.atomic_json(staged / "completion-receipt.json", {
+        "plan_sha256": plan_sha(plan), "results_sha256": digest(staged / "results.json"),
+    })
+    prior.sync_directory(staged)
     staged.rename(destination)
     prior.sync_directory(root)
     return {"results_sha256": digest(existing), "launches": len(journal.rows)}

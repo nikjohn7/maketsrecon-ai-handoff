@@ -181,8 +181,8 @@ class CandidateCall:
             basis=basis,
             delta_value=delta_value,
             delta_unit=delta_unit,
-            scope=_require_text(value, "scope") if include_qualifiers and "scope" in value else None,
-            horizon=_require_text(value, "horizon") if include_qualifiers and "horizon" in value else None,
+            scope=_require_text(value, "scope") if include_qualifiers and value.get("scope") is not None else None,
+            horizon=_require_text(value, "horizon") if include_qualifiers and value.get("horizon") is not None else None,
             qualifiers=_qualifier_proposals(value) if include_qualifiers else (),
         )
         return candidate
@@ -302,7 +302,9 @@ def _require_text(value: dict[str, Any], field: str) -> str:
 
 
 def _qualifier_proposals(value: dict[str, Any]) -> tuple[QualifierProposal, ...]:
-    items = value.get("qualifiers", [])
+    items = value.get("qualifiers")
+    if items is None:
+        items = []
     if not isinstance(items, list):
         raise SchemaError("qualifiers must be a list")
     proposals: list[QualifierProposal] = []
