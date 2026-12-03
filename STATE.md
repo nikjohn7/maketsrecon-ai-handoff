@@ -13,9 +13,11 @@ defaults to fixed 8,000-character chunks. The paragraph and whole-document
 layouts are selectable. The experimental `--qualifier-experiment` prompt
 carries validated qualifier quotes, scope and horizon into authoritative
 results. PDF qualifiers use token-preserving normalization and can fall
-back to verbatim verification on a single visible page. Reconciliation's
-opt-in carries a displaced row's validated qualifiers on a recorded
-same-claim judgment when the final view matches. Single-run prompt
+back to visual verification in page batches. The experiment caps visual
+qualifier checks at five attempts per document and records the quote's locator,
+verification status and whether its attachment was independently checked.
+Reconciliation's opt-in carries a displaced row's validated qualifiers on a
+recorded same-claim judgment when the final view matches. Single-run prompt
 comparisons remain exploratory. Assembly requires current-chunk evidence
 for prose calls. The production checker uses the candidate quote and extraction
 ledger. The optional `--checker-context`
@@ -33,6 +35,11 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-03: [Task 29](tasks/29-qualifier-layout-check.md) selected the 30k
+  layout for the qualifier candidate. Both 8k repeats retained 21 complete
+  anchors against 23 and 22 at 30k. The owner selected the qualifier prompt
+  as the next large-batch candidate. Task 28's gate verdict stands. Offline
+  replay projected 3 and 8 verifier batches against 5 and 19 recorded launches.
 - 2026-12-03: [Task 28](tasks/28-replicated-qualifier-trial.md) completed all
   four arms on six firms in 176 launches. The qualifier repeats kept 23 and 22
   complete anchors against 19 in each revised repeat. One unflagged unsupported
@@ -83,7 +90,6 @@ dashboard and deployment are future milestones.
   One synthetic batch accounted for 105 sources, including two ingest
   failures, and published 102 final calls with cross-boundary merge lineage
   in a validated results file. Unit and qv3 gates passed with zero live calls.
-- 2026-11-30: Restored the corrected-control replay using hashed recorded prompts and the approved Task 14 flag change across CSV and XLSX. The summary-control plan passed with four digests and three firm pages planned and zero model calls.
 - 2026-11-28: The output guide records the adopted view codes and definitions
   for Basis and Checker doubt. The export retains cited pages marked as
   lacking text verification and omits Stance doubt on `UNCERTAIN`. Task 14
@@ -93,15 +99,15 @@ dashboard and deployment are future milestones.
 
 ## Next / Open
 
-- Decide whether to authorize a bounded Q2-only continuation from its 46
-  successful records. Production keeps its current settings.
 - Complete the Task 27 owner answer sheet and score the four saved runs.
-- Prepare the live 105-source batch brief and obtain separate authorization.
-  Task 15 remains optional.
+- Prepare the live 105-source batch brief with the qualifier candidate and
+  30k layout. Obtain separate batch authorization. Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
   evidence, independent reviewers and labels, adjudication, and final-output
   matching. Compare the frozen configuration pin with the exact run manifest
   and provenance before matching outputs.
 - The analyst action set and review organization remain undecided, so Task 10's action step and firm-grouping helpers are blocked. Rebuild experimental results predating the raw-span version fix before using analyst targets.
-- The verified Neuberger AI scope difference remains separate. The visual-verifier stage has no recorded response coverage.
+- The verified Neuberger AI scope difference remains open. Task 29's page-batched
+  verifier has saved-request replay and synthetic coverage. Live quality of
+  the page-batched judgments remains open.
 - Client decisions in `PRODUCT_PLAN.md` section 14 remain open, including providers, application run location, access and retention. Private fixture access is settled in `FIXTURE_INVENTORY.md` section 5.
