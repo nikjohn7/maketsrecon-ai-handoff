@@ -1378,6 +1378,7 @@ class NearLeafClusterDecision:
     # Distinct original leaves in each merged group (for the coverage advisory's
     # near_leaf_action flag - a pair is "acted" when both its leaves sit in one set).
     merged_leaf_sets: tuple[frozenset[str], ...] = ()
+    applied_groups: tuple[NearLeafGroup, ...] = ()
 
 
 def _cluster_rule(cluster: NearLeafCluster) -> tuple[str, str]:
@@ -1477,16 +1478,23 @@ def apply_cluster(
     merged_leaf_sets: list[frozenset[str]] = []
     saw_merge = False
     saw_cross_view = False
-
+    applied_groups: list[NearLeafGroup] = []
     for group in verdict.groups:
-        members = [cluster.rows[rid] for rid in group.member_row_ids]
-
-        distinct = [identifier for row in members for identifier in row.distinct_decisions]
+        distinct = [identifier for rid in group.member_row_ids
+                    for identifier in cluster.rows[rid].distinct_decisions]
         if len(distinct) != len(set(distinct)):
-            return _keep_cluster(
-                cluster, NL_ACTION_NEEDS_HUMAN, "needs_human",
-                "near-leaf merge grouped stances exact reconciliation kept distinct",
+            # The exact pass already resolved which rows must stay separate.
+            # Reject this proposal without discarding independent judgments.
+            applied_groups.extend(
+                NearLeafGroup((rid,), NL_DISTINCT, None, None,
+                              "near-leaf merge rejected because exact reconciliation kept the stances distinct")
+                for rid in group.member_row_ids
             )
+        else:
+            applied_groups.append(group)
+
+    for group in applied_groups:
+        members = [cluster.rows[rid] for rid in group.member_row_ids]
         if len(members) == 1:
             row = members[0]
             emit[id(row)] = dict(row.raw)
@@ -1546,7 +1554,7 @@ def apply_cluster(
 
     bucket = "mixed" if (saw_merge and saw_cross_view) else ("merged" if saw_merge else "kept")
     return NearLeafClusterDecision(
-        cluster, emit, tuple(failures), tuple(audits), bucket, tuple(merged_leaf_sets)
+        cluster, emit, tuple(failures), tuple(audits), bucket, tuple(merged_leaf_sets), tuple(applied_groups)
     )
 
 

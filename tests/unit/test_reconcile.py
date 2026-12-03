@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from tests.recording_support import RecordingTestCase
 from marketsrecon.recording import RecordingContext
 from pathlib import Path
@@ -579,6 +580,22 @@ class NearLeafApplyTests(unittest.TestCase):
         self.assertEqual(2, len([r for r in decision.emit.values() if r is not None]))
         self.assertEqual((), decision.failures)
         self.assertEqual("kept", decision.action_bucket)
+
+    def test_exact_distinction_blocks_only_the_conflicting_near_leaf_group(self) -> None:
+        leaves = ["RE - Logistics", "RE - US Logistics", "RE - Europe Logistics", "RE - US Logistics"]
+        rows = [_nl_row("Firm", leaf, "O", f"D{i}") for i, leaf in enumerate(leaves)]
+        rows[:2] = [replace(row, distinct_decisions=frozenset({"exact-distinct"})) for row in rows[:2]]
+        cluster = self._cluster(rows)
+        indexes = {row.source_title: i for i, row in enumerate(cluster.rows)}
+        conflicting = NearLeafGroup((indexes["D0"], indexes["D1"]), NL_SAME_CLAIM, leaves[0], None, "same")
+        independent = NearLeafGroup((indexes["D2"], indexes["D3"]), NL_SAME_CLAIM, leaves[2], None, "same")
+        decision = apply_cluster(cluster, NearLeafVerdict((conflicting, independent)), _TAX)
+
+        self.assertEqual("merged", decision.action_bucket)
+        self.assertEqual([REASON_NEAR_LEAF_MERGED], [failure.reason_code for failure in decision.failures])
+        self.assertEqual(["none", "none"], [decision.emit[id(row)]["review_flag"] for row in rows[:2]])
+        self.assertEqual(["D0", "D1"], [audit.source for audit in decision.audits[:2]])
+        self.assertTrue(all("exact reconciliation" in audit.mapping_reason for audit in decision.audits[:2]))
 
     def test_invalid_canonical_label_fails_closed(self) -> None:
         rows = [_nl_row("KKR", "US Treasuries", "O", "A"),

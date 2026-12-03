@@ -160,7 +160,7 @@ class Tracker:
                 tracks[id(row)].reasons.append(_reason("near_leaf_needs_human", record.decision_id))
             return
         failures = iter(cluster_decision.failures)
-        for group in verdict.groups:
+        for group in cluster_decision.applied_groups:
             members = [cluster.rows[i] for i in group.member_row_ids]
             if len(members) == 1:
                 row = members[0]
