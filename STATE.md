@@ -17,9 +17,10 @@ back to visual verification in page batches. The experiment caps visual
 qualifier checks at five attempts per document and records the quote's locator,
 verification status and whether its attachment was independently checked.
 Reconciliation's opt-in carries a displaced row's validated qualifiers on a
-recorded same-claim judgment when the final view matches. Single-run prompt
-comparisons remain exploratory. Assembly requires current-chunk evidence
-for prose calls. The production checker uses the candidate quote and extraction
+recorded same-claim judgment when the final view matches. Near-leaf reconciliation
+keeps exact-scope distinctions and applies independent judgments in the same
+cluster. Single-run prompt comparisons remain exploratory. Assembly requires
+current-chunk evidence for prose calls. The production checker uses the candidate quote and extraction
 ledger. The optional `--checker-context`
 adds a nearby quote window or directs the checker to the cited PDF page when
 the extracted text is unreliable. When a visual claim depends on an image the
@@ -35,6 +36,11 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-03: [Task 31](tasks/31-batch-prep.md) fixed the cluster-wide review
+  cascade. Saved Run A reconciliation went from 28/29 flags to 12/26 with all
+  contributing calls retained. Nine offline-checked shards cover 101 new
+  sources and reuse four canary inputs in final reconciliation. The guarded
+  launcher checkpoints each source and caps the plan at 1,271 launches.
 - 2026-12-03: [Task 30](tasks/30-batch-canary.md) ran two guarded canaries in
   parallel on four frozen sources. Both published validated results in 26
   launches with 37 final rows, 31 review flags and 34 qualifier placements.
@@ -92,18 +98,12 @@ dashboard and deployment are future milestones.
   alternatives. An October holdout page contained a stance cue absent from
   Markdown. [Task 16](tasks/16-pdf-inventory-coverage.md) records the other
   pins, sample design and checks.
-- 2026-12-01: [Task 19](tasks/19-batch-capacity.md) removed the 20-source ceiling.
-  One synthetic batch accounted for 105 sources, including two ingest
-  failures, and published 102 final calls with cross-boundary merge lineage
-  in a validated results file. Unit and qv3 gates passed with zero live calls.
 
 ## Next / Open
 
 - Complete the Task 27 owner answer sheet and score the four saved runs.
-- Prepare the live 105-source batch brief with the qualifier candidate and
-  30k layout. Size actual shard limits and carry forward the four canary
-  source outputs for full-batch reconciliation. Obtain separate batch
-  authorization. Task 15 remains optional.
+- Obtain separate owner authorization for the Task 31 batch plan before
+  live billing checks and dispatch. Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
   evidence, independent reviewers and labels, adjudication, and final-output
   matching. Compare the frozen configuration pin with the exact run manifest
