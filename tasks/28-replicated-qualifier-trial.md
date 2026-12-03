@@ -1,6 +1,18 @@
 # Task 28 - Replicated six-document qualifier trial
 
-Inconclusive on 2026-12-03 AEDT. The one-use run stopped at Q2's per-provider guard. R1, R2 and Q1 published validated results. Branch `task/28-replicated-qualifier-trial` is stacked on Task 27 at `9976619`.
+Q2 continuation authorized on 2026-12-03 AEDT after the first dispatch stopped at its per-provider guard. R1, R2 and Q1 published validated results. Branch `task/28-replicated-qualifier-trial` is stacked on Task 27 at `9976619`.
+
+## Continuation authorization and decision amendment
+
+The owner authorizes Q2 alone to continue after verifying and reusing all 46 successful responses. Q2 now has an 80-launch cumulative limit and a 40-launch cumulative Claude limit, including the original 46 and 20 respectively. The trial retains its 240-launch ceiling, first-party subscription checks and US$0 incremental spend ceiling. Stop and report if Q2 would exceed a limit. Reuse the Task 28 launcher, model matrix, inputs and treatments. Preserve all original receipts.
+
+This amendment was recorded after the stop and before any blinded packet or grade existed. The full 35-anchor set determines the result. Repeat the analysis on the predeclared 17-anchor sensitivity set. Three gates decide the result:
+
+1. Each Q run must exceed each R run in complete anchors.
+2. Q mean unflagged unsupported rows must be at most R mean.
+3. At least 90% of validated final-row qualifier placements must be material and correctly attached, with zero misstated actions.
+
+Report the original stable-loss, support, review-work and conflict gates individually as diagnostics. Stable complete counts remain descriptive. A difference above three complete anchors between R repeats makes the result inconclusive. An unresolved grade that can change a deciding gate or the repeat veto also makes the result inconclusive. Publish every existing table and add visual-verification cost per document and per qualifier, repeated quotes on a physical page, and the counterfactual launch count for one call per document/page within each Q run.
 
 ## Design and authorization
 
