@@ -5,11 +5,12 @@ from __future__ import annotations
 import argparse
 import ast
 from collections import Counter, defaultdict
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from functools import partial
 from hashlib import sha256
 import json
 from math import ceil
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -33,8 +34,8 @@ llm, run, reconcile = mixed.llm, mixed.run, mixed.reconcile
 require, digest, read_private = canary.require, canary.digest, canary.read_private
 ROOT = canary.trial.PRIVATE / "task31/20261203-batch-v1"
 LAYOUT = canary.LAYOUT
-SHARDS = {f"r{round_id}s{shard}": size for round_id, sizes in enumerate(((15, 15, 15), (15, 15, 15), (4, 4, 3)), 1)
-          for shard, size in enumerate(sizes, 1)}
+ROUNDS = {round_id: tuple(f"r{round_id}s{shard}" for shard in (1, 2, 3)) for round_id in (1, 2, 3)}
+SHARDS = {name: size for names in ROUNDS.values() for name, size in zip(names, (12, 12, 11), strict=True)}
 FINAL_CAP = 100
 UNIT_FILES = ("output.csv", "source_records.json", "failures.csv")
 SOURCE_ERRORS = {"ingest_error", "engine_error", "json_parse_error", "checker_error"}
@@ -124,8 +125,8 @@ def build_plan():
     candidate = read_private(runtime_path, outcome["runtime_sha256"])
     frame_path = canary.FRAME / "manifest.json"
     frame = read_private(frame_path, canary.FRAME_SHA)
-    # The approved input has no analyst companion groups. All remaining
-    # documents of each normalized firm are still kept on the same shard.
+    # The approved input has no analyst companion groups. All documents of
+    # each normalized firm are kept on the same shard.
     require(not frame["configuration"]["default_configuration_reference"]["group_notes"], "frozen companion plan changed")
     paths = {name: canary.FRAME / name for name in ("sources.json", "source-list.csv")}
     pins = {str(path): frame["artifact_sha256"][name] for name, path in paths.items()}
@@ -147,8 +148,7 @@ def build_plan():
         geometries[position] = frozen.input_geometry(expected)
         source_pins[position] = {str(source.local_path.resolve(strict=True)): row["source_sha256"],
                                  str(source.pdf_path.resolve(strict=True)): row["pdf_sha256"]}
-        if position > 4:
-            groups[normalize_firm(source.firm)].append(position)
+        groups[normalize_firm(source.firm)].append(position)
 
     prompt = candidate["analyze_prompt_files"]["QA"]
     stages = mixed.stage_settings()
@@ -164,25 +164,11 @@ def build_plan():
             and digest(run.QUALIFIER_VISUAL_PROMPT) == candidate["qualifier_visual_prompt"],
             "the pinned candidate or its transport settings changed")
     slots = pack(groups.values(), geometries)
-    require(sorted(i for positions in slots.values() for i in positions) == list(range(5, 106)),
-            "shards must cover every uncached frozen position exactly once")
+    require(sorted(i for positions in slots.values() for i in positions) == list(range(1, 106)),
+            "shards must cover every frozen position exactly once")
     budgets = {name: capacity(positions, geometries) for name, positions in slots.items()}
     total = FINAL_CAP + sum(budget["total"] for budget in budgets.values())
     require(total <= 1400, "cumulative launch caps exceed 1,400")
-
-    canary_csvs = []
-    for arm, first in zip(canary.ARMS, (1, 3), strict=True):
-        live = canary.ROOT / "runs" / arm / "live"
-        receipt_path = live / "outcome.json"
-        receipt_sha = outcome["arms"][arm]["outcome_sha256"]
-        receipt = read_private(receipt_path, receipt_sha)["receipt"]
-        root = live / LAYOUT
-        results = root / "reconciled/results.json"
-        mixed.verify_files({str(results): receipt["results_sha256"]})
-        path = root / LAYOUT
-        verify_source_output(path, {sources[i - 1].source_id for i in (first, first + 1)})
-        pins.update({str(receipt_path): receipt_sha, str(results): receipt["results_sha256"], **source_artifacts(path)})
-        canary_csvs.append(str(path / "output.csv"))
 
     pins.update({str(outcome_path): audit.OUTCOME_SHA, str(runtime_path): outcome["runtime_sha256"],
                  str(frame_path): canary.FRAME_SHA, str(archived_path): frozen.AUDIT_SHA, **candidate["tool_sha256"]})
@@ -191,7 +177,7 @@ def build_plan():
     pins.update(script_pins())
     mixed.verify_files(pins)
     plan = {"pins": pins, "source_pins": source_pins, "geometry": geometries, "shards": slots, "budgets": budgets,
-            "final_cap": FINAL_CAP, "total_cap": total, "incremental_spend_usd": 0, "canary_csvs": canary_csvs,
+            "final_cap": FINAL_CAP, "total_cap": total, "incremental_spend_usd": 0,
             "prompt": prompt["path"], "stages": stages, "shard_root": str(ROOT),
             **{key: candidate[key] for key in ("transport", "billing", "tool_paths", "tool_sha256", "qualifier_visual_prompt")}}
     return plan, {i: source for i, source in enumerate(sources, 1)}
@@ -473,13 +459,14 @@ def process_shard(plan, sources, shard, root, verify, env, *, process=process_so
 
 
 def final_inputs(plan, sources):
-    files = dict(zip(range(1, 5), (Path(path) for path in plan["canary_csvs"] for _ in range(2)), strict=True))
+    files = {}
+    current = plan_sha(plan)
     for name, positions in plan["shards"].items():
-        state = checkpoint(ROOT / "runs" / name / "output.json", plan_sha(plan), positions, sources)
+        state = checkpoint(ROOT / "runs" / name / "output.json", current, positions, sources)
         require(len(state["sources"]) == len(positions), "every shard must account for all its sources before reconciliation")
         for index, entry in state["sources"].items():
             files[int(index)] = Path(entry["path"]) / "output.csv"
-    return list(dict.fromkeys(files[i] for i in range(1, 106)))
+    return [files[i] for i in range(1, 106)]
 
 
 def batched_scope(groups, **options):
@@ -560,7 +547,43 @@ def private_directory(path):
     prior.private_root(path)
 
 
-def live(plan, sources, shard, expected):
+def round_worker(shard, run_shard, process_ids, start, result):
+    with result:
+        require(start.wait(30), "round workers did not all start")
+        result.send(run_shard(shard, tuple(str(pid) for pid in process_ids)))
+
+
+def run_round(round_id, run_shard):
+    names = ROUNDS[round_id]
+    context = multiprocessing.get_context("fork")
+    process_ids = context.Array("i", len(names))
+    start = context.Event()
+    workers = {}
+    with ExitStack() as receivers:
+        try:
+            for i, name in enumerate(names):
+                receive, send = context.Pipe(duplex=False)
+                receivers.enter_context(receive)
+                with send:
+                    process = context.Process(target=round_worker, args=(name, run_shard, process_ids, start, send))
+                    process.start()
+                    workers[name] = (process, receive)
+                    process_ids[i] = process.pid
+            start.set()
+        finally:
+            if not start.is_set():
+                for process, _ in workers.values():
+                    process.terminate()
+            for process, _ in workers.values():
+                process.join()
+        failed = [name for name, (process, _) in workers.items() if process.exitcode != 0]
+        require(not failed, f"round {round_id} failed in shards: {', '.join(failed)}")
+        # Each worker sends one small summary, with detailed state on disk.
+        reports = {name: receive.recv() for name, (_, receive) in workers.items()}
+    return {"round": round_id, "shards": reports, "launches": sum(row["launches"] for row in reports.values())}
+
+
+def live(plan, sources, shard, expected, *, round_id=None):
     current = plan_sha(plan)
     require(current == expected, "the supplied launch plan hash differs")
     approval_path = ROOT / "authorization.json"
@@ -571,19 +594,36 @@ def live(plan, sources, shard, expected):
     require(approval == {"plan_sha256": current, "owner_approved": True, "incremental_spend_usd": 0},
             "live dispatch requires separate owner authorization for this exact plan")
     with prior.dispatch_lock(ROOT.parent):
-        root = ROOT / "runs" / shard if shard else ROOT / "final"
-        private_directory(root)
-        billing_root = root / "billing"
-        private_directory(billing_root)
         env = task22.provider_environment()
-        billing, identity = task22.preflight(billing_root, plan, current, approval_sha, env)
-        pins = {**plan["pins"], **billing, str(approval_path): approval_sha}
 
-        def verify():
-            mixed.verify_files(pins)
-            task22.local_provider_check(plan, env, identity)
+        def prepare(name):
+            root = ROOT / "runs" / name if name else ROOT / "final"
+            private_directory(root)
+            billing_root = root / "billing"
+            private_directory(billing_root)
+            billing, identity = task22.preflight(billing_root, plan, current, approval_sha, env)
+            pins = {**plan["pins"], **billing, str(approval_path): approval_sha}
 
-        verify()
+            def verify():
+                mixed.verify_files(pins)
+                task22.local_provider_check(plan, env, identity)
+
+            verify()
+            return root, verify
+
+        if round_id is not None:
+            prepared = {name: prepare(name) for name in ROUNDS[round_id]}
+            check = prior.checker_control.check_concurrency
+
+            def run_shard(name, approved_parents):
+                root, verify = prepared[name]
+                with patch.object(prior.checker_control, "check_concurrency",
+                                  partial(check, approved_parents=approved_parents)):
+                    return process_shard(plan, sources, name, root, verify, env)
+
+            return run_round(round_id, run_shard)
+
+        root, verify = prepare(shard)
         return process_shard(plan, sources, shard, root, verify, env) if shard else finish_batch(plan, sources, root, verify, env)
 
 
@@ -591,6 +631,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     unit = parser.add_mutually_exclusive_group(required=True)
     unit.add_argument("--shard", choices=SHARDS)
+    unit.add_argument("--round", type=int, choices=ROUNDS)
     unit.add_argument("--reconcile", action="store_true")
     unit.add_argument("--plan", action="store_true")
     parser.add_argument("--live-plan-sha256", help="dispatch only with separate owner authorization")
@@ -602,10 +643,13 @@ def main():
         report = {"shards": plan["shards"], "capacity": plan["budgets"], "total_cap": plan["total_cap"],
                   "final_cap": FINAL_CAP, "launches": 0}
     elif args.live_plan_sha256:
-        report = live(plan, sources, args.shard, args.live_plan_sha256)
+        report = live(plan, sources, args.shard, args.live_plan_sha256, round_id=args.round)
     elif args.shard:
         private_directory(ROOT)
         report = dry_run(plan, sources, args.shard)
+    elif args.round is not None:
+        private_directory(ROOT)
+        report = run_round(args.round, lambda name, _: dry_run(plan, sources, name))
     else:
         report = {"source_outputs": len(final_inputs(plan, sources)), "launches": 0}
     print(json.dumps({"plan_sha256": current, **report}, indent=2, sort_keys=True))

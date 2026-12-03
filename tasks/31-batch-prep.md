@@ -35,28 +35,28 @@ The offline replay used the saved source-stage CSVs and typed sidecars, matched 
 
 ## Frozen batch plan
 
-Plan SHA-256 `b138e9008bc71d106fe61acdd5faa716a5a1b60d400cbf5d1d9b28470d03e36c`.
+Plan SHA-256 `21de5ae66366ee7ae4808fca98b5b4313df3210b695395a02ae88a9785b7c854`.
 
-The launcher checks the Task 30 prompt, model and effort matrix, subscription transport, 30k target and 40k ceiling, frozen PDF selections, and five qualifier page attempts per document. It groups the 101 new sources by normalized firm before packing shards. The frozen list has no analyst companion notes, and Task 30 records the regional editions as independent inputs. Positions 1–4 enter final reconciliation through their two saved source CSVs and sidecars. `--plan` prints the frozen positions for each shard.
+The launcher checks the Task 30 prompt, model and effort matrix, subscription transport, 30k target and 40k ceiling, frozen PDF selections, and five qualifier page attempts per document. It groups all 105 frozen sources by normalized firm before packing three rounds of 35 sources. The frozen list has no analyst companion notes, and Task 30 records the regional editions as independent inputs. Positions 1–4 go through fresh extraction with their assigned shards. `--plan` prints the frozen positions for each shard.
 
 | Shard | Sources | Extraction requests | Planned checker slots | Eligible qualifier pages | Codex cap | Claude cap | Total cap |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| r1s1 | 15 | 71 | 15 | 53 | 98 | 80 | 178 |
-| r1s2 | 15 | 54 | 15 | 51 | 78 | 80 | 158 |
-| r1s3 | 15 | 62 | 15 | 55 | 88 | 80 | 168 |
-| r2s1 | 15 | 56 | 15 | 48 | 81 | 80 | 161 |
-| r2s2 | 15 | 88 | 15 | 53 | 118 | 80 | 198 |
-| r2s3 | 15 | 58 | 15 | 54 | 83 | 80 | 163 |
-| r3s1 | 4 | 14 | 4 | 15 | 22 | 29 | 51 |
-| r3s2 | 4 | 14 | 4 | 15 | 22 | 29 | 51 |
-| r3s3 | 3 | 11 | 3 | 13 | 18 | 25 | 43 |
-| **Shards** | **101** | **428** | **101** | **357** | **608** | **563** | **1,171** |
+| r1s1 | 12 | 59 | 12 | 44 | 81 | 78 | 159 |
+| r1s2 | 12 | 49 | 12 | 42 | 70 | 76 | 146 |
+| r1s3 | 11 | 45 | 11 | 39 | 64 | 71 | 135 |
+| r2s1 | 12 | 41 | 12 | 40 | 60 | 74 | 134 |
+| r2s2 | 12 | 78 | 12 | 43 | 103 | 77 | 180 |
+| r2s3 | 11 | 42 | 11 | 40 | 60 | 72 | 132 |
+| r3s1 | 12 | 41 | 12 | 43 | 60 | 77 | 137 |
+| r3s2 | 12 | 45 | 12 | 43 | 65 | 77 | 142 |
+| r3s3 | 11 | 40 | 11 | 39 | 58 | 71 | 129 |
+| **Shards** | **105** | **440** | **105** | **373** | **621** | **673** | **1,294** |
 | Final reconciliation | 105 | 0 | 0 | 0 | 100 | 0 | 100 |
-| **Total** | | | | | **708** | **563** | **1,271** |
+| **Total** | | | | | **721** | **673** | **1,394** |
 
 The Codex caps cover planned extraction, one shared-evidence request per source, and repair and retry headroom. The Claude caps cover checker slots and a shared allowance for planned qualifier pages, arbitration, call-quote checks and retries. Eligible qualifier pages are a ceiling on distinct candidate pages. Actual verifier requests depend on extracted quotes and remaining capacity. Reservations include retries and interrupted launches. Subscription checks gate live dispatch at US$0 incremental spend.
 
-Each `runs/<shard>/` under `../private-controls/task31/20261203-batch-v1` has its own `launches.json`, `work/` and `output.json`. The output index pins each source CSV and sidecar. Repeating the same shard command resumes at the first uncheckpointed source and preserves spent reservations. Source failures are recorded while the shard advances. A failed or budget-blocked qualifier check leaves the qualifier unverified. A provider rate limit waits for the indicated delay or 60 seconds, then retries within the cap. The pinned qualifier route takes at most one attempt per physical page, so a rate-limited qualifier check waits and moves to the next eligible page. Run the shards in the listed round order, one at a time under the shared dispatch lock.
+Each `runs/<shard>/` under `../private-controls/task31/20261203-batch-v1` has its own `launches.json`, `work/` and `output.json`. The output index pins each source CSV and sidecar. Repeating a round or shard command resumes each affected shard at its first uncheckpointed source and preserves spent reservations. Source failures are recorded while the shard advances. A failed or budget-blocked qualifier check leaves the qualifier unverified. A provider rate limit waits for the indicated delay or 60 seconds, then retries within the cap. The pinned qualifier route takes at most one attempt per physical page, so a rate-limited qualifier check waits and moves to the next eligible page. Run the rounds in order. Each round holds the shared dispatch lock across its three workers and allows headless model CLI processes parented by those workers in the concurrency check.
 
 ## Commands
 
@@ -67,39 +67,34 @@ PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --plan
 for shard in r1s1 r1s2 r1s3 r2s1 r2s2 r2s3 r3s1 r3s2 r3s3; do
   PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard "$shard"
 done
+PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --round 1
 ```
 
 The live commands below require separate owner approval. The `0600` owner-only `authorization.json` in the private batch root must contain `plan_sha256` equal to the value below, `owner_approved` equal to `true`, and `incremental_spend_usd` equal to `0`. Live billing checks run before dispatch and on resume.
 
 ```sh
-TASK31_PLAN_SHA=b138e9008bc71d106fe61acdd5faa716a5a1b60d400cbf5d1d9b28470d03e36c
+TASK31_PLAN_SHA=21de5ae66366ee7ae4808fca98b5b4313df3210b695395a02ae88a9785b7c854
 ```
 
-### Round 1 (45 sources)
+### Round 1 (35 sources)
 
 ```sh
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r1s1 --live-plan-sha256 "$TASK31_PLAN_SHA"
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r1s2 --live-plan-sha256 "$TASK31_PLAN_SHA"
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r1s3 --live-plan-sha256 "$TASK31_PLAN_SHA"
+PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --round 1 --live-plan-sha256 "$TASK31_PLAN_SHA"
 ```
 
-### Round 2 (45 sources)
+### Round 2 (35 sources)
 
 ```sh
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r2s1 --live-plan-sha256 "$TASK31_PLAN_SHA"
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r2s2 --live-plan-sha256 "$TASK31_PLAN_SHA"
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r2s3 --live-plan-sha256 "$TASK31_PLAN_SHA"
+PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --round 2 --live-plan-sha256 "$TASK31_PLAN_SHA"
 ```
 
-### Round 3 (11 sources)
+### Round 3 (35 sources)
 
 ```sh
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r3s1 --live-plan-sha256 "$TASK31_PLAN_SHA"
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r3s2 --live-plan-sha256 "$TASK31_PLAN_SHA"
-PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --shard r3s3 --live-plan-sha256 "$TASK31_PLAN_SHA"
+PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --round 3 --live-plan-sha256 "$TASK31_PLAN_SHA"
 ```
 
-After all nine source indexes are present, reconcile the 105 inputs in frozen order. Exact-scope requests use batches of up to 40 rows, keeping each exact-scope group intact. Under the private batch root, `final/reconciled/results.json` is published with `completion-receipt.json`. Resume checks the current plan and exact result bytes against that receipt.
+After all nine source indexes are complete, reconcile the 105 inputs from those shard outputs in frozen order. Exact-scope requests use batches of up to 40 rows, keeping each exact-scope group intact. Under the private batch root, `final/reconciled/results.json` is published with `completion-receipt.json`. Resume checks the current plan and exact result bytes against that receipt.
 
 ```sh
 PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --reconcile --live-plan-sha256 "$TASK31_PLAN_SHA"
@@ -135,18 +130,25 @@ The normal and optimized canary audits reproduced **12/26** flagged rows
 for Run A and **3/8** for Run B after the reconciliation change. Both
 replays matched all saved requests and preserved the contributing call IDs.
 
-The focused suite passed 504 tests and 182 subtests. Fake-provider tests
-covered interruption and resume, refusal after final-result tampering,
-explicit source failures, rate limits, and reserved checker capacity.
-The first full-suite run hit two sandbox permission errors starting local
-Chromium. The same command passed 1,493 tests and 677 subtests with
-Chromium permitted to start. The qv3 saved-output regression passed all
-24 checks. Both working-tree and branch diff whitespace checks passed.
+The focused suite passed 506 tests and 182 subtests. The batch tests cover
+firm grouping, frozen reconciliation order and incomplete shard refusal.
+They also verify that the round holds the shared dispatch lock while three
+fake workers run concurrently and that the allowlist matches their PIDs.
+Fake-provider tests cover interruption and resume, refusal after final-result
+tampering, explicit source failures, rate limits, and reserved checker capacity.
+The full suite passed 1,495 tests and 677 subtests with local Chromium
+permitted to start. The qv3 saved-output regression passed all 24 checks.
 
-All nine shard dry runs reported the same refreshed plan SHA-256 and zero
-launches. They covered 101 new input pairs and 428 request probes. The
-plan also verified the four saved canary inputs and the transitive script
-pins. The checked plan retains the 1,271-launch ceiling.
+The plan check confirmed that positions 1–105 each appear once, every
+normalized firm stays in one shard, and each round has 35 sources. The
+cumulative cap is 1,394, including 100 for final reconciliation. The maximum
+shard cap is 180. The launcher rejects a cap above 200 for any shard or
+1,400 for the batch.
+
+The nine individual shard dry runs covered 105 sources and 440 request
+probes. The parallel round-1 dry run covered 35 sources and 153 request
+probes across three workers. Every dry run reported the same plan hash and
+zero launches.
 
 ### Historical offline checks
 
@@ -175,7 +177,7 @@ Task 25's trace report passed with optimization enabled. PDF replay
 preserved all eight prior acceptances and recovered 13 qualifier quotes with
 zero model launches. Task 29's targeted suite passed 11 tests and the
 saved-response replay passed with zero launches. The pre-fix and updated
-Task 29 `plan_bytes` produced identical bytes on the same Task 31 plan.
-Building and hashing the Task 31 plan succeeded with Task 29's `budget`
-disabled. The plan fields other than `pins` retained the same digest
+Task 29 `plan_bytes` produced identical bytes on the previous Task 31 plan.
+Building and hashing that plan succeeded with Task 29's `budget` disabled.
+Its plan fields other than `pins` retained the same digest
 (`e17f96cfe8241546599f4b22ddc85263db1b96ee5eae603466b13e7216ececd2`).

@@ -36,8 +36,8 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-04: [Task 31](tasks/31-batch-prep.md) tightened qualifier verification, retained distinct stances through deduplication, and refreshed the resumable batch plan.
-- 2026-12-03: [Task 30](tasks/30-batch-canary.md) published validated canary results and source outputs for batch reuse.
+- 2026-12-04: [Task 31](tasks/31-batch-prep.md) tightened qualifier verification, retained distinct stances through deduplication, and planned fresh extraction of all 105 sources in nine resumable shards with three concurrent shards per round.
+- 2026-12-03: [Task 30](tasks/30-batch-canary.md) published validated canary results and source outputs.
 - 2026-12-03: [Task 29](tasks/29-qualifier-layout-check.md) selected the 30k layout and qualifier prompt for the large-batch candidate.
 - 2026-12-03: [Task 28](tasks/28-replicated-qualifier-trial.md) kept the qualifier treatment experimental after the trial failed its unsupported-exposure and qualifier-quality gates.
 - 2026-12-03: [Task 27](tasks/27-leaf-mapping-review-packet.md) prepared a blind mapping review. [Tasks 25](tasks/25-pilot-noise-and-qualifier-gaps.md) and [26](tasks/26-missed-anchor-trace.md) added PDF quote replay and opt-in qualifier carry.
@@ -48,7 +48,7 @@ dashboard and deployment are future milestones.
 ## Next / Open
 
 - Complete the Task 27 owner answer sheet and score the four saved runs.
-- Task 31 plan `b138e9008bc71d106fe61acdd5faa716a5a1b60d400cbf5d1d9b28470d03e36c` requires separate owner
+- Task 31 plan `21de5ae66366ee7ae4808fca98b5b4313df3210b695395a02ae88a9785b7c854` requires separate owner
   authorization before live billing checks and dispatch. Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
   evidence, independent reviewers and labels, adjudication, and final-output
