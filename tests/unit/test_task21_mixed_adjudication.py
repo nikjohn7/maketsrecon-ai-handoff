@@ -176,6 +176,13 @@ def test_completed_continuation_binds_original_attempt_and_aggregate_journal(tmp
         adjudication.completed_outcome(tmp_path, plan, "plan", terminal)
 
 
+def test_existing_recorder_requires_pin(tmp_path, completed_continuation):
+    plan, _, _, _, terminal = completed_continuation
+    del terminal["recorder_index_sha256"]
+    with pytest.raises(mixed.prior.ComparisonError, match="recorder index exists"):
+        adjudication.completed_outcome(tmp_path, plan, "plan", terminal)
+
+
 def test_replaced_original_completion_never_bypasses_continuation(tmp_path, completed_continuation):
     plan, _, original, _, terminal = completed_continuation
     mixed.atomic_json(original, {"status": "complete", "plan_sha256": "plan"})

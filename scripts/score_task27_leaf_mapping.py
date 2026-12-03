@@ -176,7 +176,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("answer_sheet", type=Path)
     parser.add_argument("sealed_key", type=Path)
-    parser.add_argument("--key-sha256", help="expected SHA-256 of the sealed key")
+    parser.add_argument("--key-sha256", required=True, help="expected SHA-256 of the sealed key")
     args = parser.parse_args(argv)
     try:
         render(*score(load_key(args.sealed_key, args.key_sha256), args.answer_sheet))

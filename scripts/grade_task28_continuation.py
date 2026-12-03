@@ -18,7 +18,8 @@ base = review.base
 
 def scoring_files():
     return {name: trial.digest(Path(__file__).with_name(name)) for name in (
-        "grade_task28_continuation.py", "score_task28_continuation.py", "continue_task28_q2.py")}
+        "grade_task28_continuation.py", "score_task28_continuation.py", "continue_task28_q2.py",
+        "score_task28_qualifier_trial.py")}
 
 
 def prepare(outcome_sha):

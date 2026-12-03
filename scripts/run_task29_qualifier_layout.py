@@ -46,7 +46,7 @@ def budget(descriptions, old_limits):
             and len(ARMS) * sum(providers.values()) <= COMBINED_CAP,
             "planned requests exceed Task 29 authorization; neither arm may start")
     logical = {**old_limits["logical_requests"], "analyze": analyses, "checker": len(descriptions),
-               "visual_verifier": providers["claude"]}
+               "visual_verifier": planned["claude"]["visual_verifier"]}
     attempts = {stage: min(logical[stage] * (1 + prior.REPAIRS), providers[engine])
                 for stage, (engine, _, _) in mixed.MODELS.items()}
     limits = {"logical_requests": logical, "attempts_by_stage": attempts, "launch_limit": ARM_CAP,

@@ -79,6 +79,7 @@ def normalize_grades(grades, anchors, locations):
                 grade["support"] = boolean_grade(grade["support"])
                 check(grade["claim_class"] is None or is_text(grade["claim_class"]),
                       f"invalid claim class for {item_id}")
+            check(isinstance(grade["anchors"], dict), f"invalid anchors for {item_id}")
             for anchor_id, elements in grade["anchors"].items():
                 check(anchor_id in anchors and anchors[anchor_id]["source_alias"] == alias,
                       f"anchor {anchor_id} crosses the witness source boundary")

@@ -34,6 +34,18 @@ def pinned(path, expected):
     return data
 
 
+SOURCE_RECORDS_SHA256 = {
+    "Q1": "f3f9962dcc65897e6d2e37cb9f1a4e0bc67290afa3e9cf5688ae7a94358683c1",
+    "Q2": "278c88d8fc103c307afdabd9dd576a252c7b8cd04907a6131f9a25fd193bc635",
+}
+
+
+def unique_file(root, name):
+    matches = list(root.rglob(name))
+    require(len(matches) == 1, f"expected exactly one {name}")
+    return matches[0]
+
+
 def review_key(arm, call_id, group, entry_index, qualifier_index):
     return arm, call_id, group, entry_index, qualifier_index
 
@@ -170,10 +182,10 @@ def audit_task24(task24, seal_path, seal_sha256):
         pinned(directory / "index.json", receipt["recorder_index_sha256"])
         attempts = [json.loads(pinned(directory / filename, expected)) for filename, expected in names.items()]
         run = directory.parent
-        source_file = next(run.rglob("source_records.json"))
-        source_text = source_file.read_bytes()
+        source_file = unique_file(run, "source_records.json")
+        source_text = pinned(source_file, SOURCE_RECORDS_SHA256[arm])
         assembly = parse_source_records(source_text.decode("utf-8"))
-        final_file = next(run.rglob("results.json"))
+        final_file = unique_file(run, "results.json")
         final = load_results(pinned(final_file, receipt["results_sha256"]).decode("utf-8"))
         require(assembly.validated_qualifiers == final.validated_qualifiers,
                 "saved qualifier ledger differs between assembly and authoritative result")
@@ -303,7 +315,7 @@ def audit_task24(task24, seal_path, seal_sha256):
                         str(deterministic.physical_page) in seal["visually_reviewed_page_images"][alias]),
                     "all_absent_callback_pages": full, "sealed_reader_callback_pages": conditional,
                 }
-                if item is not None:
+                if review is not None and item is not None:
                     row["attachment"] = confirm_attachment(supported, assembly, final, review["attachment"])
                 emissions.append(row)
         require(used_acceptances == known_acceptances, "some historical PDF acceptances were not replayed")
@@ -321,7 +333,6 @@ def audit_task24(task24, seal_path, seal_sha256):
         "previous_acceptances_on_pages_in_image_review": sum(
             e["deterministic_page_in_image_review"] for e in previously_accepted
         ),
-        "previous_acceptances_with_quote_specific_image_labels": 0,
         "previous_failures": len(failures),
         "previous_failures_by_class": dict(Counter(e["failure_class"] for e in failures)),
         "new_deterministic_by_class": dict(Counter(e["failure_class"] for e in failures if e["deterministic_page"])),

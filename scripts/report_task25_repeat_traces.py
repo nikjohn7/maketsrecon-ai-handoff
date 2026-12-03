@@ -21,6 +21,11 @@ PINS = {
 PAIRS = (("R1", "R2"), ("Q1", "Q2"))
 
 
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -37,7 +42,8 @@ def read(path, pin=None, receipts=None):
     data = path.read_bytes()
     h = sha(data)
     if pin is not None:
-        assert h == pin, f"integrity mismatch: {path.name}"
+        if h != pin:
+            raise ValueError(f"integrity mismatch: {path.name}")
     if receipts is not None:
         receipts[digest(str(path.name)) + ":" + h[:16]] = h
     return json.loads(data)
@@ -102,11 +108,11 @@ class Run:
     def __init__(self, root, arm, relative, terminal, aliases, receipts, results_pin):
         self.arm = arm
         output = root / "runs" / Path(relative).name / "live" / "whole_document"
-        assert terminal["results_sha256"] == results_pin
+        require(terminal["results_sha256"] == results_pin, 'terminal result digest differs from the pinned result')
         self.final = read(output / "reconciled" / "results.json", results_pin, receipts)
         source = read(output / "whole_document" / "source_records.json", receipts=receipts)
         for field in ("documents", "candidates"):
-            assert self.final[field] == source[field]
+            require(self.final[field] == source[field], 'source record field differs from the final result')
         self.rows = index(self.final["results"], "result_id")
         self.calls = index(self.final["validated_calls"], "call_id")
         self.sources = index(self.final["documents"], "document_version_id")
@@ -114,8 +120,8 @@ class Run:
         self.candidates = index(self.final["candidates"], "candidate_id")
         self.call_by_cand = index(self.final["validated_calls"], "candidate_id")
         self.failures_by = group(self.final["failures"], lambda f: f["candidate_id"])
-        assert set(self.calls) == {c["call_id"] for c in source["validated_calls"]}
-        assert {d["decision_id"] for d in source["decisions"]} <= {d["decision_id"] for d in self.final["decisions"]}
+        require(set(self.calls) == {c["call_id"] for c in source["validated_calls"]}, 'validated call IDs differ between source and final records')
+        require({d["decision_id"] for d in source["decisions"]} <= {d["decision_id"] for d in self.final["decisions"]}, 'source decisions are missing from the final result')
         self.source_contributing = self.memberships(source["rows"], "contributing_call_ids")
         self.final_contributing = self.memberships(self.rows.values(), "contributing_call_ids", final=True)
         self.final_displaced = self.memberships(self.rows.values(), "displaced_call_ids", final=True)
@@ -132,7 +138,8 @@ class Run:
         for tape_path in output.glob("work/whole_document/*/candidates/chunk-*.json"):
             tape = read(tape_path, receipts=receipts)
             key = (tape_path.parents[1].name, tape["chunk_id"])
-            assert key not in chunk_tapes
+            if key in chunk_tapes:
+                raise ValueError('duplicate extraction tape for the same chunk')
             chunk_tapes[key] = tape
         for filename, pin in terminal["attempt_record_sha256"].items():
             record = read(output / "model-records" / filename, pin, receipts)
@@ -140,7 +147,8 @@ class Run:
                 continue
             source_id = record["source_id"]
             if record["stage"] == "checker":
-                assert source_id not in self.checker
+                if source_id in self.checker:
+                    raise ValueError('duplicate checker record for the same source')
                 self.checker[source_id] = record
             if record["stage"] != "analyze":
                 continue
@@ -150,39 +158,41 @@ class Run:
             parsed = record["parsed_payload"][0]
             raw = record["raw_response_json"]["candidates"]
             tape = chunk_tapes.pop((source_id, chunk_id))
-            assert tape["candidates"] == parsed and tape["returned_payload"] == record["raw_response_json"]
-            assert len(raw) == len(parsed) == len(observed)
+            require(tape["candidates"] == parsed and tape["returned_payload"] == record["raw_response_json"], 'candidate tape differs from the recorded response')
+            require(len(raw) == len(parsed) == len(observed), 'raw, parsed and persisted candidate counts differ')
             match = group(observed, lambda c: digest(model_candidate_fields(c) | {"locator": c["locator_text"]}))
             request = {"source_alias": aliases[source_id], "chunk": chunk_id, "kind": req_kind(chunk_id),
                        "attempt_id": record["call_id"], "attempt": record["attempt"],
                        "request_sha256": pin, "slots": [],
                        "body_sha256": digest(record["template_variables"]["chunk_content"])}
-            assert (aliases[source_id], chunk_id) not in self.requests
+            if (aliases[source_id], chunk_id) in self.requests:
+                raise ValueError('duplicate extraction request for the same source and chunk')
             self.requests[aliases[source_id], chunk_id] = request
             for i, (item, p) in enumerate(zip(raw, parsed, strict=True)):
                 p2 = CandidateCall.from_mapping(item, include_qualifiers=arm.startswith("Q"))
-                assert all(getattr(p2, k) == p[k] or list(getattr(p2, k)) == p[k]
-                           for k in ("sub_asset_class", "view", "evidence_spans", "locator", "reasoning"))
+                require(all(getattr(p2, k) == p[k] or list(getattr(p2, k)) == p[k]
+                           for k in ("sub_asset_class", "view", "evidence_spans", "locator", "reasoning")), 'persisted candidate differs from the parsed response')
                 key = digest(model_candidate_fields(p) | {"locator": p["locator"]})
                 c = match[key].pop(0)
                 c.update(alias=aliases[source_id], request=request, raw_slot=i,
                          raw_sha256=digest(item), raw_leaf=item["sub_asset_class"], raw_view=item["view"],
                          raw_qualifier_sha256=digest(item.get("qualifiers", [])))
                 request["slots"].append(c)
-            assert not any(match.values())
-        assert not chunk_tapes and len(self.requests) == 9 and all("raw_slot" in c for c in self.candidates.values())
-        assert set(self.checker) == set(aliases)
+            if any(match.values()):
+                raise ValueError('some parsed candidates have no persisted match')
+        require(not chunk_tapes and len(self.requests) == 9 and all("raw_slot" in c for c in self.candidates.values()), 'extraction tapes, requests or candidate slots are incomplete')
+        require(set(self.checker) == set(aliases), 'checker records do not cover the source aliases')
         for source_id, record in self.checker.items():
             tape = read(output / "work" / "whole_document" / source_id / "checker-verdicts.json",
                         receipts=receipts)
-            assert tape["verdicts"] == record["parsed_payload"]
+            require(tape["verdicts"] == record["parsed_payload"], 'checker verdict tape differs from the recorded response')
             options = group(record["inputs"]["candidates"], lambda c: checker_signature(c, True))
             verdicts = index(record["parsed_payload"], "index")
             source_cands = [c for c in self.candidates.values() if c["alias"] == aliases[source_id]]
-            assert len(source_cands) == len(record["inputs"]["candidates"])
+            require(len(source_cands) == len(record["inputs"]["candidates"]), 'checker candidate count differs from the recorded input')
             for c in source_cands:
                 mapped = options[checker_signature(c, False)]
-                assert len(mapped) == 1
+                require(len(mapped) == 1, 'checker input does not map uniquely to a candidate')
                 inp = mapped[0]
                 i = inp["index"]
                 verdict = verdicts.get(i)
@@ -190,7 +200,7 @@ class Run:
                                 "verdict": {k: v for k, v in verdict.items() if k not in {"index", "note"}}
                                 if verdict else None,
                                 "note_sha256": digest(verdict["note"]) if verdict else None}
-            assert len({c["checker"]["index"] for c in source_cands}) == len(source_cands)
+            require(len({c["checker"]["index"] for c in source_cands}) == len(source_cands), 'multiple candidates map to the same checker index')
 
     @staticmethod
     def memberships(rows, field, final=False):
@@ -242,7 +252,7 @@ def exact_raw(a, b):
     requests = []
     for key, left in sorted(a.requests.items()):
         right = b.requests[key]
-        assert left["body_sha256"] == right["body_sha256"]
+        require(left["body_sha256"] == right["body_sha256"], 'paired source body digests differ')
         lg, rg = (group(req["slots"], raw_key) for req in (left, right))
         pairs = []
         for k in sorted(lg.keys() & rg.keys()):
@@ -252,7 +262,7 @@ def exact_raw(a, b):
                          "left_attempt_id": left["attempt_id"], "right_attempt_id": right["attempt_id"],
                          "left_candidates": len(left["slots"]), "right_candidates": len(right["slots"]),
                          "matched": len(pairs), "match_slots": pairs})
-    assert len(a.requests) == len(b.requests)
+    require(len(a.requests) == len(b.requests), 'paired runs have different extraction request counts')
     return requests
 
 
@@ -287,7 +297,7 @@ def lexical(a, b):
 def relation(a, b):
     literal = shared_spans(a, b)
     same_source = a["alias"] == b["alias"]
-    assert same_source
+    require(same_source, 'paired candidate paths refer to different sources')
     pages = sorted(set(a["cited_pages"]) & set(b["cited_pages"]))
     same_request = a["chunk"]["chunk_id"] == b["chunk"]["chunk_id"]
     same_stance = labels_same(a, b)
@@ -519,8 +529,8 @@ def run(root):
     score = pinned["scoring/coordinator/score.json"]
     primary = pinned["scoring/coordinator/primary.json"]
     lock = pinned["scoring/coordinator/primary-lock.json"]
-    assert score["primary_lock_sha256"] == PINS["scoring/coordinator/primary-lock.json"]
-    assert score["primary_receipt_sha256"] == PINS["scoring/coordinator/primary.json"] == lock["primary_receipt_sha256"]
+    require(score["primary_lock_sha256"] == PINS["scoring/coordinator/primary-lock.json"], 'scoring receipt does not match the pinned primary lock')
+    require(score["primary_receipt_sha256"] == PINS["scoring/coordinator/primary.json"] == lock["primary_receipt_sha256"], 'primary receipt does not match the pin and lock')
     scope = read(root / "scope.json", score["provenance"]["scope_sha256"], receipts)
     terminal = read(root / "live" / "outcome.json", score["provenance"]["outcome_sha256"], receipts)
     lookup = {source["source_id"]: source["source_alias"] for source in scope["selected_sources"]}
@@ -536,7 +546,7 @@ def run(root):
     for left, right in PAIRS:
         comparison = score["comparisons"][f"{left}/{right}"]
         for pair in comparison["matches"]:
-            assert rows[left][pair["left"]["result_id"]][1]["claim_class"] == rows[right][pair["right"]["result_id"]][1]["claim_class"]
+            require(rows[left][pair["left"]["result_id"]][1]["claim_class"] == rows[right][pair["right"]["result_id"]][1]["claim_class"], 'matched rows have different reviewed claim classes')
         raw = exact_raw(runs[left], runs[right])
         traces, one_sided = {}, {}
         for side, a, b in (("left", left, right), ("right", right, left)):
@@ -572,9 +582,9 @@ def main():
         print(json.dumps(val["summary"], sort_keys=True))
     if args.output:
         path = args.output
-        assert path.is_absolute() and path.resolve() == path
-        assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
-        assert path.parent.stat().st_uid == os.getuid()
+        require(path.is_absolute() and path.resolve() == path, 'output path must be absolute and resolved')
+        require(stat.S_IMODE(path.parent.stat().st_mode) == 0o700, 'output parent directory must have mode 0700')
+        require(path.parent.stat().st_uid == os.getuid(), 'output parent directory must be owned by the current user')
         data = json.dumps(result, sort_keys=True, ensure_ascii=False, indent=2).encode() + b"\n"
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "wb") as stream:

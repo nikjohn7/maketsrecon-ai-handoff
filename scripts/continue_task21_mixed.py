@@ -168,8 +168,9 @@ def continue_comparison(root, plan_sha, approval_sha, code_sha):
                  "authoritative_result_digests": {}, "historical_baseline_model_launches": 0,
                  "original_dispatch_outcome_sha256": ORIGINAL_FILES["live/outcome.json"], "prior_launches_included": 1}
         atomic_json(outcome, state)
-        dispatcher = ContinuationDispatcher(root, plan, before_launch, env, out, evidence)
+        dispatcher = None
         try:
+            dispatcher = ContinuationDispatcher(root, plan, before_launch, env, out, evidence)
             sources = mixed.ingest.load_sources(task21.CANONICAL_ROOT / mixed.task20.SELECTED)
             require([source.source_id for source in sources] == [row["source_id"] for row in plan["selected_sources"]],
                     "source order changed before continuation")
@@ -204,11 +205,12 @@ def continue_comparison(root, plan_sha, approval_sha, code_sha):
                 state["stop_reason"] = str(error)
             raise
         finally:
-            state["incomplete_calls"] = dispatcher.incomplete_calls
-            state["original_completion_replayed_offline"] = dispatcher.replayed
-            state["launch_reservations"] = len(dispatcher.entries)
-            state["launch_reservations_by_stage"] = Counter(row["stage"] for row in dispatcher.entries)
-            state["launch_reservations_by_provider"] = Counter(row["engine"] for row in dispatcher.entries)
+            entries = dispatcher.entries if dispatcher is not None else None
+            state["incomplete_calls"] = dispatcher.incomplete_calls if dispatcher is not None else None
+            state["original_completion_replayed_offline"] = dispatcher.replayed if dispatcher is not None else None
+            state["launch_reservations"] = len(entries) if entries is not None else None
+            state["launch_reservations_by_stage"] = Counter(row["stage"] for row in entries) if entries is not None else None
+            state["launch_reservations_by_provider"] = Counter(row["engine"] for row in entries) if entries is not None else None
             atomic_json(outcome, state)
     return state
 

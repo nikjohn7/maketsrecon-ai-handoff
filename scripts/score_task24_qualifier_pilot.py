@@ -101,7 +101,7 @@ def qualifier_wording(unit):
 
 def row_version(row, passages):
     evidence = []
-    wording = {row.scope, row.horizon}
+    wording = set()
     for passage_id in row.passage_ids:
         passage = passages[passage_id]
         wording.add(passage.reasoning)
@@ -115,7 +115,7 @@ def row_version(row, passages):
                          "character_span": rc.to_plain(unit.char_span),
                          "physical_pages": [] if unit.physical_page is None else [unit.physical_page],
                          "cited_pages": []})
-    return {"asset_leaf": row.sub_asset_class, "view": row.view,
+    return {"asset_leaf": row.sub_asset_class, "view": row.view, "scope": row.scope, "horizon": row.horizon,
             "claim_wording": sorted(value for value in wording if value), "evidence": unique_sorted(evidence)}
 
 

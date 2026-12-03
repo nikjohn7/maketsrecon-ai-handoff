@@ -83,6 +83,8 @@ def completed_outcome(root, plan, plan_sha, terminal_hashes):
             and all(row["sequence"] == index and row["arm"] == mixed.TREATMENT
                     and verified_return(row, plan["stage_settings"][row["stage"]], plan["transport"])
                     for index, row in enumerate(entries, 1)), "the completed continuation journal differs")
+    require(not (recovery / "model-records/index.json").exists() or "recorder_index_sha256" in terminal_hashes,
+            "recorder index exists but its SHA-256 was not supplied")
     if "recorder_index_sha256" in terminal_hashes:
         index = mixed.read_pinned(recovery / "model-records/index.json", terminal_hashes["recorder_index_sha256"])
         require(index["run_id"] == mixed.TREATMENT and len(entries) == index["record_count"] == len(index["attempts"])
