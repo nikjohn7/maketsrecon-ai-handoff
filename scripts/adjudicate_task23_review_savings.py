@@ -116,6 +116,13 @@ def anchor_terms(anchor):
     return {**{key: anchor[key] for key in terms}, "material_qualifiers": anchor.get("material_qualifiers", [])}
 
 
+def material_signature(anchor):
+    return (anchor["leaf"], anchor["view"], blind.normalized(anchor["scope"]),
+            blind.normalized(anchor["horizon"] or ""),
+            *(tuple(sorted(map(blind.normalized, anchor.get(field, []))))
+              for field in ("material_conditions", "material_qualifiers")))
+
+
 def sealed_location_list(locations, source_id, sources):
     physical = [{**entry, "source_id": entry.get("source_id", source_id)} for entry in locations]
     launcher.require(all(entry["source_id"] == source_id for entry in physical), "critical reference locator changed source")
@@ -171,9 +178,9 @@ def reconstruct_reference(seal, readers, coordinator, packet, resolver, sources)
         anchor = group["anchor"]
         launcher.require(len(refs) == len(ref_readers) and {ref[0] for ref in refs} == {r["file"] for r in ref_readers}
                          and all(raw[ref]["status"] == "supported" and
-                                 (raw[ref]["leaf"], raw[ref]["view"]) == (anchor["leaf"], anchor["view"]) for ref in refs)
+                                 material_signature(raw[ref]) == material_signature(anchor) for ref in refs)
                          and anchor["anchor_id"] == key and anchor["priority"] == "high" and anchor["status"] == "supported",
-                         "critical consensus requires confirmed same-leaf and same-view claims from both readers")
+                         "critical consensus requires matching material terms from both readers; otherwise use the resolver")
         add_anchor(group["source_id"], anchor, key, "supported", kind="consensus", reference_id=key, anchor_index=0)
 
     for key, group in coordinator["dispute_mappings"].items():
@@ -811,6 +818,8 @@ QUALITY_ZERO = ("newly_unflagged_unsupported", "lost_control_captured_critical")
 
 def support_choices(trial, task, label, anchor_options):
     """One unresolved version has one shared resolution across its occurrences."""
+    launcher.require(label["claim"] is not None,
+                     "resolve the unresolved judgment or supply a structured claim before sensitivity analysis")
     yield {**label, "verdict": "unsupported", "supporting_evidence_ids": [], "anchor_matches": {}}
     evidence = {item["evidence_id"]: item["source_id"] for item in trial.tasks[task]["retained_evidence"]}
     for size in range(1, len(evidence) + 1):
