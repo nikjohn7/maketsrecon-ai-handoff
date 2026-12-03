@@ -20,6 +20,7 @@ from marketsrecon.schemas import CandidateCall
 LEAF = "US Equities"
 AMBIGUOUS = "qualifier_attachment_ambiguous"
 MACHINE_INPUTS = "## Machine-readable inputs\n"
+REMOVED_CONFLICT_SENTENCE = " A changed view or contradiction is never a duplicate: emit it and set `conflict`."
 
 
 def _source(tmp_path, source_id, body, firm="Fixture Firm"):
@@ -56,6 +57,7 @@ def pipeline(tmp_path):
     def execute(
         sources, extraction, *, run_id="qualifiers", treatment=True, scope=None, near=None,
         winner=None, rejected_stance=None, visual=None, reconcile_qualifiers=False,
+        qualifier_prompt=run.QUALIFIER_ANALYZE_PROMPT,
     ):
         captured = {}
 
@@ -110,7 +112,7 @@ def pipeline(tmp_path):
         _, chunk_failures, batch_dir = run.run_pipeline(
             sources=sources, run_id=run_id, engine="claude", runner=fake_runner,
             out_root=tmp_path / "runs", text_layout=ingest.FIXED_WIDTH_TEXT_LAYOUT, evidence_gate=False,
-            **({"analyze_prompt": run.QUALIFIER_ANALYZE_PROMPT} if treatment else {}),
+            **({"analyze_prompt": qualifier_prompt} if treatment else {}),
         )
         assert len(captured["extraction"]) == len(extraction)
         paths = [batch_dir / "output.csv"]
@@ -125,6 +127,43 @@ def pipeline(tmp_path):
         return published, captured, chunk_failures
 
     return execute
+
+
+def test_task28_prompt_deletes_only_the_conflict_sentence():
+    task24 = run.QUALIFIER_ANALYZE_PROMPT.read_bytes()
+    task28 = run.QUALIFIER_TASK28_ANALYZE_PROMPT.read_bytes()
+    sentence = REMOVED_CONFLICT_SENTENCE.encode()
+    assert sha256(task24).hexdigest() == "77e640c5d0add7aefe113e42dca4778d87ecb3b9635b2632bdf894992c167002"
+    assert task24.count(sentence) == 1
+    assert task28 == task24.replace(sentence, b"")
+
+
+@pytest.mark.parametrize(("flags", "expected_prompt"), [
+    ([], run.ANALYZE_PROMPT),
+    (["--qualifier-experiment"], run.QUALIFIER_ANALYZE_PROMPT),
+    (["--qualifier-experiment", "--qualifier-prompt-version", "task24"], run.QUALIFIER_ANALYZE_PROMPT),
+    (["--qualifier-experiment", "--qualifier-prompt-version", "task28"], run.QUALIFIER_TASK28_ANALYZE_PROMPT),
+])
+def test_cli_selects_qualifier_prompt(monkeypatch, flags, expected_prompt):
+    monkeypatch.setattr("sys.argv", ["run", "--sources", "fixtures.csv", "--run-id", "test", *flags])
+    monkeypatch.setattr(run, "load_sources", lambda _: [])
+
+    def check_prompt(*, analyze_prompt, **kwargs):
+        assert analyze_prompt == expected_prompt
+        return SimpleNamespace(output_rows=[], failures=[]), [], Path("test")
+
+    monkeypatch.setattr(run, "run_pipeline", check_prompt)
+    assert run.main() == 0
+
+
+def test_cli_qualifier_prompt_version_requires_the_experiment(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", [
+        "run", "--sources", "fixtures.csv", "--run-id", "test", "--qualifier-prompt-version", "task28",
+    ])
+    with pytest.raises(SystemExit) as error:
+        run.main()
+    assert error.value.code == 2
+    assert "--qualifier-prompt-version requires --qualifier-experiment" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -379,7 +418,8 @@ def test_qualifiers_from_exact_precedence_follow_the_same_claim_and_view(
         results.validate_results(changed)
 
 
-def test_conflict_arbitration_and_checker_ledger_are_preserved(tmp_path, pipeline):
+@pytest.mark.parametrize("qualifier_prompt", [run.QUALIFIER_ANALYZE_PROMPT, run.QUALIFIER_TASK28_ANALYZE_PROMPT])
+def test_conflict_arbitration_and_checker_ledger_are_preserved(tmp_path, pipeline, qualifier_prompt):
     overweight = "We initially held US equities overweight."
     underweight = "Our current US equity allocation is now underweight."
     expired = "Limit the original overweight to established issuers."
@@ -398,7 +438,9 @@ def test_conflict_arbitration_and_checker_ledger_are_preserved(tmp_path, pipelin
     baseline, old_requests, old_failures = pipeline(
         [source], extraction, run_id="historical", treatment=False, winner="U",
     )
-    treatment, new_requests, _ = pipeline([source], extraction, winner="U")
+    treatment, new_requests, _ = pipeline([source], extraction, winner="U", qualifier_prompt=qualifier_prompt)
+    [processing] = [record for record in treatment.processing if record.stage == "extraction"]
+    assert processing.prompt_sha256[qualifier_prompt.name] == sha256(qualifier_prompt.read_bytes()).hexdigest()
     assert not old_failures
     [old] = baseline.results
     [treated] = treatment.results
@@ -426,6 +468,7 @@ def test_conflict_arbitration_and_checker_ledger_are_preserved(tmp_path, pipelin
     assert all(set(candidate).isdisjoint({"scope", "horizon", "qualifiers"}) for candidate in new_inputs["candidates"])
     assert all(piece not in new_prompt for piece in (scope_marker, horizon_marker, expired, valid, paraphrased))
     second_extractor = new_requests["extraction"][1][1]
+    assert (REMOVED_CONFLICT_SENTENCE in second_extractor) == (qualifier_prompt == run.QUALIFIER_ANALYZE_PROMPT)
     assert scope_marker in second_extractor and horizon_marker in second_extractor
     assert "qualifiers=2" in second_extractor
 

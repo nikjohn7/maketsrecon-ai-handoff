@@ -23,7 +23,8 @@ class InstalledResourcesTest(unittest.TestCase):
                         self.assertTrue(value.is_file())
                         found.append(value.name)
         self.assertIn("analyze_qualifiers.md", found)
-        self.assertEqual(14, len(set(found)))
+        self.assertIn("analyze_qualifiers_task28.md", found)
+        self.assertEqual(15, len(set(found)))
 
     def test_provenance_hashes_packaged_prompt_and_taxonomy_assets(self) -> None:
         info = provenance.collect()
