@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import replace
 from hashlib import sha256
 import json
 import os
@@ -63,7 +64,7 @@ def fixed_frames(sources, runtime):
         snapshot = frame.snapshot_text_path
         length = len(snapshot.read_text(encoding="utf-8"))
         text = mixed.ingest._html_chunks(snapshot, length, chunk_size=TEXT_WIDTH, current_text_only=True)
-        frame = saved.replace(frame, chunks=[*text, *(chunk for chunk in frame.chunks if chunk.pages)])
+        frame = replace(frame, chunks=[*text, *(chunk for chunk in frame.chunks if chunk.pages)])
         current = frozen.describe_inputs(frame)
         ranges = [[start, min(start + TEXT_WIDTH, length)] for start in range(0, length, TEXT_WIDTH)]
         require([chunk["current_range"] for chunk in current["chunks"] if not chunk["physical_pages"]] == ranges
@@ -141,7 +142,7 @@ def fixed_dispatch():
 
 
 def dispatch_inputs(manifest, arm):
-    plan = trial.dispatch_plan(manifest, manifest["source_geometry"], manifest["image_pins"])
+    plan = {**manifest, "arm_sources": dict.fromkeys(ARMS, manifest["source_geometry"])}
     return plan, trial.dispatcher_input(plan, manifest["routing"], arm)
 
 
@@ -155,6 +156,8 @@ def live(plan_sha):
         manifest, sources, frames = build_plan()
         require(sha256(plan_bytes(manifest)).hexdigest() == plan_sha, "frozen Task 29 launch plan drifted")
         approval = committed_authority(plan_sha)
+        with fixed_dispatch():
+            inputs = {arm: dispatch_inputs(manifest, arm) for arm in ARMS}
         env = task22.provider_environment()
         billing, identity = task22.preflight(ROOT, manifest, plan_sha, approval, env)
         pins = {**manifest["fixed_pins"], **billing, str(BRIEF): digest(BRIEF)}
@@ -183,8 +186,7 @@ def live(plan_sha):
 
         try:
             with fixed_dispatch():
-                for arm in ARMS:
-                    plan, (root, prompt, config) = dispatch_inputs(manifest, arm)
+                for arm, (plan, (root, prompt, config)) in inputs.items():
                     (root / "live" / "empty-cli-cwd").mkdir(mode=0o700, parents=True)
                     work = root / "live" / LAYOUT / "work" / LAYOUT
                     for source_id in frames:
@@ -263,8 +265,11 @@ def main():
     match arguments.action:
         case "plan":
             plan, _, _ = build_plan()
+            with fixed_dispatch():
+                for arm in ARMS:
+                    dispatch_inputs(plan, arm)
             result = {"scope_sha256": sha256(plan_bytes(plan)).hexdigest(), "sources": plan["source_counts"],
-                      "budget": plan["budget"], "planned_launches": sum(len(p) for p in plan["payload_probes"]),
+                      "budget": plan["budget"], "extraction_requests_per_arm": sum(len(p) for p in plan["payload_probes"]),
                       "repair_stress_oversize": sum(not row["full_ledger_and_repair"]["fits"]
                                                    for probes in plan["payload_probes"] for row in probes)}
         case "live":

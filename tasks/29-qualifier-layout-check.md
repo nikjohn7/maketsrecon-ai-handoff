@@ -25,7 +25,7 @@ Show Q1, Q2, Q8-1 and Q8-2 side by side on both samples for captured and complet
 
 ### Frozen pre-dispatch plan
 
-Task 29 frozen launch plan SHA-256 `0377bef44ea79149150d6b4eef7e0f5b839b4435ab35e901894fd2f66d20b08e`.
+Task 29 frozen launch plan SHA-256 `f990841ed6d17a718eb139d1d671ffa071a36abeebf273b4f8c31966dbf17a61`.
 
 The read-only plan used the audited Task 28 snapshots, source order and rendered page files. The product source, prompts and taxonomy matched Task 28 byte for byte. The six text request counts are 6, 6, 6, 1, 7 and 1 in sealed source order. The PDF request counts are 3, 4, 2, 4, 4 and 3. Each arm has 47 extraction requests and uses the same 44 selected physical pages out of 172.
 
@@ -40,6 +40,8 @@ The read-only plan used the audited Task 28 snapshots, source order and rendered
 | **Provider limit** | **55** | **45** |
 
 The allocation fits 100 per arm and 200 combined. The 33 planned visual attempts cover the 19 in the higher saved repeat plus 14 for variation. Actual conditional work and repair demand depend on the model outputs. All 47 initial and full-ledger payload probes fit. The deliberately saturated full-ledger-plus-repair probes exceed the payload screen, as in Task 28. The dispatcher sizes each actual repair before it reserves a launch. The private destination is `../private-controls/task29/20261203-qualifier-layout-check-v1`.
+
+The first pre-dispatch process passed the billing checks and stopped on an inherited four-arm routing lookup. Its outcome `b2a9361ca4ea14b398e618fc806d066cfda6ce079ad3fc8ad64a1d02ff438b1e` recorded zero reservations, zero executed arms and no run directory. The corrected launcher checks both arm mappings before billing or creating the start marker. The independent offline rehearsal exercised 94 initial analysis guards in both arms with a forbidden provider runner. The sealed source and provider allocations carry forward. The stopped artifacts are preserved under the private Task 29 parent.
 
 ## B. Experimental qualifier verifier
 
