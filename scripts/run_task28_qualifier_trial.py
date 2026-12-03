@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from hashlib import sha256
 from importlib.metadata import version
@@ -590,7 +591,16 @@ def publish_arm(plan, sources, frames, prompt, dispatcher, arm):
                 "the reconciliation tracker does not reflect the frozen qualifier route")
         return result
 
-    with patch.object(reconcile, "run_reconcile", pinned_reconcile):
+    def defer_qualifier_projection(pdf_path, _page, _directory):
+        # The guarded dispatcher verifies the frozen source and chunk scope,
+        # then exposes only the authorized content at its original page number.
+        require(isinstance(dispatcher, mixed.Dispatcher),
+                "qualifier visual verification requires the guarded dispatcher")
+        return pdf_path
+
+    visual_route = (patch.object(mixed.run, "_project_qualifier_page", defer_qualifier_projection)
+                    if qualifier else nullcontext())
+    with patch.object(reconcile, "run_reconcile", pinned_reconcile), visual_route:
         return task22.publish_arm(plan, sources, frames, prompt, dispatcher)
 
 
