@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 from hashlib import sha256
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,7 @@ TASK23_ROOT = PRIVATE / "task23/20261202-30k-review-savings-v1"
 TASK24_ROOT = PRIVATE / "task24/20261203-qualifier-slot-pilot-v1"
 TASK24_SCOPE_SHA = "fff03c8535b4e80df8ade1926a234eb2e557cf07cee8ea24202d471630f727c8"
 TASK24_LAUNCHER_SHA = "dc219dd8d962666d4d41f69a2287c89506c798b949c570d092272c320d4ec582"
-ROOT = PRIVATE / "task28/20261203-replicated-qualifier-trial-v1"
+ROOT = PRIVATE / "task28/20261203-replicated-qualifier-trial-v2"
 BRIEF = REPO / "tasks/28-replicated-qualifier-trial.md"
 SEED = "marketsrecon-task28-replicated-qualifier-trial-v1"
 ARMS = task24.ARMS
@@ -62,6 +63,14 @@ def private_root(root):
 
 def source_alias(source_id):
     return sha256(f"{SEED}\0{source_id}".encode()).hexdigest()[:16]
+
+
+def publishing_firm(name):
+    # The archived HPS and iShares sources are published on blackrock.com.
+    # Task 18 abbreviates the frame's MetLife Investment Management label.
+    name = frozen.task20.reconcile.normalize_firm(name)
+    return {"ishares": "blackrock", "hps investment partners": "blackrock",
+            "metlife im": "metlife investment management"}.get(name, name)
 
 
 def provider_initial_screen(analyze):
@@ -102,7 +111,7 @@ def draw():
             "markdown": {"sha256": markdown_sha}, "pdf": {"sha256": pdf_sha},
             "text_sha256": geometry["text_snapshot_sha256"],
         })
-    normalize_firm = frozen.task20.reconcile.normalize_firm
+    normalize_firm = publishing_firm
     canonical_url = mixed.ingest.strip_tracking_params
     old_firms = {normalize_firm(row["firm"]) for row in archived_rows}
     old_ids = {row["source_id"] for row in archived_rows}
@@ -163,7 +172,7 @@ def select_sources(eligible):
 
     selected, firms, markdown, pdf, text = [], set(), set(), set(), set()
     for row in sorted(eligible, key=ranking):
-        firm = frozen.task20.reconcile.normalize_firm(row["firm"])
+        firm = publishing_firm(row["firm"])
         md_sha, pdf_sha = row["markdown"]["sha256"], row["pdf"]["sha256"]
         text_sha = row["text_sha256"]
         if firm in firms or md_sha in markdown or pdf_sha in pdf or text_sha in text:
@@ -249,6 +258,8 @@ def verify_reference(root, selected, inputs_sha, reference_sha, *, prelaunch):
     receipts = [*seal["reader_receipts"], seal["resolver_receipt"]]
     require([item["reader_id"] for item in receipts] == list(REFERENCE_READERS),
             "the source reference requires two independent readers and one resolver")
+    reports = {}
+    aliases = [s["source_alias"] for s in selected]
     for item in receipts:
         reader = item["reader_id"]
         file = Path("reference") / f"{reader}.json"
@@ -256,9 +267,15 @@ def verify_reference(root, selected, inputs_sha, reference_sha, *, prelaunch):
         path = root / file
         payload = task22.read_private_file(path, item["sha256"])
         require(payload["reader_id"] == reader and payload["source_inputs_sha256"] == inputs_sha
-                and payload["outputs_observed"] is False,
+                and payload["outputs_observed"] is False and sorted(payload["reviewed_sources"]) == sorted(aliases),
                 "source reference receipt differs from the pre-output input seal")
         pins[str(path)] = item["sha256"]
+        reports[reader] = payload
+    resolver = reports["resolver"]
+    require(seal["anchors"] == resolver["anchors"] and resolver["reader_sha256"]
+            == {r["reader_id"]: r["sha256"] for r in seal["reader_receipts"]},
+            "agreed anchors differ from the resolution of these two sealed lists")
+    verify_agreement(seal["anchors"], reports)
     by_alias = {}
     for entry, row in zip(manifest["sources"], selected, strict=True):
         alias = row["source_alias"]
@@ -320,6 +337,23 @@ def verify_reference(root, selected, inputs_sha, reference_sha, *, prelaunch):
         require(elements <= {proof["element"] for proof in item["evidence"]},
                 "a sealed anchor element has no source evidence")
     return manifest, pins
+
+
+def verify_agreement(agreed, reports):
+    for reader in ("reader-a", "reader-b"):
+        entries = reports[reader]["anchors"]
+        by_id = {a["anchor_id"]: a for a in entries}
+        require(len(by_id) == len(entries), "duplicate source-reader anchor")
+        seen = set()
+        for anchor in agreed:
+            key = anchor["reader_anchor_ids"][reader]
+            entry = by_id.get(key)
+            require(key not in seen and entry is not None
+                    and anchor["source_alias"] == entry["source_alias"]
+                    and anchor["direction"] == entry["direction"]
+                    and anchor["evidence_type"] in {"main_text", "pdf_prose", "designed_layout"},
+                    "agreed anchor lacks distinct independent witnesses for its source and direction")
+            seen.add(key)
 
 
 def budget(selected, inherited):

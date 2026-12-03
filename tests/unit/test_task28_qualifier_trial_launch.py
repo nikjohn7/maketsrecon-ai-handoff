@@ -8,6 +8,11 @@ import pytest
 from scripts import run_task28_qualifier_trial as trial
 
 
+def test_archive_publisher_aliases_share_exclusions():
+    assert {trial.publishing_firm(name) for name in ("BlackRock", "iShares", "HPS Investment Partners")} == {"blackrock"}
+    assert trial.publishing_firm("MetLife IM") == trial.publishing_firm("MetLife Investment Management")
+
+
 def test_budget_preserves_inherited_stage_provider_and_attempt_guards():
     selected = [
         {"archived_analyze_geometry": {"chunks": [None] * count}}
