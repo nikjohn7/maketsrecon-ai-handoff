@@ -33,11 +33,12 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-03: [Task 28](tasks/28-replicated-qualifier-trial.md) sealed 35 agreed
-  anchors on six new firms. Three arms finished. The last qualifier repeat
-  reached its 20-launch Claude ceiling and stopped before its 17th visual
-  verification. The trial used 163 launches and is inconclusive. Quality
-  grading awaits a complete fourth arm.
+- 2026-12-03: [Task 28](tasks/28-replicated-qualifier-trial.md) completed all
+  four arms on six firms in 176 launches. The qualifier repeats kept 23 and 22
+  complete anchors against 19 in each revised repeat. One unflagged unsupported
+  row and one qualifier that misstated the action failed two of the three
+  deciding gates on both the 35-anchor and 17-anchor samples. The qualifier
+  treatment remains experimental. Production settings are unchanged.
 - 2026-12-03: [Task 27](tasks/27-leaf-mapping-review-packet.md) prepared a
   40-case blind review and offline anchor scorer for the four-arm
   [Task 24](tasks/24-qualifier-slot-pilot.md) pilot.
