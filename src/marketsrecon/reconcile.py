@@ -43,7 +43,7 @@ import argparse
 import csv
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -553,6 +553,7 @@ class KeyDecision:
     surviving_pointer: str
     failures: tuple[ReconcileFailure, ...]
     rule_detail: str = ""
+    subgroup_merges: tuple[KeyDecision, ...] = ()
 
 
 @dataclass
@@ -628,11 +629,41 @@ def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> Key
         identities = {stance_identity(row.scope, row.horizon) for row in members if row.scope or row.horizon}
         identities.discard(("", ""))
         if distinct and len(identities) > 1:
+            # Empty identities form their own group, separate from specific scopes.
+            groups = defaultdict(list)
+            subgroup_merges = []
+            for row in members:
+                groups[stance_identity(row.scope, row.horizon)].append(row)
+            for group in groups.values():
+                if len(group) == 1:
+                    row = group[0]
+                    emit[id(row)] = dict(row.raw)
+                    per_row_action[id(row)] = ACTION_KEPT_DISTINCT
+                    continue
+                merged, winner, losers = merge_same_view(group)
+                group_failures = []
+                emit[id(winner)] = merged
+                per_row_action[id(winner)] = ACTION_WINNER
+                for loser in losers:
+                    emit[id(loser)] = None
+                    per_row_action[id(loser)] = ACTION_MERGED
+                    group_failures.append(ReconcileFailure(
+                        REASON_MERGED, firm, loser.source_title, leaf, loser.view,
+                        f"same {loser.view} view on '{leaf}' merged into the kept row "
+                        f"from {winner.source_title}; wording preserved in the merged commentary"
+                        + distinct_tag,
+                    ))
+                failures.extend(group_failures)
+                subgroup_merges.append(KeyDecision(
+                    firm, leaf, tuple(group), scope, "merged", "same_view_merge",
+                    {id(row): merged if row is winner else None for row in group},
+                    {id(row): ACTION_WINNER if row is winner else ACTION_MERGED for row in group},
+                    merged.get("Source", ""), tuple(group_failures),
+                ))
             return KeyDecision(
                 firm, leaf, tuple(members), scope, "scope_distinct", "",
-                {id(row): dict(row.raw) for row in members},
-                {id(row): ACTION_KEPT_DISTINCT for row in members},
-                "(all rows kept)", (),
+                emit, per_row_action, "(distinct identities kept)" if failures else "(all rows kept)",
+                tuple(failures), subgroup_merges=tuple(subgroup_merges),
             )
         merged, winner, losers = merge_same_view(members)
         if distinct:
@@ -840,12 +871,30 @@ def run_reconcile(
     )
 
     decisions: list[KeyDecision] = []
+    audit_decisions: list[KeyDecision] = []
     decision_by_key: dict[tuple[str, str], KeyDecision] = {}
     for i, key in enumerate(multi_keys):
         members = groups[key]
         decision = _decide_key(members[0].firm, members[0].leaf, members, verdicts[i])
         if tracker is not None:
-            tracker.exact(decision, tracks)
+            if decision.subgroup_merges:
+                # Record each within-identity merge before the distinct decision,
+                # so its winner carries the complete lineage into the latter.
+                for merge in decision.subgroup_merges:
+                    tracker.exact(merge, tracks)
+                    audit_decisions.append(merge)
+                survivors = [row for row in members if decision.emit[id(row)] is not None]
+                distinct_decision = replace(decision, members=tuple(survivors),
+                    per_row_action={id(row): ACTION_KEPT_DISTINCT for row in survivors},
+                    surviving_pointer="(all rows kept)", failures=(), subgroup_merges=())
+                tracker.exact(distinct_decision, tracks)
+                audit_decisions.append(replace(distinct_decision, members=tuple(
+                    row for row in survivors if decision.per_row_action[id(row)] == ACTION_KEPT_DISTINCT)))
+            else:
+                tracker.exact(decision, tracks)
+                audit_decisions.append(decision)
+        else:
+            audit_decisions.append(decision)
         decisions.append(decision)
         decision_by_key[key] = decision
 
@@ -903,7 +952,7 @@ def run_reconcile(
         results_tracker=tracker, tracked_rows=output_tracks if tracker is not None else None,
         projection_taxonomy=(tax if near_leaf else None),
         output_rows=output_rows,
-        audit_rows=_audit_rows(decisions),
+        audit_rows=_audit_rows(audit_decisions),
         failures=failures,
         decisions=decisions,
         single_row_key_count=sum(1 for members in groups.values() if len(members) == 1),

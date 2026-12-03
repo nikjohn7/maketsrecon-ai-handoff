@@ -254,6 +254,13 @@ class PrecedenceLadderTests(unittest.TestCase):
 
 
 class ScopeOutcomeTests(unittest.TestCase):
+    def test_distinct_identities_merge_duplicates_and_keep_unspecified_separate(self):
+        rows = [replace(_row(view="O", source=name), scope=scope) for name, scope in
+                [("A", "US"), ("B", "US"), ("C", "Europe"), ("D", None), ("E", None)]]
+        decision = reconcile._decide_key(rows[0].firm, rows[0].leaf, rows, reconcile.Verdict(VERDICT_DISTINCT, "test"))
+        self.assertEqual(3, sum(value is not None for value in decision.emit.values()))
+        self.assertEqual([REASON_MERGED, REASON_MERGED], [failure.reason_code for failure in decision.failures])
+
     def test_distinct_claims_resolve_by_the_ladder_to_one_row(self) -> None:
         # Client decision 2026-10: one row per firm and asset. Distinct claims
         # go through the same ladder; the loser is a superseded failure row and

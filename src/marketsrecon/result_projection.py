@@ -91,13 +91,18 @@ def pagecheck_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
 def exact_audit_rows(data: rc.ResultsFile) -> list[dict[str, str]]:
     from marketsrecon.reconcile import _pipe_join_dedupe
     rows = []
+    merge_winners = set()
     for d in data.decisions:
         if not d.kind.startswith("reconcile_exact"):
             continue
         winner = next((m for m in d.members if m.role == "winner"), None)
+        if d.kind == "reconcile_exact_merge" and winner is not None:
+            merge_winners.add(winner.primary_call_id)
         surviving = "(all rows kept)" if winner is None else (
             _pipe_join_dedupe([m.source_display for m in d.members]) if d.kind == "reconcile_exact_merge" else winner.source_display)
         for m in d.members:
+            if d.kind == "reconcile_exact_distinct" and m.primary_call_id in merge_winners:
+                continue
             action = m.role
             if d.kind == "reconcile_exact_distinct":
                 action = "kept_distinct"

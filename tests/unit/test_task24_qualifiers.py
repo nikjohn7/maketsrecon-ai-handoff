@@ -209,6 +209,21 @@ def test_distinct_scopes_and_horizons_reach_reconciliation(tmp_path, pipeline, i
     assert all(len(row.passage_ids) == 1 for row in data.results)
 
 
+def test_distinct_scopes_merge_duplicate_identity_with_lineage(tmp_path, pipeline):
+    quotes = ("We overweight US equities in the US sleeve.",
+              "We favor US equities in the US sleeve.",
+              "We overweight US equities in the European sleeve.")
+    sources = [_source(tmp_path, f"outlook-{i}", quote) for i, quote in enumerate(quotes)]
+    extraction = {(source.source_id, True): ([_candidate(quote, scope=scope)], [])
+                  for source, quote, scope in zip(sources, quotes, ("US", "US", "Europe"))}
+    data, _, _ = pipeline(sources, extraction, scope=lambda _: "distinct_claims")
+    assert len(data.results) == 2
+    assert sorted(len(row.lineage.contributing_call_ids) for row in data.results) == [1, 2]
+    assert sum(f.reason_code == "merged_by_reconcile" for f in data.failures) == 1
+    from marketsrecon.result_projection import exact_audit_rows
+    assert len(exact_audit_rows(data)) == 3
+
+
 def test_later_qualifier_matches_exact_source_leaf_and_view(tmp_path, pipeline):
     portfolio = "We are overweight US equities in the total portfolio."
     sleeve = "For the defensive sleeve, we also hold an overweight in US equities."
