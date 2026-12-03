@@ -76,7 +76,8 @@ dashboard and deployment are future milestones.
 - 2026-12-02: [Task 20](tasks/20-whole-document-extraction.md) selected
   fixed-width extraction after 121 source-supported final rows versus 102
   with whole-document extraction in a blinded ten-source comparison. It added
-  a progress-aware CLI watchdog. [Task 21](tasks/21-30k-text-chunking.md) kept
+  a progress-aware CLI watchdog, extraction-only layout-aware processing
+  references and a shared comparison dispatch lock. [Task 21](tasks/21-30k-text-chunking.md) kept
   the 8,000-character default after flags rose from 25 on the saved baseline
   to 32 on the mixed-provider 30,000-character arm. [Task 18](tasks/18-paragraph-text-chunking.md)
   found one more supported and one more unresolved row on paragraph chunks,
@@ -93,8 +94,9 @@ dashboard and deployment are future milestones.
   Manifest SHA-256 `59ecaed9745426a72a00ec814eac68675747503d24b879a27ee3f01eda6a6dbd`.
   Sampling SHA-256 `bbca662834438726b265fb40dcccbabcf3ab75673c0aaaebf8c265777956210c`.
   Reproduce the frozen bundle from `5d4a8dffb4d8cc3f1953b51a294fc941b324af58`.
-  Paired-PDF ingest logs production selections, shadow additions and visual
-  request scope. Task 16 deferred the 25% raster-area and phrase-coverage
+  The paired-PDF ingest sidecar records production selections and shadow
+  additions; visual attempts log their request scope. Task 16 deferred the
+  25% raster-area and phrase-coverage
   alternatives. An October holdout page contained a stance cue absent from
   Markdown. [Task 16](tasks/16-pdf-inventory-coverage.md) records the other
   pins, sample design and checks.
@@ -102,8 +104,9 @@ dashboard and deployment are future milestones.
 ## Next / Open
 
 - Complete the Task 27 owner answer sheet and score the four saved runs.
-- Obtain separate owner authorization for the Task 31 batch plan before
-  live billing checks and dispatch. Task 15 remains optional.
+- Refresh the Task 31 frozen batch plan after the Task 20 merge changed pinned
+  files, then obtain separate owner authorization before live billing checks
+  and dispatch. Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
   evidence, independent reviewers and labels, adjudication, and final-output
   matching. Compare the frozen configuration pin with the exact run manifest

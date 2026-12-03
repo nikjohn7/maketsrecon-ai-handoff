@@ -234,10 +234,11 @@ def run_pipeline(
     for stage, names in stage_models.items():
         models = tuple(setting for setting in model_settings if setting.stage in names)
         prompts = {name: digest for name, digest in prompt_hashes.items() if name in stage_prompts[stage]}
+        layout = effective_text_layout if stage == "extraction" else None
         identifier = rc.processing_id(stage, run_provenance["commit"], clean,
-                                      run_provenance["implementation"], tax_hash, prompts, models)
+                                      run_provenance["implementation"], tax_hash, prompts, models, layout)
         stage_processing[stage] = rc.ProcessingRef(identifier, stage, run_provenance["commit"], clean,
-                                                    run_provenance["implementation"], tax_hash, prompts, models)
+                                                    run_provenance["implementation"], tax_hash, prompts, models, layout)
     processing = stage_processing["extraction"]
     taxonomy = load_taxonomy()
     taxonomy_block = taxonomy.grouped_block()

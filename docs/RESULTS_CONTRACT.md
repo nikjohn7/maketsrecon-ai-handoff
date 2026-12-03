@@ -21,7 +21,7 @@ follow in Task 10. The gate decisions are recorded in
 3. **Display strings are for people.** A field marked `display` only reproduces today's
    cells. No logic may read it. A unit test checks that `results.py` never does.
 4. **Absence is explicit.** Required fields use `null` for missing values. The
-   optional validated-call policy marker can be omitted on historical records. Unknown
+   optional validated-call policy marker and extraction layout can be omitted on historical records. Unknown
    fields are rejected.
 5. **Failures stay visible.** Every candidate ends in a result or a failure row.
 6. **Portable.** The file holds no machine paths. Hashes bind a cited page to its exact
@@ -89,6 +89,7 @@ members in today's row order; `candidates` keep pipeline order.
 | `taxonomy_sha256` | sha256 | each stage | Hash of the locked taxonomy file | run | Manifest |
 | `prompt_sha256` | map of name to sha256 | each stage | Hash of each prompt the stage used | run | Manifest |
 | `model_settings` | list of `ModelSetting` | each stage | Below | run | Manifest |
+| `text_layout` | text layout or omitted | extraction | Effective text layout; omitted on historical records and other stages | run | Manifest |
 
 `ModelSetting`: `stage`, `engine`, `model` (or null), `effort` (or null). An omitted
 provider setting is null, never guessed.

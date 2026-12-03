@@ -1523,6 +1523,7 @@ FIELD_COVERAGE: dict[str, tuple[str, str, str, str]] = {
     "ProcessingRef.implementation_sha256": _coverage(SUPPLIED, SUPPLIED, "each stage", "run manifest"),
     "ProcessingRef.taxonomy_sha256": _coverage(PARTIAL, PARTIAL, "each stage", "manifests keep 12 characters; the full hash comes from the unchanged locked file"),
     "ProcessingRef.prompt_sha256": _coverage(PARTIAL, SUPPLIED, "each stage", "qv3 manifests keep 12 characters; control attempt records keep the full hash"),
+    "ProcessingRef.text_layout": _coverage(UNRECOVERABLE, UNRECOVERABLE, "extraction", "historical records do not carry the layout field"),
     "ProcessingRef.model_settings.stage": _coverage(SUPPLIED, SUPPLIED, "each stage"),
     "ProcessingRef.model_settings.engine": _coverage(SUPPLIED, SUPPLIED, "each stage"),
     "ProcessingRef.model_settings.model": _coverage(SUPPLIED, SUPPLIED, "each stage"),

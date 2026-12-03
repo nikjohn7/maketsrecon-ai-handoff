@@ -203,6 +203,16 @@ def test_pipeline_preserves_rolling_memory_and_current_text_evidence(tmp_path, t
     assert [call.candidate.evidence_quote for call in result.scored_calls] == [repeated]
     assert [failure.reason_code for failure in result.failures] == ["quote_not_found"]
     records = parse_source_records((run_dir / "source_records.json").read_text(encoding="utf-8"))
+    processing = {ref.stage: ref for ref in records.processing}
+    ref = processing["extraction"]
+    assert ref.text_layout == (text_layout or "fixed_width")
+    args = (ref.stage, ref.code_commit, ref.working_tree_clean, ref.implementation_sha256,
+            ref.taxonomy_sha256, ref.prompt_sha256, ref.model_settings)
+    assert ref.processing_id == results.processing_id(*args, ref.text_layout)
+    assert ref.processing_id != results.processing_id(*args, "paragraph")
+    if text_layout in (None, "fixed_width"):
+        assert ref.processing_id == results.processing_id(*args, "fixed_width")
+    assert all(item.text_layout is None for stage, item in processing.items() if stage != "extraction")
     [passage] = records.passages
     assert passage.locator.char_span == results.CharSpan(current_quote_start, current_quote_start + len(repeated))
     assert f"- text layout: {text_layout or 'fixed_width'}" in (run_dir / "manifest.md").read_text(encoding="utf-8")

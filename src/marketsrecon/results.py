@@ -523,6 +523,9 @@ class ProcessingRef:
     taxonomy_sha256: Sha256
     prompt_sha256: dict[str, Sha256]
     model_settings: tuple[ModelSetting, ...]
+    text_layout: Literal["fixed_width", "paragraph", "whole_document"] | None = field(
+        default=None, metadata={"omit_if_none": True}
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1012,8 +1015,11 @@ def _decode_record(record_type: type, payload: Any, path: str) -> Any:
     missing = [item.name for item in record_fields if item.name not in payload and not _optional_field(item)]
     if missing:
         raise ResultsValidationError([f"{path}: missing field {name}" for name in missing])
-    return record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
-                          for name in names if name in payload})
+    record = record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
+                            for name in names if name in payload})
+    if record_type is ProcessingRef and record.text_layout is not None and record.stage != "extraction":
+        raise ResultsValidationError([f"{path}.text_layout: only extraction may specify a text layout"])
+    return record
 
 
 def _optional_field(item: Field[Any]) -> bool:
@@ -1125,6 +1131,8 @@ def results_json_schema() -> dict[str, Any]:
                 float: {"type": "number"}}[hint]
 
     root = schema_for(ResultsFile)
+    definitions["ProcessingRef"]["if"] = {"properties": {"stage": {"enum": ["extraction"]}}}
+    definitions["ProcessingRef"]["else"] = {"properties": {"text_layout": {"type": "null"}}}
     definitions["Passage"]["properties"]["page_outcome"]["description"] = (
         "A not_found outcome requires a PDF. Retained citations have match_basis unverified, "
         "pages equal to cited_pages, and empty found_pages. Uncited and legacy removed-page "
@@ -1255,6 +1263,7 @@ def failure_id(
 def processing_id(
     stage: str, code_commit: str, working_tree_clean: bool | None, implementation_sha256: str,
     taxonomy_sha256: str, prompt_sha256: dict[str, str], model_settings: Iterable[ModelSetting],
+    text_layout: str | None = None,
 ) -> str:
     return _hash(
         "prc",
@@ -1266,6 +1275,7 @@ def processing_id(
             "taxonomy": taxonomy_sha256,
             "prompts": prompt_sha256,
             "models": sorted(_canonical(item) for item in model_settings),
+            **({"text_layout": text_layout} if text_layout is not None else {}),
         },
     )
 
@@ -1633,9 +1643,11 @@ def _batch_problems(results: ResultsFile, context: _Context) -> list[str]:
     if any(result.decision_ref is not None for result in results.results):
         problems.append("the machine writer leaves decision_ref null: no hash covers it")
     for ref in results.processing:
+        if ref.text_layout is not None and ref.stage != "extraction":
+            problems.append(f"processing {ref.processing_id}: only extraction may specify a text layout")
         expected = processing_id(
             ref.stage, ref.code_commit, ref.working_tree_clean, ref.implementation_sha256,
-            ref.taxonomy_sha256, ref.prompt_sha256, ref.model_settings,
+            ref.taxonomy_sha256, ref.prompt_sha256, ref.model_settings, ref.text_layout,
         )
         if ref.processing_id != expected:
             problems.append(f"processing {ref.processing_id}: id does not match its content")

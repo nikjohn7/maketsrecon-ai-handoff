@@ -4,6 +4,23 @@ Status: Complete on 2026-12-02 (Australia/Melbourne). The blinded comparison
 selected fixed-width extraction. Production defaults to 8,000-character
 text chunks with current-chunk quote validation.
 
+Review follow-up: Processing references now reject a non-null text layout
+outside extraction in the schema, decoder and results validation. Historical
+records with an absent or null layout remain valid. Independent review found
+no blocking issues. The focused suite passed 295 tests and 154 subtests;
+the host qv3 wrapper passed 1,203 tests and 660 subtests, all 24 positive
+checks and both expected-negative checks, with 199 artifacts and 32 intake
+documents unchanged. The seed check passed all 15 pins; strict corrected-control
+replay matched 42 requests and validated 101 results and 99 failures. No model
+calls were made.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_results.py tests/unit/test_source_producer.py tests/unit/test_result_producer.py tests/unit/test_whole_document_chunks.py tests/unit/test_task20_extraction_comparison.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
+```
+
 ## Text layout
 
 - Measure the captured text snapshot in characters after rendering Markdown.
@@ -315,4 +332,32 @@ env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/p
 env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py \
   --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 \
   --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+```
+
+### Review follow-up
+
+All five review findings were valid. The extraction processing reference now
+records and fingerprints the effective text layout while retaining the wire
+format and IDs of historical records. Plan verification checks the pinned
+pypdfium2 version on every pre-dispatch check. Current Task 18 and Task 20
+dispatches share a per-user lock across destinations and checkouts. Historical
+pinned revisions retain their earlier locking behavior and do not contend on
+the new lock; use the pinned executable revision for historical verification.
+The long-evidence test now checks both arms, and the Task 16 state entry
+distinguishes the ingest sidecar from visual attempt scope records.
+
+Independent review checked the integrated fixes. The focused suite passed
+317 tests and 84 subtests; the added legacy-reference test also passed. The
+seed check verified 15 pins. Strict corrected-control replay matched 42
+recorded requests and validated 101 results and 99 failures with no model
+calls. The host qv3 wrapper passed 1,201 unit tests and 588 subtests, 24
+positive checks and both expected-negative fixture gates; it verified 199
+artifacts and 32 intake documents and found no product or POC changes.
+
+```sh
+env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_whole_document_chunks.py tests/unit/test_task20_extraction_comparison.py tests/unit/test_task18_extraction_comparison.py tests/unit/test_results.py tests/unit/test_run.py
+env PYTHONPATH=src .venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_task20_extraction_comparison.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_seed_assets.py
+env PYTHONPATH=src .venv/bin/python -B scripts/check_authoritative_replay.py --root /Users/nikhil/Documents/nik-coding/marketsRecon/private-controls/task04/20261028-corrected01 --poc-root /Users/nikhil/Documents/nik-coding/marketsRecon/poc
+env PYTHONPATH=src MR_POC_ROOT=/Users/nikhil/Documents/nik-coding/marketsRecon/poc .venv/bin/python -B scripts/check_qv3_acceptance.py
 ```

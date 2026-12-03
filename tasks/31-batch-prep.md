@@ -4,6 +4,10 @@ Run A's two regional real-estate outlooks put 27 calls into one cluster of relat
 
 Status: prepared offline. Branch `task/31-batch-prep` starts at `3d9dc7d`. The flag fix is `8b703d3`. Live execution needs separate owner authorization.
 
+Merge follow-up: the Task 20 review merge changed pinned files, so the plan
+hash and commands recorded below are historical and must not be used for live
+dispatch. Refresh and validate the plan, then obtain separate owner approval.
+
 ## Review reasons
 
 Counts are final rows with each reason. A row can have multiple reasons. Task 30's discarded candidates, quote-verification failures and reconciliation failure rows are separate from the review reasons below.
