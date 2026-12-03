@@ -790,7 +790,7 @@ def _validate_qualifiers(
         for proposal in proposals:
             page = span = None
             if visual_pdf is None:
-                pos = current_text.find(proposal.quote)
+                pos = find_text_quote(current_text, proposal.quote)
                 if pos >= 0:
                     span = rc.CharSpan(start + pos, start + pos + len(proposal.quote))
             else:

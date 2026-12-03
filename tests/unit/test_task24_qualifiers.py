@@ -520,6 +520,25 @@ def test_dropping_validated_qualifier_fails_after_rehash(tmp_path, pipeline):
         results.validate_results(_with_result_qualifiers(data, ()))
 
 
+@pytest.mark.parametrize(("quote", "valid"), [("1", False), ("growth", False), ("11%", True)])
+def test_markdown_qualifier_requires_whole_tokens(tmp_path, quote, valid):
+    source = tmp_path / "outlook.md"
+    source.write_text("The growthier segment has an 11% limit.")
+    chunk = ingest.Chunk("char:0-40", "text", source)
+    candidate = CandidateCall.from_mapping({
+        "source_id": "fixture", "chunk_id": chunk.chunk_id, "locator": "text",
+        **_candidate("The growthier segment", qualifiers=[_qualifier(quote)]),
+    })
+    candidate = replace(candidate, candidate_id="candidate")
+    document = SimpleNamespace(source_id="fixture", document_version_id="document")
+    accepted, failed = run._validate_qualifiers(chunk, [candidate], (), document, visual_pdf=None, pdf_texts={})
+    assert bool(accepted) == valid
+    assert bool(failed) != valid
+    if valid:
+        span = accepted[0].char_span
+        assert source.read_text()[span.start:span.end] == quote
+
+
 def test_pdf_qualifier_prefers_cited_page_and_rejects_out_of_range(tmp_path, monkeypatch):
     text = "Existing positions only."
     other = "Use only unlevered instruments."
