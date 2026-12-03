@@ -35,6 +35,12 @@ dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-03: [Task 30](tasks/30-batch-canary.md) ran two guarded canaries in
+  parallel on four frozen sources. Both published validated results in 26
+  launches with 37 final rows, 31 review flags and 34 qualifier placements.
+  All 37 qualifier proposals verified by text. The page-batched qualifier
+  verifier had no live requests. Private source outputs are available for
+  the full batch.
 - 2026-12-03: [Task 29](tasks/29-qualifier-layout-check.md) selected the 30k
   layout for the qualifier candidate. Both 8k repeats retained 21 complete
   anchors against 23 and 22 at 30k. The owner selected the qualifier prompt
@@ -90,18 +96,14 @@ dashboard and deployment are future milestones.
   One synthetic batch accounted for 105 sources, including two ingest
   failures, and published 102 final calls with cross-boundary merge lineage
   in a validated results file. Unit and qv3 gates passed with zero live calls.
-- 2026-11-28: The output guide records the adopted view codes and definitions
-  for Basis and Checker doubt. The export retains cited pages marked as
-  lacking text verification and omits Stance doubt on `UNCERTAIN`. Task 14
-  adopted conventions v1.6 on 2026-11-27 and made `UNCERTAIN` alone
-  informational. No-model replay reduced review flags from 48.9% to 24.8% on
-  the six-document set. Six client decisions remain unresolved.
 
 ## Next / Open
 
 - Complete the Task 27 owner answer sheet and score the four saved runs.
 - Prepare the live 105-source batch brief with the qualifier candidate and
-  30k layout. Obtain separate batch authorization. Task 15 remains optional.
+  30k layout. Size actual shard limits and carry forward the four canary
+  source outputs for full-batch reconciliation. Obtain separate batch
+  authorization. Task 15 remains optional.
 - The frozen Task 16 audit still needs a page ledger, confirmed delivery
   evidence, independent reviewers and labels, adjudication, and final-output
   matching. Compare the frozen configuration pin with the exact run manifest
