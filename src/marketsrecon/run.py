@@ -42,6 +42,7 @@ from marketsrecon.llm import (
     parse_arbitration,
     parse_groups,
     parse_quote_visual_verification,
+    parse_single_json_object,
     parse_verdicts,
 )
 from marketsrecon import ingest, provenance, results as rc, sharedevidence
@@ -1367,7 +1368,7 @@ def _make_qualifier_page_verifier(
                   "quotes": [{"quote_id": i, "quote": quote} for i, quote in enumerate(quotes)]}
 
         def parse(raw_response: str) -> dict[str, str]:
-            payload = json.loads(extract_json(raw_response))
+            payload = parse_single_json_object(raw_response)
             if not isinstance(payload, dict) or set(payload) != {"judgments"} or not isinstance(payload["judgments"], list):
                 raise ValueError("expected a list of qualifier quote judgments")
             judgments = {}

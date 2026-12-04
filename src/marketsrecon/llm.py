@@ -537,9 +537,39 @@ def parse_arbitration(raw_response: str) -> tuple[int | None, str]:
     return winning_index, reasoning
 
 
+def parse_single_json_object(raw_response: str) -> dict[str, Any]:
+    """Return the one top-level JSON object in a visual verifier response.
+
+    The object may be fenced or bare, with any prose before or after it.
+    Braces in prose that do not decode as JSON are ignored, and values nested
+    inside a decoded JSON value are part of that value. Raises ValueError when
+    the text holds no top-level object or more than one.
+    """
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    index = 0
+    while index < len(raw_response):
+        if raw_response[index] not in "{[":
+            index += 1
+            continue
+        try:
+            value, end = decoder.raw_decode(raw_response, index)
+        except json.JSONDecodeError:
+            index += 1
+            continue
+        if isinstance(value, dict):
+            objects.append(value)
+        index = end
+    if not objects:
+        raise ValueError("response contains no JSON object")
+    if len(objects) > 1:
+        raise ValueError("response contains more than one JSON object")
+    return objects[0]
+
+
 def parse_quote_visual_verification(raw_response: str) -> str:
     """Parse quote visual verifier response: {"judgment": "..."}."""
-    payload = json.loads(extract_json(raw_response))
+    payload = parse_single_json_object(raw_response)
     if not isinstance(payload, dict):
         raise ValueError("quote visual verifier response must be a JSON object")
     judgment = payload.get("judgment")
