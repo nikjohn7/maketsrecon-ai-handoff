@@ -2,11 +2,78 @@
 
 Run A's two regional real-estate outlooks put 27 calls into one cluster of related taxonomy labels. When the near-leaf judge proposed a merge that contradicted an earlier decision to keep calls separate, reconciliation flagged the whole cluster. The fix blocks that merge and applies the other judgments, reducing Run A from 28 of 29 flagged rows to 12 of 26 in saved-response replay.
 
-Status: prepared offline. Branch `task/31-batch-prep` starts at `3d9dc7d`. The flag fix is `8b703d3`. Live execution needs separate owner authorization.
+Status: all nine shards extracted live (105 sources, zero source failures,
+673 of 1,294 shard launches). Qualifier page checks recovered offline with
+zero launches (below). Final reconciliation has not run. Branch
+`task/31-batch-prep` starts at `3d9dc7d`. The flag fix is `8b703d3`.
 
-The refreshed plan includes the Task 20 merge and the offline review fixes
-below. Separate owner approval must name the refreshed plan hash before any
-live billing checks or dispatch.
+The current plan is `37a7fc72…` (below). The owner-only `authorization.json`
+names it with the same caps and US$0 incremental spend.
+
+## Qualifier page check recovery
+
+The qualifier page verifier parsed a response only when it was entirely JSON,
+with no repair allowed. In 42 of its 53 live checks the model returned correct
+fenced JSON with prose before or after it, so each became a parse error and its
+qualifiers stayed `not_independently_checked`. Two other checks failed after a
+stray denied tool call; that guard is unchanged and they stay failed.
+
+Fix (`5b3a52c`): both visual verifiers (qualifier page and call quote) share
+`llm.parse_single_json_object`, which accepts exactly one top-level JSON
+object, fenced or bare, with surrounding text, and rejects none or several.
+Schema checks, prompts, `extract_json` and all other stages are unchanged.
+
+Replay (`b3ff5bb`, `scripts/replay_task31_qualifier_pages.py`): the 16
+sources with a failed qualifier page check were rebuilt from their saved model
+records with the fixed parser and no launches. Every non-qualifier call replays
+strictly in saved order with inputs, full prompts, settings and input file
+digests checked. Qualifier pages are served by page. A recovered judgment can
+confirm a quote early, so the pipeline then skips some later pages (12 saved
+reads unused) or asks a later page about fewer quotes. The prompt judges each
+quote independently, so a narrower request takes the saved read's judgments for
+exactly the requested quotes (10 requests). Any other mismatch fails closed;
+none occurred. 31 saved responses were recovered. Rebuilt outputs sit in new
+`source-NNN-attempt-002` folders with a copy of the original model records and
+a `replay.json`; originals are untouched. Each shard index keeps a byte copy
+`output.plan-21de5ae66366.json` and is rebound to the new plan;
+`qualifier-replay/rebind.json` records old and new index, journal and plan
+digests, and `--verify` recomputes it and re-runs the replay.
+
+Gates, all passed:
+
+- For the 16 sources, `output.csv`, `failures.csv` and `pagecheck-audit.csv`
+  are byte-identical. `source_records.json` differs only in qualifier
+  `verification_status` and `physical_page` and in run provenance
+  (`code_commit`, `implementation_sha256`, `processing_id`). Every status
+  change is backed by a served saved judgment on that page; no status regressed.
+- The 89 other sources' files and every original attempt folder are
+  byte-identical. Only the nine `output.json` indexes changed.
+- All nine `launches.json` journals are unchanged.
+
+| Qualifier status (all 105 sources) | Before | After |
+| --- | ---: | ---: |
+| `text_verified` | 944 | 944 |
+| `visual_verified` | 14 | 68 |
+| `not_verified` | 9 | 2 |
+| `not_independently_checked` | 49 | 2 |
+
+The 16 sources went from 48 to 1 `not_independently_checked` (the remaining one
+is behind a stray-tool-call failure); the other is in a source whose page
+checks raised no error.
+
+```sh
+PYTHONPATH=src .venv/bin/python -B scripts/replay_task31_qualifier_pages.py --check-dir <empty dir outside the private root>
+PYTHONPATH=src .venv/bin/python -B scripts/replay_task31_qualifier_pages.py --apply   # ran once; refuses to rerun
+PYTHONPATH=src .venv/bin/python -B scripts/replay_task31_qualifier_pages.py --verify
+PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --reconcile           # dry run, no live argument
+```
+
+Under the previous parser, `--check-dir` reproduced all four output files of
+every affected source byte for byte apart from the commit provenance. `--apply`
+and `--verify` passed every gate, and the verify re-run matched the applied
+outputs byte for byte. The reconcile dry run accepted all 105 source outputs
+under plan `37a7fc72…` with zero launches. An independent hash snapshot of the
+private batch root before and after confirmed the file-level gates.
 
 ## Review reasons
 
@@ -35,7 +102,7 @@ The offline replay used the saved source-stage CSVs and typed sidecars, matched 
 
 ## Frozen batch plan
 
-Plan SHA-256 `21de5ae66366ee7ae4808fca98b5b4313df3210b695395a02ae88a9785b7c854`.
+Plan SHA-256 `37a7fc7292a80e58228357a41ec5347939d50b81ca1f66f4f7bfc02fe03f2816`.
 
 The launcher checks the Task 30 prompt, model and effort matrix, subscription transport, 30k target and 40k ceiling, frozen PDF selections, and five qualifier page attempts per document. It groups all 105 frozen sources by normalized firm before packing three rounds of 35 sources. The frozen list has no analyst companion notes, and Task 30 records the regional editions as independent inputs. Positions 1–4 go through fresh extraction with their assigned shards. `--plan` prints the frozen positions for each shard.
 
@@ -73,7 +140,7 @@ PYTHONPATH=src .venv/bin/python -B scripts/run_task31_batch.py --round 1
 The live commands below require separate owner approval. The `0600` owner-only `authorization.json` in the private batch root must contain `plan_sha256` equal to the value below, `owner_approved` equal to `true`, and `incremental_spend_usd` equal to `0`. Live billing checks run before dispatch and on resume.
 
 ```sh
-TASK31_PLAN_SHA=21de5ae66366ee7ae4808fca98b5b4313df3210b695395a02ae88a9785b7c854
+TASK31_PLAN_SHA=37a7fc7292a80e58228357a41ec5347939d50b81ca1f66f4f7bfc02fe03f2816
 ```
 
 ### Round 1 (35 sources)
@@ -120,7 +187,8 @@ PYTHONPATH=src .venv/bin/python -B -O scripts/audit_task31_canary_flags.py
   tests/unit/test_task21_mixed_adjudication.py tests/unit/test_task21_mixed_continuation.py \
   tests/unit/test_task24_scoring.py tests/unit/test_task27_leaf_mapping.py \
   tests/unit/test_task28_continuation_grading.py tests/unit/test_task28_qualifier_score.py \
-  tests/unit/test_task29_qualifier_layout_score.py tests/unit/test_task31_older_hardening.py
+  tests/unit/test_task29_qualifier_layout_score.py tests/unit/test_task31_older_hardening.py \
+  tests/unit/test_visual_verifier_json.py tests/unit/test_task31_qualifier_replay.py
 .venv/bin/python -m pytest -q
 MR_POC_ROOT=../poc .venv/bin/python -m pytest -q tests/regression
 git diff --check
@@ -130,7 +198,15 @@ The normal and optimized canary audits reproduced **12/26** flagged rows
 for Run A and **3/8** for Run B after the reconciliation change. Both
 replays matched all saved requests and preserved the contributing call IDs.
 
-The focused suite passed 506 tests and 182 subtests. The batch tests cover
+After the qualifier recovery, the focused suite passed 585 tests and 182
+subtests, the full suite 1,574 tests and 677 subtests, and the qv3 regression
+all 24 checks; `git diff --check` was clean. The parser tests cover text
+before, after and on both sides of the object, fenced and bare, two objects,
+no object and bad schemas for both verifiers. The replay tests cover exact,
+recovered, narrower and missing page requests, runner errors, repair chains,
+strict ordering of other stages and refusal to rebind twice.
+
+Before the recovery, the focused suite passed 506 tests and 182 subtests. The batch tests cover
 firm grouping, frozen reconciliation order and incomplete shard refusal.
 They also verify that the round holds the shared dispatch lock while three
 fake workers run concurrently and that the allowlist matches their PIDs.

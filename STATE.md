@@ -24,7 +24,8 @@ The experimental qualifier path (`--qualifier-experiment`) carries validated
 qualifier quotes, scope and horizon into authoritative results. Markdown and
 PDF qualifier quotes must match complete words and amounts. PDF quotes that
 fail the text match go to a page-batched visual verifier, capped at five pages
-per document. Each quote records its locator, verification status and
+per document. Visual verifier responses must contain exactly one JSON object,
+with any surrounding text. Each quote records its locator, verification status and
 attachment status. Reconciliation merges duplicate rows within a distinct
 stance, keeps exact-scope distinctions and can carry a displaced row's
 qualifiers on a recorded same-claim judgment.
@@ -41,7 +42,8 @@ production API adapter, dashboard and deployment are future milestones.
 
 ## Recent Changes
 
-- 2026-12-04: [Task 31](tasks/31-batch-prep.md) extracted all 105 sources live with zero source failures in 673 of 1,294 shard launches. Reconciliation has not run. The qualifier page verifier discarded valid answers wrapped in prose, leaving 49 qualifiers unchecked; offline recovery comes first.
+- 2026-12-04: [Task 31](tasks/31-batch-prep.md) visual verifiers now accept one JSON object amid prose. An offline replay of 16 sources recovered the discarded qualifier judgments (unchecked 49 → 2) with zero launches. Plan `37a7fc72…` is authorized.
+- 2026-12-04: [Task 31](tasks/31-batch-prep.md) extracted all 105 sources live with zero source failures in 673 of 1,294 shard launches. Reconciliation has not run.
 - 2026-12-04: [Task 31](tasks/31-batch-prep.md) tightened qualifier quote matching, merged duplicates within distinct stances, pinned all launcher scripts and re-sharded the batch into three rounds of three shards.
 - 2026-12-03: [Task 30](tasks/30-batch-canary.md) published validated canary results on four sources.
 - 2026-12-03: [Task 29](tasks/29-qualifier-layout-check.md) selected the 30k layout and qualifier prompt for the large-batch candidate.
@@ -53,10 +55,8 @@ production API adapter, dashboard and deployment are future milestones.
 
 ## Next / Open
 
-- Task 31: make the visual-verifier parser accept one JSON object surrounded by
-  text, recover the 49 qualifier judgments offline from saved responses (zero
-  launches), refresh the plan, then run final reconciliation (cap 100
-  launches).
+- Task 31: run final reconciliation under plan `37a7fc72…` (cap 100
+  launches); inputs pass the dry run.
 - Thirteen Task 31 sources produced no calls. Their saved responses show no
   house stance; spot-check during review rather than re-running.
 - The verifier prompt does not require JSON-only output. Changing it is a
