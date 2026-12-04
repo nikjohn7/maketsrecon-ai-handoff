@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from marketsrecon.engine_settings import extract_json
 from marketsrecon.llm_watchdog import claude_result, run_cli, streaming_command
-from marketsrecon.schemas import CandidateCall, CheckVerdict, SchemaError
+from marketsrecon.schemas import CandidateCall, CheckVerdict, QualifierOnly, SchemaError
 from marketsrecon import provenance
 from marketsrecon.recording import (
     SCHEMA_VERSION, RecordingContext, RecordingError, content_hash, jsonable,
@@ -105,6 +105,7 @@ class LLMCallResult:
     engine: str
     attempts: int
     record_paths: tuple[Path, ...] = ()
+    qualifier_only: tuple[QualifierOnly, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +134,7 @@ def call(
     runner: Runner | None = None,
     template_vars: dict[str, Any] | None = None,
     context: RecordingContext | None = None,
+    qualifier_mode: bool = False,
 ) -> LLMCallResult:
     """Call one engine with fresh subprocess context and parse candidate JSON.
 
@@ -157,11 +159,13 @@ def call(
         max_repair_attempts=max_repair_attempts,
         runner=runner,
         template_vars=template_vars,
-        parser=parse_response,
+        parser=parse_qualifier_response if qualifier_mode else parse_response,
         context=context,
     )
     candidates, summary = result.payload
-    return LLMCallResult(candidates, summary, result.raw_response, engine, result.attempts, result.record_paths)
+    qualifier_only = _parse_qualifier_only(json.loads(extract_json(result.raw_response))) if qualifier_mode else ()
+    return LLMCallResult(candidates, summary, result.raw_response, engine, result.attempts, result.record_paths,
+                         qualifier_only)
 
 
 def call_parsed(
@@ -446,6 +450,14 @@ def _provider_output(engine: str, stdout: str, *, require_claude_result: bool = 
 
 
 def parse_response(raw_response: str) -> tuple[list[CandidateCall], str]:
+    return _parse_response(raw_response, qualifier_mode=False)
+
+
+def parse_qualifier_response(raw_response: str) -> tuple[list[CandidateCall], str]:
+    return _parse_response(raw_response, qualifier_mode=True)
+
+
+def _parse_response(raw_response: str, *, qualifier_mode: bool) -> tuple[list[CandidateCall], str]:
     payload = json.loads(extract_json(raw_response))
     if not isinstance(payload, dict):
         raise ValueError("LLM response must be a JSON object")
@@ -455,7 +467,16 @@ def parse_response(raw_response: str) -> tuple[list[CandidateCall], str]:
     summary = payload.get("summary", "")
     if not isinstance(summary, str):
         raise ValueError("LLM summary must be a string")
-    return [CandidateCall.from_mapping(item) for item in candidates_raw], summary
+    if qualifier_mode:
+        _parse_qualifier_only(payload)
+    return [CandidateCall.from_mapping(item, include_qualifiers=qualifier_mode) for item in candidates_raw], summary
+
+
+def _parse_qualifier_only(payload: dict[str, Any]) -> tuple[QualifierOnly, ...]:
+    qualifier_only = payload.get("qualifier_only", [])
+    if not isinstance(qualifier_only, list):
+        raise SchemaError("qualifier_only must be a list")
+    return tuple(QualifierOnly.from_mapping(item) for item in qualifier_only)
 
 
 def parse_verdicts(raw_response: str) -> list[CheckVerdict]:
@@ -516,9 +537,71 @@ def parse_arbitration(raw_response: str) -> tuple[int | None, str]:
     return winning_index, reasoning
 
 
+def parse_single_json_object(raw_response: str) -> dict[str, Any]:
+    """Return the one top-level JSON object in a visual verifier response.
+
+    The object may be fenced or bare, with any prose before or after it.
+    Bracketed prose that does not decode as JSON is skipped whole, and values
+    nested inside a decoded JSON value are part of that value. Nothing nested
+    inside a bracketed span that fails to decode is ever taken as the object,
+    so a malformed wrapper such as ``{"envelope": {"judgment": "absent"},}``
+    is rejected rather than trusted for its inner object; an opening bracket
+    that never closes rejects everything after it. Raises ValueError when the
+    text holds no top-level object or more than one.
+    """
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    index = 0
+    while index < len(raw_response):
+        if raw_response[index] not in "{[":
+            index += 1
+            continue
+        try:
+            value, end = decoder.raw_decode(raw_response, index)
+        except json.JSONDecodeError:
+            index = _bracketed_span_end(raw_response, index)
+            continue
+        if isinstance(value, dict):
+            objects.append(value)
+        index = end
+    if not objects:
+        raise ValueError("response contains no JSON object")
+    if len(objects) > 1:
+        raise ValueError("response contains more than one JSON object")
+    return objects[0]
+
+
+def _bracketed_span_end(text: str, start: int) -> int:
+    """Index just past the bracket that closes the one opened at ``start``.
+
+    Brackets inside double-quoted strings are ignored. Returns ``len(text)``
+    when the opening bracket never closes, so no later text is scanned.
+    """
+    depth = 0
+    in_string = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(text)
+
+
 def parse_quote_visual_verification(raw_response: str) -> str:
     """Parse quote visual verifier response: {"judgment": "..."}."""
-    payload = json.loads(extract_json(raw_response))
+    payload = parse_single_json_object(raw_response)
     if not isinstance(payload, dict):
         raise ValueError("quote visual verifier response must be a JSON object")
     judgment = payload.get("judgment")

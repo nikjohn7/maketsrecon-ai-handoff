@@ -279,7 +279,7 @@ Use one shared plan and one lead agent per active task. Either Claude or Codex c
 5. Resolve findings, validate integration and commit.
 6. Record completion evidence and the next work so either tool can continue.
 
-Sub-agents are allowed for bounded independent subtasks. Start with at most two sub-agents; use three or four only when absolutely necessary. Allow at most four sub-agents under one lead, one level of delegation and clear ownership. Use separate branches/worktrees for parallel writing. The lead owns integration and final validation. Avoid concurrent redesign of shared contracts.
+Sub-agents are encouraged wherever they help. The lead decides how many to use, gives each a bounded subtask with clear file ownership, and uses separate branches/worktrees for parallel writing. The lead owns integration and final validation. Avoid concurrent redesign of shared contracts.
 
 Keep coding-agent model selection separate from the product's extraction-model configuration. Agent review agreement is not a substitute for tests and acceptance evidence.
 

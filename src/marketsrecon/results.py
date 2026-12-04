@@ -15,7 +15,8 @@ name fields and identifiers and do not echo client text.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field, fields, is_dataclass
+from collections.abc import Collection
+from dataclasses import Field, dataclass, field, fields, is_dataclass
 from datetime import datetime
 from functools import lru_cache
 import hashlib
@@ -28,6 +29,7 @@ import unicodedata
 
 from marketsrecon.confidence import CHECKER_FAIL_REASONS, CHECKER_UNCONFIRMED_CAP, effective_call_language, score_band
 from marketsrecon.normalize import normalize_firm
+from marketsrecon.schemas import QualifierProposal
 from marketsrecon.taxonomy import Taxonomy, load_taxonomy
 
 SCHEMA_VERSION = "1.0"
@@ -127,6 +129,7 @@ SourceType = Literal["md", "txt", "pdf", "html"]
 DateFrom = Literal["", "md_text", "txt_text", "pdf_text", "html"]
 EvidenceOrigin = Literal["markdown", "pdf"]
 RowEvidenceOrigin = Literal["markdown", "pdf", "both"]
+QualifierVerificationStatus = Literal["text_verified", "visual_verified", "not_verified", "not_independently_checked"]
 MatchBasis = Literal["whole_page", "columns", "pdf_read", "unverified", "ambiguous", "not_found"]
 PageOutcome = Literal[
     "confirmed", "corrected", "added", "ambiguous", "not_found", "pdf_read", "no_pdf", "not_checked",
@@ -163,6 +166,7 @@ DecisionKind = Literal[
     "assembly_shared_evidence_failed",
     "assembly_sibling_tripwire",
     "reconcile_exact_merge",
+    "reconcile_exact_distinct",
     "reconcile_exact_precedence",
     "reconcile_exact_unresolved",
     "reconcile_near_leaf_merge",
@@ -220,6 +224,7 @@ _ROLES_BY_KIND: dict[str, frozenset[str]] = {
     "assembly_shared_evidence_failed": frozenset({"kept_unresolved"}),
     "assembly_sibling_tripwire": frozenset({"kept"}),
     "reconcile_exact_merge": frozenset({"winner", "merged"}),
+    "reconcile_exact_distinct": frozenset({"kept"}),
     "reconcile_exact_precedence": frozenset({"winner", "superseded"}),
     "reconcile_exact_unresolved": frozenset({"kept_unresolved"}),
     "reconcile_near_leaf_merge": frozenset({"winner", "merged"}),
@@ -241,6 +246,7 @@ _RULES_BY_KIND: dict[str, frozenset[str]] = {
 }
 _VERDICTS_BY_KIND: dict[str, frozenset[str]] = {
     "reconcile_exact_merge": frozenset({"same_claim", "distinct_claims"}),
+    "reconcile_exact_distinct": frozenset({"distinct_claims"}),
     "reconcile_exact_precedence": frozenset({"same_claim", "distinct_claims"}),
     "reconcile_exact_unresolved": frozenset({"same_claim", "distinct_claims", "needs_human"}),
     "reconcile_near_leaf_merge": frozenset({"same_claim"}),
@@ -347,6 +353,9 @@ REVIEW_REASONS: dict[str, ReasonCode] = {
                 "same source, page and evidence gave O and U on leaves of one asset class",
                 "`Sibling consistency: same source/page/evidence produced opposite O/U views ...; review required.`",
                 "assembly_sibling_tripwire"),
+        _reason("qualifier_attachment_ambiguous", "review", "assembly",
+                "a qualifier-only proposal matched more than one stance in its source",
+                "`Qualifier attachment: more than one stance matches this qualifier; review required.`"),
         _reason("shared_evidence_unranked", "review", "shared_evidence",
                 "the shared-evidence verdict failed or was invalid, so every call was kept",
                 "`Shared evidence: this passage also supports ...; the calls could not be ranked (...); all kept for review.`",
@@ -422,6 +431,8 @@ FAILURE_REASON_CODES = frozenset(
         "taxonomy_no_match",
         "quote_not_found",
         "quote_not_found_visual",
+        "qualifier_quote_not_found",
+        "qualifier_unattached",
         "visual_locator_missing",
         "evidence_check_failed",
         "delta_below_materiality",
@@ -450,11 +461,11 @@ FAILURE_STAGES: dict[str, str] = {
     **{code: "validation" for code in (
         "taxonomy_no_match", "quote_not_found", "quote_not_found_visual", "visual_locator_missing",
         "evidence_check_failed", "delta_below_materiality", "checker_sign_mismatch",
-        "checker_not_forward_looking", "checker_asset_mismatch", "checker_error",
+        "checker_not_forward_looking", "checker_asset_mismatch", "checker_error", "qualifier_quote_not_found",
     )},
     **{code: "assembly" for code in (
         "arbitrated_out", "unresolved_conflict", "duplicate_same_view", "duplicate_cross_leaf",
-        "implied_challenges_stated", "source_metadata_missing",
+        "implied_challenges_stated", "source_metadata_missing", "qualifier_unattached",
     )},
     "shared_evidence_weaker_fit": "shared_evidence",
     "json_parse_error": "extraction",
@@ -465,7 +476,7 @@ FAILURE_STAGES: dict[str, str] = {
     "near_leaf_merged": "near_leaf",
     "near_leaf_superseded": "near_leaf",
 }
-_CHUNK_FAILURES = frozenset({"json_parse_error", "engine_error"})
+_CHUNK_FAILURES = frozenset({"json_parse_error", "engine_error", "qualifier_quote_not_found", "qualifier_unattached"})
 _DOCUMENT_FAILURES = frozenset({"ingest_error", "checker_error"})
 # Hard validation failures happen before a validated call exists.
 _NO_CALL_FAILURES = frozenset(
@@ -596,6 +607,9 @@ class Candidate:
     processing_id: ProcessingId
     model_record: ModelRecordRef | None
     visual_verifier_record: ModelRecordRef | None
+    scope: str | None = field(default=None, metadata={"omit_if_none": True})
+    horizon: str | None = field(default=None, metadata={"omit_if_none": True})
+    qualifiers: tuple[QualifierProposal, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,6 +639,27 @@ class CharSpan:
 
     start: Offset
     end: Offset
+
+
+@dataclass(frozen=True, slots=True)
+class ValidatedQualifier:
+    """Proposed limit with its own source location and verification status."""
+
+    kind: str
+    quote: str
+    document_version_id: DocumentVersionId
+    chunk: ChunkRef
+    evidence_origin: EvidenceOrigin
+    sub_asset_class: str
+    view: View
+    physical_page: Page | None = field(default=None, metadata={"omit_if_none": True})
+    char_span: CharSpan | None = field(default=None, metadata={"omit_if_none": True})
+    target_candidate_id: CandidateId | None = field(default=None, metadata={"omit_if_none": True})
+    verification_status: QualifierVerificationStatus | None = field(default=None, metadata={"omit_if_none": True})
+    attachment_status: Literal["not_independently_checked"] | None = field(
+        default=None, metadata={"omit_if_none": True},
+    )
+    candidate_cited_pages: tuple[Page, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -723,6 +758,18 @@ class Decision:
     token_overlap: str
     processing_id: ProcessingId
     model_record: ModelRecordRef | None
+
+
+def same_view_superseded_members(
+    decision: Decision, view: str, contributing_calls: Collection[CallId],
+) -> tuple[DecisionMember, ...]:
+    """Find same-claim losers whose winner still contributes the final view."""
+    if decision.kind != "reconcile_exact_precedence" or decision.verdict != "same_claim":
+        return ()
+    if not any(member.role == "winner" and member.view == view and member.primary_call_id in contributing_calls
+               for member in decision.members):
+        return ()
+    return tuple(member for member in decision.members if member.role == "superseded" and member.view == view)
 
 
 @dataclass(frozen=True, slots=True)
@@ -826,6 +873,9 @@ class AuthoritativeResult:
     lineage: Lineage
     decision_ref: DecisionRef | None
     display: ResultDisplay
+    scope: str | None = field(default=None, metadata={"omit_if_none": True})
+    horizon: str | None = field(default=None, metadata={"omit_if_none": True})
+    qualifiers: tuple[ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -853,6 +903,8 @@ class Failure:
     decision_id: DecisionId | None
     message: str
     checker_strength: EvidenceStrength | None
+    qualifiers: tuple[ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
+    rejected_qualifier: QualifierProposal | None = field(default=None, metadata={"omit_if_none": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -875,6 +927,7 @@ class ResultsFile:
     decisions: tuple[Decision, ...]
     results: tuple[AuthoritativeResult, ...]
     failures: tuple[Failure, ...]
+    validated_qualifiers: tuple[ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 # --------------------------------------------------------------------------- #
@@ -885,8 +938,15 @@ class ResultsFile:
 def to_plain(value: Any) -> Any:
     """Dataclasses to dicts and tuples to lists, recursively."""
     if is_dataclass(value):
-        return {item.name: to_plain(getattr(value, item.name)) for item in fields(value)
-                if not item.metadata.get("omit_if_none") or getattr(value, item.name) is not None}
+        record = {}
+        for item in fields(value):
+            entry = getattr(value, item.name)
+            if item.metadata.get("omit_if_none") and entry is None:
+                continue
+            if item.metadata.get("omit_if_empty") and not entry:
+                continue
+            record[item.name] = to_plain(entry)
+        return record
     if isinstance(value, tuple):
         return [to_plain(item) for item in value]
     if isinstance(value, dict):
@@ -952,8 +1012,7 @@ def _decode_record(record_type: type, payload: Any, path: str) -> Any:
     unknown = sorted(set(payload) - set(names))
     if unknown:
         raise ResultsValidationError([f"{path}: unknown field {name}" for name in unknown])
-    missing = [item.name for item in record_fields
-               if item.name not in payload and not item.metadata.get("omit_if_none")]
+    missing = [item.name for item in record_fields if item.name not in payload and not _optional_field(item)]
     if missing:
         raise ResultsValidationError([f"{path}: missing field {name}" for name in missing])
     record = record_type(**{name: _decode_value(hints[name], payload[name], f"{path}.{name}")
@@ -961,6 +1020,10 @@ def _decode_record(record_type: type, payload: Any, path: str) -> Any:
     if record_type is ProcessingRef and record.text_layout is not None and record.stage != "extraction":
         raise ResultsValidationError([f"{path}.text_layout: only extraction may specify a text layout"])
     return record
+
+
+def _optional_field(item: Field[Any]) -> bool:
+    return bool(item.metadata.get("omit_if_none") or item.metadata.get("omit_if_empty"))
 
 
 def _decode_value(hint: Any, value: Any, path: str) -> Any:
@@ -1060,7 +1123,7 @@ def results_json_schema() -> dict[str, Any]:
                     "type": "object",
                     "additionalProperties": False,
                     "required": sorted(item.name for item in record_fields
-                                       if not item.metadata.get("omit_if_none")),
+                                       if not _optional_field(item)),
                     "properties": {field: schema_for(hints[field]) for field in sorted(names)},
                 }
             return {"$ref": f"#/$defs/{name}"}
@@ -1243,6 +1306,10 @@ def result_version(
             "lineage": [lineage.primary_call_id, lineage.contributing_call_ids, lineage.displaced_call_ids, lineage.decision_ids],
             "passages": [_passage_fingerprint(passages[item]) for item in result.passage_ids if item in passages],
             "calls": [_call_fingerprint(calls[item], candidates) for item in lineage.contributing_call_ids if item in calls],
+            **({"scope": result.scope} if result.scope is not None else {}),
+            **({"horizon": result.horizon} if result.horizon is not None else {}),
+            **({"qualifiers": sorted((to_plain(q) for q in result.qualifiers), key=_canonical)}
+               if result.qualifiers else {}),
         },
     )
 
@@ -1276,6 +1343,8 @@ def _call_fingerprint(call: ValidatedCall, candidates: dict[str, Candidate]) -> 
         candidate.taxonomy_match, candidate.call_language, candidate.conflict, candidate.basis,
         candidate.delta_value, candidate.delta_unit, candidate.region_specific,
     ]
+    if candidate is not None and (candidate.scope is not None or candidate.horizon is not None):
+        facts.append([candidate.scope, candidate.horizon])
     return [
         call.call_id, call.confidence, call.band, call.review_status, call.effective_call_language,
         call.read_quality_ok, call.evidence_degraded, call.visual_unverified_by_text, list(call.score_caps), facts,
@@ -1521,6 +1590,7 @@ def results_problems(results: ResultsFile, *, taxonomy: Taxonomy | None = None) 
     problems += _result_problems(results, context, locked)
     problems += _failure_problems(results, context)
     problems += _accounting_problems(results, context)
+    problems += _qualifier_problems(results, context)
     return problems
 
 
@@ -1794,6 +1864,10 @@ def _decision_problems(results: ResultsFile, context: _Context, taxonomy: Taxono
             problems.append(f"{name}: a near-leaf merge has one view; conflicting views are a supersede")
         if decision.kind == "reconcile_exact_merge" and len({m.view for m in decision.members}) != 1:
             problems.append(f"{name}: an exact merge has one view")
+        if decision.kind == "reconcile_exact_distinct" and (
+            len(decision.members) < 2 or len({(m.sub_asset_class, m.view) for m in decision.members}) != 1
+        ):
+            problems.append(f"{name}: an exact distinct decision has at least two members with one leaf and view")
         if decision.kind in ("reconcile_exact_precedence", "reconcile_near_leaf_supersede") and len({m.view for m in decision.members}) < 2:
             problems.append(f"{name}: a supersede needs conflicting views")
         if decision.kind in ("assembly_same_view", "reconcile_exact_merge", "reconcile_near_leaf_merge"):
@@ -2158,6 +2232,178 @@ def _accounting_problems(results: ResultsFile, context: _Context) -> list[str]:
     for repeated in _duplicates(calls_held):
         problems.append(f"call {repeated}: contributes to more than one result")
     return problems
+
+
+def _qualifier_locator_problems(
+    qualifier: ValidatedQualifier, document: DocumentVersion | None, name: str,
+) -> list[str]:
+    chunk, span, page = qualifier.chunk, qualifier.char_span, qualifier.physical_page
+    status = qualifier.verification_status
+    cited = qualifier.candidate_cited_pages
+    problems = []
+    if qualifier.evidence_origin == "markdown":
+        if status not in (None, "text_verified") or cited:
+            problems.append(f"{name}: Markdown qualifier only supports text verification")
+        if (chunk.kind != "text_chars" or chunk.pages or page is not None
+                or span is None or chunk.char_start is None or chunk.char_end is None
+                or not chunk.char_start <= span.start < span.end <= chunk.char_end
+                or span.end - span.start != len(qualifier.quote)):
+            problems.append(f"{name}: Markdown qualifier needs a literal span inside its current text chunk")
+        return problems
+
+    if (chunk.kind == "text_chars" or not chunk.pages or chunk.char_start is not None or chunk.char_end is not None):
+        problems.append(f"{name}: PDF qualifier needs a presented PDF chunk inside its source")
+    elif document is not None:
+        last_page = max(chunk.pages) if status is not None else page
+        if last_page is not None and (document.pdf_page_count is None or last_page > document.pdf_page_count):
+            problems.append(f"{name}: PDF qualifier needs a presented PDF chunk inside its source")
+    if status in ("not_verified", "not_independently_checked"):
+        if page is not None or span is not None:
+            problems.append(f"{name}: unverified qualifier cannot carry a verified locator")
+    elif page not in chunk.pages or span is not None:
+        problems.append(f"{name}: verified PDF qualifier needs a physical page inside its presented PDF chunk")
+    if not set(cited) <= set(chunk.pages):
+        problems.append(f"{name}: candidate-cited pages must be inside the qualifier's presented PDF chunk")
+    return problems
+
+
+def _qualifier_problems(results: ResultsFile, context: _Context) -> list[str]:
+    """Check source locations, lineage placement and coverage of qualifiers."""
+    problems = []
+    registry = set(results.validated_qualifiers)
+    if len(registry) != len(results.validated_qualifiers):
+        problems.append("validated qualifiers: duplicate registry entry")
+    for qualifier in results.validated_qualifiers:
+        name = f"qualifier in {qualifier.document_version_id}/{qualifier.chunk.chunk_id}"
+        document = context.documents.get(qualifier.document_version_id)
+        if document is None:
+            problems.append(f"{name}: unknown document version")
+        if not qualifier.kind.strip() or not qualifier.quote.strip():
+            problems.append(f"{name}: requires nonempty kind and quote")
+        problems += _qualifier_locator_problems(qualifier, document, name)
+        candidate = context.candidates.get(qualifier.target_candidate_id)
+        if qualifier.target_candidate_id is not None:
+            proposal = QualifierProposal(qualifier.kind, qualifier.quote)
+            if (candidate is None or not _qualifier_matches(qualifier, candidate)
+                    or candidate.chunk != qualifier.chunk or proposal not in candidate.qualifiers):
+                problems.append(f"{name}: direct qualifier must match its extracted candidate and proposal")
+        if qualifier.candidate_cited_pages:
+            cited = set(qualifier.candidate_cited_pages)
+            if (candidate is None
+                    or qualifier.candidate_cited_pages != tuple(page for page in candidate.cited_pages if page in cited)):
+                problems.append(f"{name}: candidate-cited pages must follow the direct target's citation order")
+
+    accounted = set()
+    rejected = set()
+    for failure in results.failures:
+        name = f"failure {failure.failure_id}"
+        code = failure.reason_code
+        proposal = failure.rejected_qualifier
+        if (proposal is not None) != (code == "qualifier_quote_not_found"):
+            problems.append(f"{name}: rejected qualifier belongs on a qualifier_quote_not_found failure")
+        if proposal is not None:
+            rejected.add((failure.document_version_id, failure.chunk_id, failure.sub_asset_class,
+                          failure.view, proposal))
+        if code == "qualifier_unattached" and not failure.qualifiers:
+            problems.append(f"{name}: unattached qualifier failure needs a validated qualifier")
+        if len(set(failure.qualifiers)) != len(failure.qualifiers):
+            problems.append(f"{name}: repeated qualifier")
+        match_ids = {failure.candidate_id}
+        decision = context.decisions.get(failure.decision_id)
+        if decision is not None and code == "superseded_by_reconcile":
+            for member in decision.members:
+                if member.role == "superseded" and member.primary_call_id == failure.call_id:
+                    match_ids.update(context.calls[cid].candidate_id for cid in member.call_ids if cid in context.calls)
+        for qualifier in failure.qualifiers:
+            if qualifier not in registry:
+                problems.append(f"{name}: qualifier is absent from the validated registry")
+            if code in {"duplicate_same_view", "merged_by_reconcile", "near_leaf_merged",
+                        "near_leaf_superseded", "qualifier_quote_not_found"}:
+                problems.append(f"{name}: a duplicate, merge or rejected quote cannot account for a validated qualifier")
+                continue
+            if code == "qualifier_unattached":
+                linked = ((failure.document_version_id, failure.chunk_id, failure.sub_asset_class, failure.view)
+                          == (qualifier.document_version_id, qualifier.chunk.chunk_id, qualifier.sub_asset_class, qualifier.view))
+            else:
+                linked = any(_qualifier_matches(qualifier, context.candidates[cid]) for cid in match_ids
+                             if cid in context.candidates)
+            if not linked:
+                problems.append(f"{name}: qualifier does not match the failed stance lineage")
+                continue
+            accounted.add(qualifier)
+
+    by_stance = {}
+    for qualifier in registry:
+        key = (qualifier.document_version_id, qualifier.sub_asset_class, qualifier.view)
+        by_stance.setdefault(key, set()).add(qualifier)
+    for result in results.results:
+        name = f"result {result.result_id}"
+        primary = context.calls.get(result.lineage.primary_call_id)
+        candidate = context.candidates.get(primary.candidate_id) if primary else None
+        if candidate is not None and (result.scope, result.horizon) != (candidate.scope, candidate.horizon):
+            problems.append(f"{name}: scope and horizon must match the primary candidate")
+        attached = set(result.qualifiers)
+        if len(attached) != len(result.qualifiers):
+            problems.append(f"{name}: repeated qualifier")
+        contributing = result.lineage.contributing_call_ids
+        eligible = _qualifiers_for_calls(contributing, by_stance, context)
+        carried = set()
+        if attached - eligible:
+            displaced = set(result.lineage.displaced_call_ids)
+            same_view_losers = (
+                call_id
+                for did in result.lineage.decision_ids if did in context.decisions
+                for member in same_view_superseded_members(context.decisions[did], result.view, contributing)
+                for call_id in member.call_ids if call_id in displaced
+            )
+            carried = {q for q in _qualifiers_for_calls(same_view_losers, by_stance, context) if q.view == result.view}
+        if attached - eligible - carried:
+            problems.append(f"{name}: qualifier is unregistered or does not match its retained stance lineage")
+        if eligible - attached:
+            problems.append(f"{name}: validated qualifier missing from a matching retained stance")
+        accounted.update(attached & (eligible | carried))
+
+    validated_proposals = {(q.target_candidate_id, QualifierProposal(q.kind, q.quote)) for q in registry}
+    for candidate in results.candidates:
+        for proposal in candidate.qualifiers:
+            key = (candidate.document_version_id, candidate.chunk.chunk_id, candidate.sub_asset_class, candidate.view, proposal)
+            if (candidate.candidate_id, proposal) not in validated_proposals and key not in rejected:
+                problems.append(f"candidate {candidate.candidate_id}: qualifier proposal has no validation outcome")
+    for qualifier in results.validated_qualifiers:
+        if qualifier not in accounted:
+            problems.append(
+                f"validated qualifier in {qualifier.document_version_id}/{qualifier.chunk.chunk_id} "
+                "is missing from every final result and failure row"
+            )
+
+    for decision in results.decisions:
+        if decision.kind != "reconcile_exact_distinct":
+            continue
+        for result in results.results:
+            held = set(result.lineage.contributing_call_ids)
+            membership = sum(bool(held.intersection(member.call_ids)) for member in decision.members)
+            if membership > 1:
+                problems.append(f"result {result.result_id}: exact reconciliation kept these stances distinct")
+            if membership and decision.decision_id not in result.lineage.decision_ids:
+                problems.append(f"result {result.result_id}: missing exact distinct decision in lineage")
+    return problems
+
+
+def _qualifiers_for_calls(call_ids, by_stance, context: _Context) -> set[ValidatedQualifier]:
+    qualifiers = set()
+    for call_id in call_ids:
+        call = context.calls.get(call_id)
+        candidate = context.candidates.get(call.candidate_id) if call else None
+        if candidate is not None:
+            key = (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
+            qualifiers.update(q for q in by_stance.get(key, ()) if _qualifier_matches(q, candidate))
+    return qualifiers
+
+
+def _qualifier_matches(qualifier: ValidatedQualifier, candidate: Candidate) -> bool:
+    return ((qualifier.document_version_id, qualifier.sub_asset_class, qualifier.view)
+            == (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
+            and qualifier.target_candidate_id in (None, candidate.candidate_id))
 
 
 # --------------------------------------------------------------------------- #

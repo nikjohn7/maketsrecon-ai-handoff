@@ -435,6 +435,7 @@ primary call's. A firm's spelling in an audit can differ from its document's.
 | `assembly_shared_evidence_failed` | `kept_unresolved` | The gate failed closed; every call kept, open |
 | `assembly_sibling_tripwire` | `kept` | Opposite views on identical evidence; both flagged |
 | `reconcile_exact_merge` | `winner`, `merged` | Same view on one firm and leaf; passages retained |
+| `reconcile_exact_distinct` | `kept` | Same view on distinct claims identified by the experimental scope or horizon fields; rows stay separate |
 | `reconcile_exact_precedence` | `winner`, `superseded` | The ladder picked a view; the loser's passage leaves the row |
 | `reconcile_exact_unresolved` | `kept_unresolved` | Scope gate failed, or no unique winner; all stand, open |
 | `reconcile_near_leaf_merge` | `winner`, `merged` | Same view on related leaves; canonical leaf named |
@@ -488,7 +489,7 @@ affects an earlier decision is Task 10's reconfirmation rule.
 | `message` | string | failing stage | Today's message | display | `message`, `Evidence / notes` |
 | `checker_strength` | strength or null | failing stage | Today's cell: only some paths set it | display | `checker_strength` |
 
-Failure reason codes are today's, unchanged, and equal `assemble.ALL_REASON_CODES`.
+Failure reason codes equal `assemble.ALL_REASON_CODES`.
 
 | Code | Scope | Stage | Validated call? | Evidence kept in a result? |
 | --- | --- | --- | --- | --- |
@@ -503,6 +504,7 @@ Failure reason codes are today's, unchanged, and equal `assemble.ALL_REASON_CODE
 | `evidence_check_failed` | candidate | validation | No | No |
 | `quote_not_found` | candidate | validation | No | No |
 | `quote_not_found_visual` | candidate | validation | No | No |
+| `qualifier_quote_not_found` | chunk | validation | - | No |
 | `taxonomy_no_match` | candidate | validation | No | No |
 | `visual_locator_missing` | candidate | validation | No | No |
 | `arbitrated_out` | candidate | assembly | Yes | No |
@@ -511,11 +513,38 @@ Failure reason codes are today's, unchanged, and equal `assemble.ALL_REASON_CODE
 | `implied_challenges_stated` | candidate | assembly | Yes | No |
 | `source_metadata_missing` | candidate | assembly | Yes | No |
 | `unresolved_conflict` | candidate | assembly | Yes | No |
+| `qualifier_unattached` | chunk | assembly | - | No |
 | `shared_evidence_weaker_fit` | candidate | shared_evidence | Yes | No |
 | `merged_by_reconcile` | candidate | exact_scope | Yes | Yes |
 | `superseded_by_reconcile` | candidate | exact_scope | Yes | No |
 | `near_leaf_merged` | candidate | near_leaf | Yes | Yes |
 | `near_leaf_superseded` | candidate | near_leaf | Yes | Yes |
+
+### Experimental qualifier fields
+
+Candidates can carry `scope`, `horizon` and `qualifiers`. Each qualifier
+proposal contains `kind` and the verbatim `quote` proposed by the extractor.
+The authoritative row carries its primary scope and horizon and the qualifier
+records retained across contributing calls. Each qualifier has its own quote,
+`document_version_id`, `chunk`, `evidence_origin`, proposed `sub_asset_class` and
+`view`. Direct qualifier proposals name their `target_candidate_id`.
+Qualifier-only proposals leave `target_candidate_id` unset.
+
+`verification_status` records `text_verified`, `visual_verified`, `not_verified`
+(the visual check did not confirm the wording), or `not_independently_checked`
+(no usable visual judgment was available). Verified quotes have a
+`physical_page` for PDF evidence or an exact `char_span` for Markdown. Unverified
+PDF quotes retain their source chunk and may carry the direct candidate's
+ordered in-chunk `candidate_cited_pages` as locator hints. `attachment_status`
+records `not_independently_checked` when the attachment to the stance has no
+independent judgment. Historical qualifiers omit these fields and retain their
+verified locator.
+
+The source and results files carry a `validated_qualifiers` ledger. A source row,
+final row or failure records the relevant entries in `qualifiers`. Each entry
+must appear on a final row or a failure. A rejected quote is
+recorded as `rejected_qualifier` on a `qualifier_quote_not_found` chunk failure.
+These fields are omitted when absent or empty.
 
 ## 8. Review reason registry
 
@@ -561,6 +590,7 @@ Traced from every place that sets `review` or `strong_review` or appends a note:
 | `arbiter_resolved` | review | assembly | the arbiter named a winner among conflicting views | `Arbiter: <reasoning>` | `assembly_arbiter` |
 | `implied_challenge` | review | assembly | an inferred call disagrees with the kept stated call | `Implied-call challenge (recommendation only; stated call kept): ... Review recommended.` | `assembly_stated_over_implied` |
 | `sibling_opposite_views` | review | assembly | same source, page and evidence gave O and U on leaves of one asset class | `Sibling consistency: same source/page/evidence produced opposite O/U views ...; review required.` | `assembly_sibling_tripwire` |
+| `qualifier_attachment_ambiguous` | review | assembly | a qualifier-only proposal matched more than one stance in its source | `Qualifier attachment: more than one stance matches this qualifier; review required.` | - |
 | `shared_evidence_unranked` | review | shared_evidence | the shared-evidence verdict failed or was invalid, so every call was kept | `Shared evidence: this passage also supports ...; the calls could not be ranked (...); all kept for review.` | `assembly_shared_evidence_failed` |
 | `shared_evidence_kept_separate` | info | shared_evidence | a valid verdict kept this call and another on one passage | `Shared evidence: this passage equally supports ... (kept as separate calls).` | `assembly_shared_evidence` |
 | `shared_evidence_most_compelling` | info | shared_evidence | a valid verdict kept this call and dropped another on the same passage | `Shared evidence: the same passage was also read as ...; this call was judged the most compelling fit (...).` | `assembly_shared_evidence` |

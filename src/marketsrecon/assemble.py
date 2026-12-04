@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
+from marketsrecon import results as rc
 from marketsrecon.commentary import (
     PDF_READ_MARKER,
     SEGMENT_SEP,
@@ -32,7 +33,7 @@ from marketsrecon.confidence import (
 )
 from marketsrecon.csvio import write_csv
 from marketsrecon.pagecheck import cited_pages
-from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
+from marketsrecon.schemas import CandidateCall, CheckVerdict, QualifierProposal, SourceInfo
 from marketsrecon.sharedevidence import Entry as EvidenceEntry
 from marketsrecon.sharedevidence import Judge as EvidenceJudge
 from marketsrecon.sharedevidence import REASON_WEAKER_FIT, gate_entries
@@ -165,11 +166,12 @@ _ASSEMBLE_REASON_CODES = frozenset(
         "duplicate_cross_leaf",
         "implied_challenges_stated",
         "source_metadata_missing",
+        "qualifier_unattached",
         REASON_WEAKER_FIT,
     }
 )
 _RUN_REASON_CODES = frozenset(
-    {"json_parse_error", "engine_error", "checker_error", "ingest_error"}
+    {"json_parse_error", "engine_error", "checker_error", "ingest_error", "qualifier_quote_not_found"}
 )
 # Emitted by the post-run firm-reconcile stage (src/reconcile.py) and folded into
 # the run's failure files at the combine step. Registered here so the mapping
@@ -249,6 +251,14 @@ CLIENT_FAILURE_LABELS: dict[str, tuple[str, str]] = {
         "The exact supporting text couldn't be found in the document, so the "
         "call was dropped rather than kept unverified. A human can check the "
         "cited page.",
+    ),
+    "qualifier_quote_not_found": (
+        "Qualifier wording could not be verified",
+        "The exact wording of this proposed limit could not be found in the current material.",
+    ),
+    "qualifier_unattached": (
+        "Qualifier has no matching call",
+        "The verified limit could not be linked to a retained call from the same source.",
     ),
     "evidence_check_failed": (
         "Evidence could not be verified",
@@ -403,6 +413,8 @@ class FailureRecord:
     # downgrade), so a failed row carries the same grade a kept row would.
     call_language: str = ""
     candidate_ref: CandidateCall | None = field(default=None, repr=False, compare=False, metadata={"record": False})
+    qualifiers: tuple[rc.ValidatedQualifier, ...] = field(default=(), metadata={"record_if_nonempty": True})
+    rejected_qualifier: QualifierProposal | None = field(default=None, metadata={"record_if_nonempty": True})
 
     @classmethod
     def from_candidate(
@@ -470,6 +482,9 @@ class AssemblyResult:
     scored_calls: tuple[ConfidenceResult, ...] = ()
     survivors: tuple[_Selected, ...] = ()
     decisions: tuple[AssemblyDecision, ...] = ()
+    validated_qualifiers: tuple[rc.ValidatedQualifier, ...] = ()
+    row_qualifiers: tuple[tuple[rc.ValidatedQualifier, ...], ...] = ()
+    ambiguous_qualifier_rows: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -546,6 +561,8 @@ def assemble_candidates(
     quote_visual_verifier: QuoteVisualVerifier | None = None,
     native_source_paths: dict[str, Path] | None = None,
     shared_evidence_judge: EvidenceJudge | None = None,
+    validated_qualifiers: tuple[rc.ValidatedQualifier, ...] = (),
+    qualifier_sources: dict[str, str] | None = None,
 ) -> AssemblyResult:
     """page_counts maps source_id -> PDF page count (absent for HTML sources).
 
@@ -800,6 +817,8 @@ def assemble_candidates(
         )
         failures.extend(shared_failures)
     sibling_notes = _sibling_conflict_notes(survivors, taxonomy, decisions=decisions)
+    row_qualifiers, ambiguous = _attach_qualifiers(
+        validated_qualifiers, survivors, failures, qualifier_sources or {})
 
     commentaries: list[Commentary] = []
     output_rows = [
@@ -814,9 +833,10 @@ def assemble_candidates(
             challenge_note=entry.challenge_note,
             shared_note=shared_notes.get(id(entry), ""),
             shared_review=id(entry) in shared_review,
+            ambiguous_qualifier=index in ambiguous,
             commentary_sink=commentaries,
         )
-        for entry in survivors
+        for index, entry in enumerate(survivors)
     ]
 
     return AssemblyResult(
@@ -828,7 +848,60 @@ def assemble_candidates(
         scored_calls=tuple(scored),
         survivors=tuple(survivors),
         decisions=tuple(decisions),
+        validated_qualifiers=validated_qualifiers,
+        row_qualifiers=row_qualifiers,
+        ambiguous_qualifier_rows=ambiguous,
     )
+
+
+def _attach_qualifiers(
+    qualifiers: tuple[rc.ValidatedQualifier, ...],
+    survivors: list[_Selected],
+    failures: list[FailureRecord],
+    sources: dict[str, str],
+) -> tuple[tuple[tuple[rc.ValidatedQualifier, ...], ...], frozenset[int]]:
+    """Attach limits after all actual source-stage drops and duplicate collapses."""
+    if not qualifiers:
+        return (), frozenset()
+    by_stance = {}
+    by_candidate = {}
+    intentional_failures = {
+        failure.candidate_ref.candidate_id: index
+        for index, failure in enumerate(failures)
+        if failure.candidate_ref is not None and failure.reason_code != "duplicate_same_view"
+    }
+    rows = [[] for _ in survivors]
+    ambiguous = set()
+    for index, entry in enumerate(survivors):
+        held = [entry.scored, *(item.scored for item in entry.merged_evidence)]
+        for item in held:
+            candidate = item.candidate
+            by_candidate[candidate.candidate_id] = index
+            stance = (candidate.document_version_id, candidate.sub_asset_class, candidate.view)
+            by_stance.setdefault(stance, set()).add(index)
+    for qualifier in qualifiers:
+        target = qualifier.target_candidate_id
+        if target is None:
+            stance = (qualifier.document_version_id, qualifier.sub_asset_class, qualifier.view)
+            matches = by_stance.get(stance, ())
+        else:
+            matches = (by_candidate[target],) if target in by_candidate else ()
+        for index in matches:
+            rows[index].append(qualifier)
+        if len(matches) > 1:
+            ambiguous.update(matches)
+        if not matches and target in intentional_failures:
+            index = intentional_failures[target]
+            failure = failures[index]
+            failures[index] = replace(failure, qualifiers=(*failure.qualifiers, qualifier))
+        elif not matches:
+            failures.append(FailureRecord(
+                "qualifier_unattached", "no surviving stance matched this qualifier",
+                sources[qualifier.document_version_id], qualifier.chunk.chunk_id,
+                sub_asset_class=qualifier.sub_asset_class, view=qualifier.view,
+                evidence_quote=qualifier.quote, qualifiers=(qualifier,),
+            ))
+    return tuple(tuple(qualifiers) for qualifiers in rows), frozenset(ambiguous)
 
 
 def _visual_quote_check(
@@ -1007,12 +1080,14 @@ def _dedup_cross_leaf(
 
     dropped: dict[int, str] = {}  # id(entry) -> description of the kept leaf/leaves
     for members in clusters.values():
-        if len(members) <= 1:
+        if len({m.scored.candidate.sub_asset_class for m in members}) <= 1:
             continue
         named = [m for m in members if _leaf_named_in_evidence(m.scored.candidate)]
-        keepers = named if named else [_highest_overlap_leaf(members, taxonomy)]
+        best_leaves = {m.scored.candidate.sub_asset_class for m in
+                       (named if named else [_highest_overlap_leaf(members, taxonomy)])}
+        keepers = [m for m in members if m.scored.candidate.sub_asset_class in best_leaves]
         kept_desc = ", ".join(
-            f"'{m.scored.candidate.sub_asset_class}'" for m in keepers
+            f"'{leaf}'" for leaf in dict.fromkeys(m.scored.candidate.sub_asset_class for m in keepers)
         )
         keeper_ids = {id(m) for m in keepers}
         if decisions is not None and len(keepers) < len(members):
@@ -1068,7 +1143,22 @@ def _gate_shared_evidence(
                 category=lookup.asset_class_category,
             )
         )
-    result = gate_entries(gate_inputs, judge)
+    def judge_cross_leaf(groups):
+        verdicts = judge(groups)
+        for group in groups:
+            verdict = verdicts.get(group.group_id)
+            if verdict is None or verdict.failed:
+                continue
+            # The gate ranks a passage's fit to leaves. A kept leaf/view's
+            # alternative scopes still need their separate exact judgment.
+            matched = {(member.leaf, member.view) for member in group.members if member.row_id in verdict.keep}
+            additional = tuple(member.row_id for member in group.members
+                               if member.row_id not in verdict.keep and (member.leaf, member.view) in matched)
+            if additional:
+                verdicts[group.group_id] = replace(verdict, keep=(*verdict.keep, *additional))
+        return verdicts
+
+    result = gate_entries(gate_inputs, judge_cross_leaf)
     if decisions is not None:
         for outcome in result.outcomes:
             decisions.append(AssemblyDecision(
@@ -1290,8 +1380,14 @@ def write_run_outputs(
         source_records = source_records_from_assembly(
             **source_record_inputs, scored_calls=result.scored_calls, decisions=result.decisions,
             survivors=result.survivors, failures=all_failures, checks=source_checks, segment_locators=segment_locators,
+            validated_qualifiers=result.validated_qualifiers, row_qualifiers=result.row_qualifiers,
+            ambiguous_qualifier_rows=result.ambiguous_qualifier_rows,
         )
-        atomic_json(run_dir / "source_records.json", source_records)
+        payload = rc.to_plain(source_records)
+        for call in payload["validated_calls"]:
+            # Source sidecars historically wrote this nullable key explicitly.
+            call.setdefault("review_policy", None)
+        atomic_json(run_dir / "source_records.json", payload)
     write_csv(run_dir / "output.csv", OUTPUT_COLUMNS, output_rows, spreadsheet_safe=False)
     write_csv(
         run_dir / "failures.csv",
@@ -1426,6 +1522,7 @@ def _output_row(
     challenge_note: str = "",
     shared_note: str = "",
     shared_review: bool = False,
+    ambiguous_qualifier: bool = False,
     commentary_sink: list[Commentary] | None = None,
 ) -> dict[str, str]:
     candidate = scored.candidate
@@ -1486,6 +1583,10 @@ def _output_row(
         notes.append(shared_note)
         if shared_review and review_flag == "none":
             review_flag = "review"
+    if ambiguous_qualifier:
+        notes.append("Qualifier attachment: more than one stance matches this qualifier; review required.")
+        if review_flag == "none":
+            review_flag = "review"
     commentary = Commentary(segments, " ".join(notes))
     if commentary_sink is not None:
         commentary_sink.append(commentary)
@@ -1510,17 +1611,41 @@ def _output_row(
     }
 
 
+def _source_leaf(candidate: CandidateCall, group_map: dict[str, str] | None) -> tuple[str, str]:
+    source_id = candidate.source_id
+    return (group_map or {}).get(source_id, source_id), candidate.sub_asset_class
+
+
+def stance_identity(scope: str | None, horizon: str | None) -> tuple[str, str]:
+    return (" ".join((scope or "").casefold().split()), " ".join((horizon or "").casefold().split()))
+
+
+def _scope_variant_groups(
+    scored: list[ConfidenceResult], group_map: dict[str, str] | None,
+) -> set[tuple[str, str]]:
+    identities: dict[tuple[str, str, str], set[tuple[str, str]]] = {}
+    for item in scored:
+        candidate = item.candidate
+        identity = stance_identity(candidate.scope, candidate.horizon)
+        if any(identity):
+            key = (*_source_leaf(candidate, group_map), candidate.view)
+            identities.setdefault(key, set()).add(identity)
+    return {(source, leaf) for (source, leaf, _), pairs in identities.items() if len(pairs) > 1}
+
+
 def _group_scored(
     scored: list[ConfidenceResult],
     group_map: dict[str, str] | None = None,
-) -> dict[tuple[str, str], list[ConfidenceResult]]:
-    groups: dict[tuple[str, str], list[ConfidenceResult]] = {}
+) -> dict[tuple[str, ...], list[ConfidenceResult]]:
+    groups: dict[tuple[str, ...], list[ConfidenceResult]] = {}
+    variants = _scope_variant_groups(scored, group_map)
     for item in scored:
-        source_id = item.candidate.source_id
-        key = (
-            (group_map or {}).get(source_id, source_id),
-            item.candidate.sub_asset_class,
-        )
+        candidate = item.candidate
+        key: tuple[str, ...] = _source_leaf(candidate, group_map)
+        if key in variants:
+            # Resolve contradictory directions within an identity while the
+            # other same-view scopes proceed to the exact scope judgment.
+            key = (*key, *stance_identity(candidate.scope, candidate.horizon))
         groups.setdefault(key, []).append(item)
     return groups
 
@@ -1541,7 +1666,8 @@ def _manifest_text(
     provenance: dict[str, object] | None = None,
 ) -> str:
     kept = len(result.output_rows)
-    failed = len(result.failures)
+    failed = sum(failure.reason_code != "qualifier_unattached" for failure in result.failures)
+    chunk_failure_count = sum(failure.reason_code != "qualifier_quote_not_found" for failure in chunk_failures)
     lines = ["# Run Manifest", ""]
     if run_config:
         lines.append("## Run configuration")
@@ -1566,7 +1692,7 @@ def _manifest_text(
         f"- kept: {kept}",
         f"- failed: {failed}",
         f"- count check: {'pass' if result.candidate_count == kept + failed else 'review'}",
-        f"- chunk failures (no candidate): {len(chunk_failures)}",
+        f"- chunk failures (no candidate): {chunk_failure_count}",
         "",
     ]
     basis_counts = Counter(row.get("basis") or "stated" for row in result.output_rows)

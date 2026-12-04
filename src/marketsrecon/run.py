@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from unicodedata import normalize
 
 from marketsrecon.assemble import (
     FailureRecord,
@@ -15,7 +18,11 @@ from marketsrecon.assemble import (
     validation_key,
     write_run_outputs,
 )
-from marketsrecon.confidence import evidence_context, evidence_passes
+from marketsrecon.confidence import (
+    evidence_context,
+    evidence_passes,
+    find_text_quote,
+)
 from marketsrecon.ingest import (
     PARAGRAPH_TEXT_LAYOUT,
     TEXT_LAYOUTS,
@@ -35,9 +42,10 @@ from marketsrecon.llm import (
     parse_arbitration,
     parse_groups,
     parse_quote_visual_verification,
+    parse_single_json_object,
     parse_verdicts,
 )
-from marketsrecon import ingest, provenance, sharedevidence
+from marketsrecon import ingest, provenance, results as rc, sharedevidence
 from marketsrecon.pagecheck import cited_pages
 from marketsrecon.recording import (
     RecordingContext,
@@ -49,24 +57,75 @@ from marketsrecon.recording import (
     model_attempt,
     require_context,
 )
-from marketsrecon.schemas import CandidateCall, CheckVerdict, SourceInfo
+from marketsrecon.schemas import CandidateCall, CheckVerdict, QualifierOnly, SourceInfo
 from marketsrecon.taxonomy import load_taxonomy
 from marketsrecon.engine_settings import extract_json, resolve_engine_settings
 
 
 from marketsrecon.resources import PROMPTS_DIR
 ANALYZE_PROMPT = PROMPTS_DIR / "analyze_chunk.md"
+QUALIFIER_ANALYZE_PROMPT = PROMPTS_DIR / "analyze_qualifiers.md"
+QUALIFIER_TASK28_ANALYZE_PROMPT = PROMPTS_DIR / "analyze_qualifiers_task28.md"
+QUALIFIER_ANALYZE_PROMPTS = {
+    "task24": QUALIFIER_ANALYZE_PROMPT,
+    "task28": QUALIFIER_TASK28_ANALYZE_PROMPT,
+}
+_QUALIFIER_ANALYZE_PROMPT_NAMES = frozenset(prompt.name for prompt in QUALIFIER_ANALYZE_PROMPTS.values())
 BRAIN_PROMPT = PROMPTS_DIR / "brain.md"
 CONVENTIONS_FILE = PROMPTS_DIR / "conventions.md"
 CHECK_PROMPT = PROMPTS_DIR / "check_candidates.md"
 ARBITER_PROMPT = PROMPTS_DIR / "arbitrate_conflict.md"
 GROUPS_PROMPT = PROMPTS_DIR / "resolve_groups.md"
 QUOTE_VISUAL_PROMPT = PROMPTS_DIR / "verify_quote_visual.md"
+QUALIFIER_VISUAL_PROMPT = PROMPTS_DIR / "verify_qualifiers_visual.md"
+QUALIFIER_VISUAL_PAGE_BUDGET = 5
+_QUOTE_VISUAL_JUDGMENTS = frozenset({"present_verbatim", "present_paraphrase", "absent"})
 
 # The chunk call can fail two ways worth catching per-chunk (so one bad chunk
 # never sinks the whole run): unparseable/contract-breaking output after the
 # repair retries, and a non-zero engine exit.
 CHUNK_CALL_ERRORS = (LLMParseError, RuntimeError)
+
+
+@dataclass(frozen=True, slots=True)
+class _PdfQualifierQuote:
+    chunk_id: str
+    sub_asset_class: str
+    view: str
+    evidence_quote: str
+    page: int
+
+    @property
+    def cited_pages(self) -> tuple[int, ...]:
+        return (self.page,)
+
+    @property
+    def locator(self) -> str:
+        return f"p.{self.page}"
+
+
+QualifierVisualVerifier = Callable[[_PdfQualifierQuote, Path], str]
+QualifierPageVerifier = Callable[[Path, int, tuple[str, ...]], dict[str, str]]
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingPdfQualifier:
+    qualifier: rc.ValidatedQualifier
+    pdf_path: Path
+    pages: tuple[int, ...]
+
+_PDF_WORD_WRAP = re.compile(r"(?<=[^\W\d_])[-\u00ad\u2010\u2011][ \t]*\r?\n[ \t]*(?=[^\W\d_])")
+_PDF_TYPOGRAPHY = str.maketrans({
+    "‘": "'", "’": "'", "“": '"', "”": '"', "\u00ad": None,
+    "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st",
+    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"),
+})
+_PDF_AMOUNT_UNIT = r"(?:[%％]|bps?|basis points?|percent(?:age points?)?)"
+_PDF_AMOUNT_TAIL = re.compile(rf"\d(?:\s*{_PDF_AMOUNT_UNIT})?$", re.IGNORECASE)
+_PDF_RANGE_JOIN = r"(?:-|(?:to|through|up to)\b)"
+_PDF_RANGE_TAIL = re.compile(rf"\d(?:\s*{_PDF_AMOUNT_UNIT})?\s*{_PDF_RANGE_JOIN}\s*$", re.IGNORECASE)
+_PDF_RANGE_HEAD = re.compile(rf"\s*{_PDF_RANGE_JOIN}\s*(?:[+-]\s*)?[.,]?\d", re.IGNORECASE)
+_PDF_UNIT_OR_DIGIT_GROUP = re.compile(rf"\s*{_PDF_AMOUNT_UNIT}(?!\w)|\s+\d{{3}}\b", re.IGNORECASE)
 
 
 def run_pipeline(
@@ -137,6 +196,7 @@ def run_pipeline(
     import hashlib
     brain = brain_text if brain_text is not None else _brain_text()
     conventions = conventions_text if conventions_text is not None else _conventions_text()
+    qualifier_mode = Path(analyze_prompt).name in _QUALIFIER_ANALYZE_PROMPT_NAMES
     prompt_paths = [Path(analyze_prompt), CHECK_PROMPT, ARBITER_PROMPT, QUOTE_VISUAL_PROMPT]
     if group_notes_text:
         prompt_paths.append(GROUPS_PROMPT)
@@ -145,6 +205,11 @@ def run_pipeline(
     prompt_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in prompt_paths}
     prompt_hashes[BRAIN_PROMPT.name] = hashlib.sha256(brain.encode("utf-8")).hexdigest()
     prompt_hashes[CONVENTIONS_FILE.name] = hashlib.sha256(conventions.encode("utf-8")).hexdigest()
+    if qualifier_mode:
+        try:
+            prompt_hashes[QUALIFIER_VISUAL_PROMPT.name] = hashlib.sha256(QUALIFIER_VISUAL_PROMPT.read_bytes()).hexdigest()
+        except OSError:
+            pass  # The optional visual check is unavailable.
     model_settings = [
         rc.ModelSetting("analyze", engine, model, effort),
         rc.ModelSetting("checker", checker_engine, checker_model, checker_effort),
@@ -164,6 +229,8 @@ def run_pipeline(
                      "validation": {CHECK_PROMPT.name, QUOTE_VISUAL_PROMPT.name, CONVENTIONS_FILE.name},
                      "assembly": {ARBITER_PROMPT.name, CONVENTIONS_FILE.name},
                      "shared_evidence": {sharedevidence.SELECT_EVIDENCE_PROMPT.name}, "page_check": set()}
+    if qualifier_mode:
+        stage_prompts["validation"].add(QUALIFIER_VISUAL_PROMPT.name)
     stage_processing = {}
     for stage, names in stage_models.items():
         models = tuple(setting for setting in model_settings if setting.stage in names)
@@ -228,6 +295,24 @@ def run_pipeline(
     source_infos: dict[str, SourceInfo] = {}
     source_summaries: list[dict[str, object]] = []
     group_ledgers: dict[str, str] = {}
+    qualifier_group_ledgers: dict[str, str] = {}
+    validated_qualifiers: list[rc.ValidatedQualifier] = []
+    quote_visual_stats = {
+        "attempted": 0,
+        "present_verbatim": 0,
+        "present_paraphrase": 0,
+        "absent": 0,
+        "malformed": 0,
+    }
+    visual_attempts = {}
+    quote_visual_verifier = _make_quote_visual_verifier(
+        engine=quote_visual_engine,
+        model=quote_visual_model,
+        effort=quote_visual_effort,
+        runner=runner, context=context,
+        stats=quote_visual_stats,
+        attempt_refs=visual_attempts,
+    )
 
     for source in sources:
         source_infos[source.source_id] = SourceInfo(
@@ -328,6 +413,12 @@ def run_pipeline(
         )
 
         group_id = group_map.get(source.source_id)
+        qualifier_page_verifier = None
+        if QUALIFIER_VISUAL_PROMPT.name in prompt_hashes:
+            qualifier_page_verifier = _make_qualifier_page_verifier(
+                source.source_id, engine=quote_visual_engine, model=quote_visual_model,
+                effort=quote_visual_effort, runner=runner, context=context, stats=quote_visual_stats,
+            )
         candidates, failures = analyze_source(
             ingested,
             work_dir,
@@ -342,19 +433,28 @@ def run_pipeline(
             initial_memory=group_ledgers.get(group_id, "") if group_id else "",
             document_version_id=document.document_version_id,
             document_record=document, processing_id=processing.processing_id,
+            **({"validated_qualifiers": validated_qualifiers,
+                "initial_extractor_memory": qualifier_group_ledgers.get(group_id, ""),
+                "qualifier_page_verifier": qualifier_page_verifier}
+               if qualifier_mode else {}),
         )
         # The source's rolling memory is complete once every chunk is analyzed;
         # it seeds the group ledger (grouped sources) and is handed to the
         # checker as whole-file context for this same source.
-        source_memory = (work_dir / source.source_id / "memory.md").read_text(encoding="utf-8")
+        memory_dir = work_dir / source.source_id
+        checker_memory_name = "checker-memory.md" if qualifier_mode else "memory.md"
+        source_memory = (memory_dir / checker_memory_name).read_text(encoding="utf-8")
         if group_id:
-            group_ledgers[group_id] = (
+            companion_prefix = (
                 "\n## Companion document already analyzed in this grouped source set\n"
                 "Report this document's own stances normally - corroboration and\n"
                 "conflicts across the set are resolved downstream; mark `conflict:\n"
                 "true` where this document disagrees with the companion.\n\n"
-                f"{source_memory}\n"
             )
+            group_ledgers[group_id] = companion_prefix + source_memory + "\n"
+            if qualifier_mode:
+                extractor_memory = (memory_dir / "memory.md").read_text(encoding="utf-8")
+                qualifier_group_ledgers[group_id] = companion_prefix + extractor_memory + "\n"
         offset = len(all_candidates)
         all_candidates.extend(candidates)
         chunk_failures.extend(failures)
@@ -427,22 +527,6 @@ def run_pipeline(
         effort=arbiter_effort,
         runner=runner, context=context,
     )
-    quote_visual_stats = {
-        "attempted": 0,
-        "present_verbatim": 0,
-        "present_paraphrase": 0,
-        "absent": 0,
-        "malformed": 0,
-    }
-    visual_attempts = {}
-    quote_visual_verifier = _make_quote_visual_verifier(
-        engine=quote_visual_engine,
-        model=quote_visual_model,
-        effort=quote_visual_effort,
-        runner=runner, context=context,
-        stats=quote_visual_stats,
-        attempt_refs=visual_attempts,
-    )
     # Shared-evidence gate (src/sharedevidence.py): one passage cited for
     # several leaves keeps only the most compelling call(s). Judgment-tier model.
     shared_evidence_judge = (
@@ -467,6 +551,9 @@ def run_pipeline(
         quote_visual_verifier=quote_visual_verifier,
         native_source_paths=native_source_paths,
         shared_evidence_judge=shared_evidence_judge,
+        validated_qualifiers=tuple(dict.fromkeys(validated_qualifiers)),
+        qualifier_sources={doc.document_version_id: doc.source_id for doc in source_documents.values()}
+        if validated_qualifiers else None,
     )
     run_config = {
         "engine": engine,
@@ -531,6 +618,9 @@ def analyze_source(
     document_version_id: str | None = None,
     document_record=None,
     processing_id: str | None = None,
+    validated_qualifiers: list[rc.ValidatedQualifier] | None = None,
+    initial_extractor_memory: str | None = None,
+    qualifier_page_verifier: QualifierPageVerifier | None = None,
 ) -> tuple[list[CandidateCall], list[FailureRecord]]:
     """Analyze every chunk of one source with rolling memory between chunks.
 
@@ -540,12 +630,20 @@ def analyze_source(
     source = ingested.source
     context = context or RecordingContext(Path(work_dir).name, Path(work_dir) / "model-records", "analyze")
     memory_path = Path(work_dir) / source.source_id / "memory.md"
-    memory_path.write_text(_memory_header(source) + initial_memory, encoding="utf-8")
+    qualifier_mode = Path(analyze_prompt).name in _QUALIFIER_ANALYZE_PROMPT_NAMES
+    extractor_seed = initial_memory if initial_extractor_memory is None else initial_extractor_memory
+    memory_path.write_text(_memory_header(source) + extractor_seed, encoding="utf-8")
+    checker_memory_path = memory_path.with_name("checker-memory.md") if qualifier_mode else None
+    if checker_memory_path is not None:
+        checker_memory_path.write_text(_memory_header(source) + initial_memory, encoding="utf-8")
 
     candidates: list[CandidateCall] = []
     from marketsrecon.source_producer import CandidateFactory, chunk_reference
     candidate_factory = CandidateFactory()
     failures: list[FailureRecord] = []
+    qualifier_pdf_texts: dict[Path, list[str] | None] = {}
+    document_qualifiers: list[rc.ValidatedQualifier] = []
+    pending_pdf_qualifiers: list[_PendingPdfQualifier] = []
     for chunk_number, chunk in enumerate(ingested.chunks):
         visual_pdf = None
         if _reads_pdf_pages(ingested, chunk):
@@ -568,6 +666,7 @@ def analyze_source(
                 effort=effort,
                 runner=runner,
                 template_vars=template_vars,
+                **({"qualifier_mode": True} if qualifier_mode else {}),
                 context=context.for_stage(
                     "analyze", source_id=source.source_id, chunk_id=chunk.chunk_id,
                     input_files=(Path(chunk.source_path),), visual_pdf=visual_pdf,
@@ -581,6 +680,8 @@ def analyze_source(
                 FailureRecord.from_chunk(reason, str(exc)[:300], source.source_id, chunk.chunk_id)
             )
             _append_memory(memory_path, chunk.chunk_id, f"({reason}; chunk skipped)", [])
+            if checker_memory_path is not None:
+                _append_memory(checker_memory_path, chunk.chunk_id, f"({reason}; chunk skipped)", [])
             continue
 
         atomic_json(
@@ -613,10 +714,254 @@ def analyze_source(
                 assigned.append(replace(candidate, candidate_id=record.candidate_id,
                                         candidate_occurrence=record.occurrence))
             chunk_candidates = assigned
+        if qualifier_mode and validated_qualifiers is not None and document_record is not None:
+            qualifiers, rejected = _validate_qualifiers(
+                chunk, chunk_candidates, call_result.qualifier_only, document_record,
+                visual_pdf=visual_pdf, pdf_texts=qualifier_pdf_texts,
+                pending_pdf=pending_pdf_qualifiers,
+            )
+            document_qualifiers.extend(qualifiers)
+            failures.extend(rejected)
         candidates.extend(chunk_candidates)
-        _append_memory(memory_path, chunk.chunk_id, call_result.summary, chunk_candidates)
+        _append_memory(memory_path, chunk.chunk_id, call_result.summary, chunk_candidates,
+                       qualifier_mode=qualifier_mode)
+        if checker_memory_path is not None:
+            _append_memory(checker_memory_path, chunk.chunk_id, call_result.summary, chunk_candidates)
 
+    if validated_qualifiers is not None:
+        checked = _verify_pdf_qualifiers(pending_pdf_qualifiers, qualifier_page_verifier)
+        validated_qualifiers.extend(checked.get(unit, unit) for unit in document_qualifiers)
     return candidates, failures
+
+
+def _validate_qualifiers(
+    chunk: Chunk,
+    candidates: list[CandidateCall],
+    qualifier_only: tuple[QualifierOnly, ...],
+    document: rc.DocumentVersion,
+    *,
+    visual_pdf: VisualPdfRequest | None,
+    pdf_texts: dict[Path, list[str] | None],
+    verify_visual: QualifierVisualVerifier | None = None,
+    pending_pdf: list[_PendingPdfQualifier] | None = None,
+) -> tuple[list[rc.ValidatedQualifier], list[FailureRecord]]:
+    """Match current text and collect PDF misses for document-wide visual checks.
+
+    Saved trial audits also use this helper with the original single-quote callback.
+    """
+    entries = [
+        (item.sub_asset_class, item.view, item.candidate_id, item.cited_pages, item.qualifiers)
+        for item in candidates if item.qualifiers
+    ]
+    entries.extend((item.sub_asset_class, item.view, None, (), item.qualifiers) for item in qualifier_only)
+    if not entries:
+        return [], []
+    if visual_pdf is not None:
+        pdf_path = visual_pdf.pdf_path
+        if pdf_path not in pdf_texts:
+            pdf_texts[pdf_path] = _pdf_page_texts(pdf_path)
+        all_pages = pdf_texts[pdf_path]
+        page_text = {
+            page: _pdf_qualifier_text_forms(all_pages[page - 1] if all_pages is not None else "")
+            for page in visual_pdf.requested_pages
+            if 1 <= page and (all_pages is None or page <= len(all_pages))
+        }
+        start = end = None
+        pages = visual_pdf.requested_pages
+    else:
+        text = chunk.source_path.read_text(encoding="utf-8")
+        match = re.fullmatch(r"char:(\d+)-(\d+)", chunk.chunk_id)
+        if chunk.char_start is not None and chunk.char_end is not None:
+            start, end = chunk.char_start, chunk.char_end
+        elif match:
+            start, end = int(match[1]), int(match[2])
+        else:
+            start, end = 0, len(text)
+        current_text = text[start:end]
+        pages = ()
+    kind = chunk.kind or ("text_chars" if visual_pdf is None else
+                         "paired_pdf_pages" if _paired_pdf_chunk(chunk) else "native_pdf_pages")
+    ref = rc.ChunkRef(chunk.chunk_id, kind, pages, start, end)
+    validated, failures = [], []
+    for leaf, view, candidate_id, cited, proposals in entries:
+        preferred = ()
+        if visual_pdf is not None:
+            preferred = tuple(dict.fromkeys(page for page in cited if page in pages))
+            ordered_pages = sorted(page_text, key=lambda page: page not in preferred)
+        for proposal in proposals:
+            page = span = None
+            if visual_pdf is None:
+                pos = find_text_quote(current_text, proposal.quote)
+                if pos >= 0:
+                    span = rc.CharSpan(start + pos, start + pos + len(proposal.quote))
+            else:
+                page = _pdf_qualifier_page(
+                    proposal.quote, leaf, view, chunk.chunk_id, pdf_path, ordered_pages, page_text,
+                    verify_visual,
+                )
+            if page is None and span is None and (not pages or pending_pdf is None):
+                failures.append(FailureRecord(
+                    "qualifier_quote_not_found",
+                    ("qualifier quote could not be verified on a requested PDF page" if visual_pdf is not None
+                     else "qualifier quote could not be verified in the current source text"),
+                    document.source_id, chunk.chunk_id, sub_asset_class=leaf, view=view,
+                    evidence_quote=proposal.quote, rejected_qualifier=proposal,
+                ))
+                continue
+            unit = rc.ValidatedQualifier(
+                proposal.kind, proposal.quote, document.document_version_id, ref,
+                "pdf" if visual_pdf is not None else "markdown", leaf, view,
+                physical_page=page, char_span=span, target_candidate_id=candidate_id,
+            )
+            if pending_pdf is not None:
+                status = "text_verified" if page is not None or span is not None else "not_independently_checked"
+                unit = replace(unit, verification_status=status, attachment_status="not_independently_checked",
+                               candidate_cited_pages=preferred)
+                if visual_pdf is not None and page is None:
+                    probe_pages = _pdf_qualifier_visual_pages(proposal.quote, ordered_pages, page_text)
+                    pending_pdf.append(_PendingPdfQualifier(unit, pdf_path, probe_pages))
+            validated.append(unit)
+    return validated, failures
+
+
+def _normalize_pdf_qualifier(text: str) -> str:
+    return " ".join(normalize("NFC", text).translate(_PDF_TYPOGRAPHY).split())
+
+
+def _pdf_qualifier_text_forms(text: str) -> tuple[str, ...]:
+    # A wrap may split a real compound or insert a discretionary hyphen.
+    return tuple(dict.fromkeys(_normalize_pdf_qualifier(form) for form in (
+        _PDF_WORD_WRAP.sub("", text), _PDF_WORD_WRAP.sub("-", text),
+    )))
+
+
+def _pdf_qualifier_matches(text: str, quote: str) -> bool:
+    """Require the printed words and full compounds, signed amounts and ranges."""
+    start = find_text_quote(text, quote)
+    while start >= 0:
+        end = start + len(quote)
+        before, after = text[:start], text[end:]
+        cut_compound = (
+            (quote[0].isalnum() and re.search(r"\w-$", before))
+            or (quote[-1].isalnum() and re.match(r"-\w", after))
+        )
+        cut_amount = (
+            (re.match(r"[+-]?[.,]?\d", quote) and (
+                re.search(r"[+-]\s*$", before) or _PDF_RANGE_TAIL.search(before)
+                or (re.match(r"\d{3}\b", quote) and re.search(r"\d\s+$", before))
+            ))
+            or (_PDF_AMOUNT_TAIL.search(quote) and _PDF_RANGE_HEAD.match(after))
+            or (quote[-1].isdigit() and _PDF_UNIT_OR_DIGIT_GROUP.match(after))
+            or (quote.endswith(("%", "％")) and after and after[0].isalnum())
+        )
+        if not cut_compound and not cut_amount:
+            return True
+        start = find_text_quote(text, quote, start + 1)
+    return False
+
+
+def _pdf_qualifier_page(
+    quote: str,
+    leaf: str,
+    view: str,
+    chunk_id: str,
+    pdf_path: Path,
+    ordered_pages: list[int],
+    page_text: dict[int, tuple[str, ...]],
+    verify_visual: QualifierVisualVerifier | None,
+) -> int | None:
+    quote_forms = _pdf_qualifier_text_forms(quote)
+    for page in ordered_pages:
+        if any(_pdf_qualifier_matches(text, form) for text in page_text[page] for form in quote_forms):
+            return page
+
+    if verify_visual is None:
+        return None
+    for page in _pdf_qualifier_visual_pages(quote, ordered_pages, page_text):
+        request = _PdfQualifierQuote(chunk_id, leaf, view, quote, page)
+        try:
+            judgment = verify_visual(request, pdf_path)
+        except RecordingError:
+            raise
+        except Exception:
+            continue
+        if judgment == "present_verbatim":
+            return page
+    return None
+
+
+def _pdf_qualifier_visual_pages(
+    quote: str, ordered_pages: list[int], page_text: dict[int, tuple[str, ...]],
+) -> tuple[int, ...]:
+    forms = _pdf_qualifier_text_forms(quote)
+    if not any(forms) or "..." in quote or "…" in quote:
+        return ()
+    # Text already established that this substring clips a word or amount.
+    return tuple(page for page in ordered_pages
+                 if not any(form and form in text for text in page_text[page] for form in forms))
+
+
+def _verify_pdf_qualifiers(
+    pending: list[_PendingPdfQualifier], verify: QualifierPageVerifier | None,
+    *, page_budget: int = QUALIFIER_VISUAL_PAGE_BUDGET,
+) -> dict[rc.ValidatedQualifier, rc.ValidatedQualifier]:
+    """Read each physical page at most once, prioritizing cited pages.
+
+    A shared read can also answer another quote's fallback. Its outcome is used
+    only after the quote's eligible cited pages have been tried.
+    """
+    if verify is None:
+        return {}
+    batches: dict[tuple[Path, int], list[_PendingPdfQualifier]] = {}
+    cited_pages = set()
+    for entry in pending:
+        for page in entry.pages:
+            key = entry.pdf_path, page
+            batches.setdefault(key, []).append(entry)
+            if page in entry.qualifier.candidate_cited_pages:
+                cited_pages.add(key)
+
+    checked: dict[rc.ValidatedQualifier, rc.ValidatedQualifier] = {}
+    confirmed_priority: dict[rc.ValidatedQualifier, int] = {}
+    attempted = set()
+    for key in sorted(batches, key=lambda key: key not in cited_pages):
+        if len(attempted) >= page_budget:
+            break
+        path, page = key
+        active = []
+        for entry in batches[key]:
+            priority = entry.pages.index(page)
+            if priority < confirmed_priority.get(entry.qualifier, len(entry.pages)):
+                active.append((entry.qualifier, priority))
+        if not active:
+            continue
+        quotes = tuple(dict.fromkeys(unit.quote for unit, _ in active))
+        attempted.add(key)
+        try:
+            judgments = verify(path, page, quotes)
+        except RecordingError:
+            break  # No further optional visual requests can be safely recorded.
+        except Exception:
+            continue
+        if not isinstance(judgments, dict):
+            continue
+        for unit, priority in active:
+            judgment = judgments.get(unit.quote)
+            if judgment == "present_verbatim":
+                confirmed_priority[unit] = priority
+                checked[unit] = replace(unit, physical_page=page, verification_status="visual_verified")
+            elif judgment in ("absent", "present_paraphrase") and unit not in confirmed_priority:
+                checked[unit] = replace(unit, verification_status="not_verified")
+
+    for entry in pending:
+        unit = entry.qualifier
+        choice = checked.get(unit)
+        if (choice is not None and choice.physical_page is not None and unit.candidate_cited_pages
+                and choice.physical_page not in unit.candidate_cited_pages):
+            required = {(entry.pdf_path, page) for page in entry.pages if page in unit.candidate_cited_pages}
+            if not required <= attempted:
+                checked.pop(unit, None)
+    return checked
 
 
 def _check_candidates(
@@ -988,6 +1333,68 @@ def _make_arbiter(
     return arbiter
 
 
+def _project_qualifier_page(pdf_path: Path, page: int, directory: Path) -> Path | None:
+    """Give the verifier a single visible page at its original physical index."""
+    from pypdfium2 import PdfDocument, PdfiumError
+
+    with PdfDocument(pdf_path) as original, PdfDocument.new() as projected:
+        if not 1 <= page <= len(original):
+            return None
+        for index in range(len(original)):
+            if index + 1 == page:
+                projected.import_pages(original, [index])
+            else:
+                projected.new_page(612, 792).close()
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with NamedTemporaryFile(prefix=f"p{page:04d}-", suffix=".pdf", dir=directory, delete=False) as output:
+            path = Path(output.name)
+            try:
+                projected.save(output)
+            except (OSError, PdfiumError):
+                path.unlink(missing_ok=True)
+                raise
+    return path
+
+
+def _make_qualifier_page_verifier(
+    source_id: str, *, engine: str, model: str | None, effort: str | None,
+    runner, context: RecordingContext, stats: dict[str, int],
+) -> QualifierPageVerifier:
+    def verify(pdf_path: Path, page: int, quotes: tuple[str, ...]) -> dict[str, str]:
+        projected = _project_qualifier_page(pdf_path, page, context.record_dir / "qualifier-pages")
+        if projected is None:
+            return {}
+        inputs = {"native_source_path": str(projected), "physical_page": page,
+                  "quotes": [{"quote_id": i, "quote": quote} for i, quote in enumerate(quotes)]}
+
+        def parse(raw_response: str) -> dict[str, str]:
+            payload = parse_single_json_object(raw_response)
+            if not isinstance(payload, dict) or set(payload) != {"judgments"} or not isinstance(payload["judgments"], list):
+                raise ValueError("expected a list of qualifier quote judgments")
+            judgments = {}
+            for item in payload["judgments"]:
+                if not isinstance(item, dict) or set(item) != {"quote_id", "judgment"}:
+                    raise ValueError("invalid qualifier quote judgment")
+                index, judgment = item["quote_id"], item["judgment"]
+                if (type(index) is not int or not 0 <= index < len(quotes) or quotes[index] in judgments
+                        or not isinstance(judgment, str) or judgment not in _QUOTE_VISUAL_JUDGMENTS):
+                    raise ValueError("unknown or repeated qualifier quote judgment")
+                judgments[quotes[index]] = judgment
+            return judgments
+
+        call_context = context.for_stage(
+            "visual_verifier", source_id=source_id, chunk_id=f"qualifiers:p{page}",
+            input_files=(pdf_path, projected), visual_pdf=VisualPdfRequest(projected, (page,), True),
+        )
+        stats["qualifier_page_attempts"] = stats.get("qualifier_page_attempts", 0) + 1
+        return call_parsed(
+            QUALIFIER_VISUAL_PROMPT, inputs, engine=engine, model=model, effort=effort, runner=runner,
+            parser=parse, context=call_context, max_repair_attempts=0,
+        ).payload
+
+    return verify
+
+
 def _make_quote_visual_verifier(
     *,
     engine: str,
@@ -1000,23 +1407,44 @@ def _make_quote_visual_verifier(
 ):
     """Build the tier-3 categorical quote verifier.
 
-    The verifier is called only after deterministic tiers 1-2b fail. It fails
+    The verifier is called only after deterministic quote checks fail. It fails
     closed: non-PDF sources, malformed JSON, parser failures, and engine errors
     all return a non-keeping judgment rather than crashing assembly.
     """
 
     context = require_context(context)
+    qualifier_pages: dict[tuple[Path, int], Path | None] = {}
 
-    def verifier(candidate: CandidateCall, source: SourceInfo, native_source_path: Path | None) -> str:
+    def verifier(
+        candidate: CandidateCall | _PdfQualifierQuote, source: SourceInfo, native_source_path: Path | None
+    ) -> str:
         if stats is not None:
             stats["attempted"] = stats.get("attempted", 0) + 1
         if native_source_path is None or native_source_path.suffix.lower() != ".pdf":
             if stats is not None:
                 stats["absent"] = stats.get("absent", 0) + 1
             return "absent"
+        input_files = (native_source_path,)
+        if isinstance(candidate, _PdfQualifierQuote):
+            key = (native_source_path, candidate.page)
+            if key not in qualifier_pages:
+                from pypdfium2 import PdfiumError
+
+                try:
+                    qualifier_pages[key] = _project_qualifier_page(
+                        native_source_path, candidate.page, context.record_dir / "qualifier-pages"
+                    )
+                except (OSError, PdfiumError):
+                    qualifier_pages[key] = None
+            native_source_path = qualifier_pages[key]
+            if native_source_path is None:
+                if stats is not None:
+                    stats["malformed"] = stats.get("malformed", 0) + 1
+                return "malformed"
+            input_files += (native_source_path,)
         call_context = context.for_stage(
             "visual_verifier", source_id=source.source_id, chunk_id=candidate.chunk_id,
-            input_files=(native_source_path,),
+            input_files=input_files,
             visual_pdf=VisualPdfRequest(native_source_path, candidate.cited_pages, bool(candidate.cited_pages)),
         )
         inputs = {
@@ -1042,12 +1470,12 @@ def _make_quote_visual_verifier(
         except RecordingError:
             raise
         except CHUNK_CALL_ERRORS as exc:
-            if attempt_refs is not None:
+            if attempt_refs is not None and isinstance(candidate, CandidateCall):
                 attempt_refs[id(candidate)] = model_attempt(getattr(exc, "record_paths", ()))
             if stats is not None:
                 stats["malformed"] = stats.get("malformed", 0) + 1
             return "malformed"
-        if attempt_refs is not None:
+        if attempt_refs is not None and isinstance(candidate, CandidateCall):
             attempt_refs[id(candidate)] = model_attempt(result.record_paths)
         judgment = result.payload
         if stats is not None:
@@ -1218,9 +1646,18 @@ def _append_memory(
     chunk_id: str,
     summary: str,
     candidates: list[CandidateCall],
+    *,
+    qualifier_mode: bool = False,
 ) -> None:
+    def item(candidate: CandidateCall) -> str:
+        label = f"{candidate.sub_asset_class}={candidate.view}[{candidate.locator}]"
+        if qualifier_mode and (candidate.scope or candidate.horizon or candidate.qualifiers):
+            label += (f" (scope={candidate.scope or 'none'}, horizon={candidate.horizon or 'none'}, "
+                      f"qualifiers={len(candidate.qualifiers)})")
+        return label
+
     ledger = (
-        "; ".join(f"{c.sub_asset_class}={c.view}[{c.locator}]" for c in candidates)
+        "; ".join(item(candidate) for candidate in candidates)
         if candidates
         else "none"
     )
@@ -1261,6 +1698,16 @@ def build_parser() -> argparse.ArgumentParser:
         "read as a PDF; any other URL takes the HTML path.",
     )
     parser.add_argument("--run-id", required=True)
+    parser.add_argument(
+        "--qualifier-experiment",
+        action="store_true",
+        help="use the experimental extraction prompt and qualifier output contract",
+    )
+    parser.add_argument(
+        "--qualifier-prompt-version",
+        choices=QUALIFIER_ANALYZE_PROMPTS,
+        help="select a qualifier extraction prompt (requires --qualifier-experiment, default task24)",
+    )
     # Defaults below are the model matrix (revamp 2026-10-23); a bare
     # `python -m marketsrecon.run --run-id X --sources ...` resolves to it fully.
     parser.add_argument("--engine", choices=("claude", "codex"), default="codex")
@@ -1393,6 +1840,11 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    if args.qualifier_prompt_version is not None and not args.qualifier_experiment:
+        parser.error("--qualifier-prompt-version requires --qualifier-experiment")
+    analyze_prompt = ANALYZE_PROMPT
+    if args.qualifier_experiment:
+        analyze_prompt = QUALIFIER_ANALYZE_PROMPTS[args.qualifier_prompt_version or "task24"]
 
     sources = load_sources(args.sources)
 
@@ -1473,6 +1925,7 @@ def main() -> int:
         evidence_effort=evidence_effort,
         text_layout=args.text_layout,
         out_root=args.out_root,
+        analyze_prompt=analyze_prompt,
     )
     kept = len(result.output_rows)
     failed = len(result.failures) + len(chunk_failures)

@@ -43,7 +43,7 @@ import argparse
 import csv
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,6 +57,7 @@ from marketsrecon.assemble import (
     FAILURE_COLUMNS,
     OUTPUT_COLUMNS,
     client_failure_label,
+    stance_identity,
 )
 from marketsrecon.commentary import Commentary, append_note, commentary_from_row, merge_commentaries, row_columns
 from marketsrecon.csvio import write_csv
@@ -159,6 +160,9 @@ class Row:
     structured_origin: str | None = None
     structured_commentary: Commentary | None = None
     structured_documents: tuple[str, ...] | None = None
+    scope: str | None = None
+    horizon: str | None = None
+    distinct_decisions: frozenset[str] = frozenset()
 
 
 _REQUIRED_COLUMNS = frozenset({"Firm", "Sub-Asset Class", "View"})
@@ -329,6 +333,8 @@ def scope_verdicts(
                         "source_title": row.source_title,
                         "date": row.date,
                         "full_commentary": row.commentary,
+                        **({"scope": row.scope} if row.scope else {}),
+                        **({"horizon": row.horizon} if row.horizon else {}),
                     }
                     for row in members
                 ],
@@ -540,13 +546,14 @@ class KeyDecision:
     leaf: str
     members: tuple[Row, ...]
     scope: Verdict
-    action_bucket: str  # merged | distinct | superseded | needs_human
+    action_bucket: str  # merged | distinct | scope_distinct | superseded | needs_human
     precedence_rule: str
     emit: dict[int, dict[str, str] | None]  # id(row) -> row to emit, or None to drop
     per_row_action: dict[int, str]  # id(row) -> audit action
     surviving_pointer: str
     failures: tuple[ReconcileFailure, ...]
     rule_detail: str = ""
+    subgroup_merges: tuple[KeyDecision, ...] = ()
 
 
 @dataclass
@@ -619,6 +626,45 @@ def _decide_key(firm: str, leaf: str, members: list[Row], scope: Verdict) -> Key
 
     views = {row.view for row in members}
     if len(views) == 1:
+        identities = {stance_identity(row.scope, row.horizon) for row in members if row.scope or row.horizon}
+        identities.discard(("", ""))
+        if distinct and len(identities) > 1:
+            # Empty identities form their own group, separate from specific scopes.
+            groups = defaultdict(list)
+            subgroup_merges = []
+            for row in members:
+                groups[stance_identity(row.scope, row.horizon)].append(row)
+            for group in groups.values():
+                if len(group) == 1:
+                    row = group[0]
+                    emit[id(row)] = dict(row.raw)
+                    per_row_action[id(row)] = ACTION_KEPT_DISTINCT
+                    continue
+                merged, winner, losers = merge_same_view(group)
+                group_failures = []
+                emit[id(winner)] = merged
+                per_row_action[id(winner)] = ACTION_WINNER
+                for loser in losers:
+                    emit[id(loser)] = None
+                    per_row_action[id(loser)] = ACTION_MERGED
+                    group_failures.append(ReconcileFailure(
+                        REASON_MERGED, firm, loser.source_title, leaf, loser.view,
+                        f"same {loser.view} view on '{leaf}' merged into the kept row "
+                        f"from {winner.source_title}; wording preserved in the merged commentary"
+                        + distinct_tag,
+                    ))
+                failures.extend(group_failures)
+                subgroup_merges.append(KeyDecision(
+                    firm, leaf, tuple(group), scope, "merged", "same_view_merge",
+                    {id(row): merged if row is winner else None for row in group},
+                    {id(row): ACTION_WINNER if row is winner else ACTION_MERGED for row in group},
+                    merged.get("Source", ""), tuple(group_failures),
+                ))
+            return KeyDecision(
+                firm, leaf, tuple(members), scope, "scope_distinct", "",
+                emit, per_row_action, "(distinct identities kept)" if failures else "(all rows kept)",
+                tuple(failures), subgroup_merges=tuple(subgroup_merges),
+            )
         merged, winner, losers = merge_same_view(members)
         if distinct:
             append_note(
@@ -734,6 +780,7 @@ def run_reconcile(
     use_llm: bool = True,
     near_leaf: bool = False,
     taxonomy: Taxonomy | None = None,
+    qualifier_experiment: bool = False,
 ) -> ReconcileResult:
     """Load → group → scope gate → merge/precedence (the exact-leaf pass). When
     `near_leaf` is set, a second Phase 3 pass runs over the exact-reconciled rows
@@ -759,6 +806,8 @@ def run_reconcile(
         if (not sidecar.is_file() and manifest.is_file()
                 and "- source records: source_records.json" in manifest.read_text(encoding="utf-8").splitlines()):
             raise ReconcileError("source records are missing for a structured source run")
+    if qualifier_experiment and not any(path.exists() for path in sidecars):
+        raise ReconcileError("qualifier experiment requires source records for all inputs")
     if any(path.exists() for path in sidecars):
         if not all(path.is_file() for path in sidecars):
             raise ReconcileError("source records are missing for one or more inputs")
@@ -768,7 +817,8 @@ def run_reconcile(
         links = [link for source in sources for link in source.rows]
         if len(links) != len(rows):
             raise ReconcileError("source record row count does not match input CSVs")
-        tracker = Tracker(sources, processing_ref(captured, engine, model, effort, near_leaf))
+        tracker = Tracker(sources, processing_ref(captured, engine, model, effort, near_leaf),
+                          qualifier_experiment=qualifier_experiment)
         enriched = []
         for row, link in zip(rows, links, strict=True):
             try:
@@ -807,7 +857,8 @@ def run_reconcile(
                 raise ReconcileError("source record evidence origin does not match its input row")
             enriched.append(replace(row, review_flag=status, structured_date=date, has_structured_date=True,
                                     structured_origin=origin, structured_commentary=commentary,
-                                    structured_documents=document_ids))
+                                    structured_documents=document_ids,
+                                    scope=candidate.scope, horizon=candidate.horizon))
         rows = enriched
         tracks = {id(row): Tracked.source(link) for row, link in zip(rows, links, strict=True)}
     groups = group_rows(rows)
@@ -822,12 +873,30 @@ def run_reconcile(
     )
 
     decisions: list[KeyDecision] = []
+    audit_decisions: list[KeyDecision] = []
     decision_by_key: dict[tuple[str, str], KeyDecision] = {}
     for i, key in enumerate(multi_keys):
         members = groups[key]
         decision = _decide_key(members[0].firm, members[0].leaf, members, verdicts[i])
         if tracker is not None:
-            tracker.exact(decision, tracks)
+            if decision.subgroup_merges:
+                # Record each within-identity merge before the distinct decision,
+                # so its winner carries the complete lineage into the latter.
+                for merge in decision.subgroup_merges:
+                    tracker.exact(merge, tracks)
+                    audit_decisions.append(merge)
+                survivors = [row for row in members if decision.emit[id(row)] is not None]
+                distinct_decision = replace(decision, members=tuple(survivors),
+                    per_row_action={id(row): ACTION_KEPT_DISTINCT for row in survivors},
+                    surviving_pointer="(all rows kept)", failures=(), subgroup_merges=())
+                tracker.exact(distinct_decision, tracks)
+                audit_decisions.append(replace(distinct_decision, members=tuple(
+                    row for row in survivors if decision.per_row_action[id(row)] == ACTION_KEPT_DISTINCT)))
+            else:
+                tracker.exact(decision, tracks)
+                audit_decisions.append(decision)
+        else:
+            audit_decisions.append(decision)
         decisions.append(decision)
         decision_by_key[key] = decision
 
@@ -885,7 +954,7 @@ def run_reconcile(
         results_tracker=tracker, tracked_rows=output_tracks if tracker is not None else None,
         projection_taxonomy=(tax if near_leaf else None),
         output_rows=output_rows,
-        audit_rows=_audit_rows(decisions),
+        audit_rows=_audit_rows(audit_decisions),
         failures=failures,
         decisions=decisions,
         single_row_key_count=sum(1 for members in groups.values() if len(members) == 1),
@@ -1256,6 +1325,8 @@ def _nearleaf_cluster_input(local_id: int, cluster: NearLeafCluster) -> dict:
                 "date": row.date,
                 "full_commentary": row.commentary,
                 "candidate_reason": _candidate_reason(cluster, row.leaf),
+                **({"scope": row.scope} if row.scope else {}),
+                **({"horizon": row.horizon} if row.horizon else {}),
             }
             for rid, row in enumerate(cluster.rows)
         ],
@@ -1358,6 +1429,7 @@ class NearLeafClusterDecision:
     # Distinct original leaves in each merged group (for the coverage advisory's
     # near_leaf_action flag - a pair is "acted" when both its leaves sit in one set).
     merged_leaf_sets: tuple[frozenset[str], ...] = ()
+    applied_groups: tuple[NearLeafGroup, ...] = ()
 
 
 def _cluster_rule(cluster: NearLeafCluster) -> tuple[str, str]:
@@ -1457,10 +1529,23 @@ def apply_cluster(
     merged_leaf_sets: list[frozenset[str]] = []
     saw_merge = False
     saw_cross_view = False
-
+    applied_groups: list[NearLeafGroup] = []
     for group in verdict.groups:
-        members = [cluster.rows[rid] for rid in group.member_row_ids]
+        distinct = [identifier for rid in group.member_row_ids
+                    for identifier in cluster.rows[rid].distinct_decisions]
+        if len(distinct) != len(set(distinct)):
+            # The exact pass already resolved which rows must stay separate.
+            # Reject this proposal without discarding independent judgments.
+            applied_groups.extend(
+                NearLeafGroup((rid,), NL_DISTINCT, None, None,
+                              "near-leaf merge rejected because exact reconciliation kept the stances distinct")
+                for rid in group.member_row_ids
+            )
+        else:
+            applied_groups.append(group)
 
+    for group in applied_groups:
+        members = [cluster.rows[rid] for rid in group.member_row_ids]
         if len(members) == 1:
             row = members[0]
             emit[id(row)] = dict(row.raw)
@@ -1520,7 +1605,7 @@ def apply_cluster(
 
     bucket = "mixed" if (saw_merge and saw_cross_view) else ("merged" if saw_merge else "kept")
     return NearLeafClusterDecision(
-        cluster, emit, tuple(failures), tuple(audits), bucket, tuple(merged_leaf_sets)
+        cluster, emit, tuple(failures), tuple(audits), bucket, tuple(merged_leaf_sets), tuple(applied_groups)
     )
 
 
@@ -1701,7 +1786,10 @@ def run_near_leaf(
                                     p.document_version_id, tracker.documents[p.document_version_id].source_id)
                             for cid in track.contributing for p in (tracker.passages[tracker.calls[cid].passage_id],)),
                             row.raw.get("Reviewer Notes", "")),
-                        structured_documents=tracker.document_ids(track.contributing))
+                        structured_documents=tracker.document_ids(track.contributing),
+                        scope=tracker.candidates[tracker.calls[track.primary].candidate_id].scope,
+                        horizon=tracker.candidates[tracker.calls[track.primary].candidate_id].horizon,
+                        distinct_decisions=frozenset(track.distinct_decisions))
                 for row, track in zip(rows, tracked_rows, strict=True)]
     candidates = generate_candidates(rows, taxonomy)
     clusters = build_clusters(rows, candidates, taxonomy)
@@ -1776,6 +1864,8 @@ def render_summary(result: ReconcileResult, paths: list[Path]) -> str:
     lines.append("")
     for path in paths:
         lines.append(f"- {path}")
+    if result.results_tracker is not None and result.results_tracker.qualifier_experiment:
+        lines.append("- Qualifier carry-through was enabled with `--qualifier-experiment`.")
     lines.append("")
     lines.append("## Row totals")
     lines.append("")
@@ -1994,6 +2084,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="run the Phase 3 near-leaf pass over the exact-reconciled rows (opt-in; same model as the scope gate)",
     )
+    parser.add_argument(
+        "--qualifier-experiment", action="store_true",
+        help="carry validated qualifiers from superseded rows that share the winning view and claim",
+    )
     return parser
 
 
@@ -2010,6 +2104,7 @@ def main(argv: list[str] | None = None) -> int:
         effort=args.effort,
         use_llm=not args.no_llm,
         near_leaf=args.near_leaf,
+        qualifier_experiment=args.qualifier_experiment,
         context=RecordingContext(record_out_dir.name or "reconcile", record_out_dir.parent / "work" / record_out_dir.name / "model-records", "reconcile", input_files=tuple(args.outputs), upstream_lineage=tuple(str(p) for p in args.outputs)),
     )
     written = write_outputs(result, args.out_dir, args.outputs)

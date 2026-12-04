@@ -1,7 +1,7 @@
 """Typed, non-authoritative source-stage interchange for reconciliation."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 
 from . import results as rc
@@ -17,6 +17,7 @@ class SourceRow:
     # Source-stage recency for a companion group, including a failed member
     # that has no document version. Internal only; never a second final call.
     group_date_iso: rc.IsoDate | None = None
+    qualifiers: tuple[rc.ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,7 @@ class SourceRecords:
     decisions: tuple[rc.Decision, ...]
     failures: tuple[rc.Failure, ...]
     rows: tuple[SourceRow, ...]
+    validated_qualifiers: tuple[rc.ValidatedQualifier, ...] = field(default=(), metadata={"omit_if_empty": True})
 
 
 def parse_source_records(text: str) -> SourceRecords:

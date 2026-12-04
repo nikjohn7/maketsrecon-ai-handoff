@@ -5,6 +5,11 @@ import unittest
 from marketsrecon.schemas import CandidateCall, CheckVerdict, SchemaError
 
 
+def test_null_qualifier_fields_are_absent():
+    candidate = CandidateCall.from_mapping(_candidate(scope=None, horizon=None, qualifiers=None))
+    assert candidate.scope is None and candidate.horizon is None and candidate.qualifiers == ()
+
+
 def _candidate(**overrides: object) -> dict[str, object]:
     values: dict[str, object] = {
         "source_id": "source-1",

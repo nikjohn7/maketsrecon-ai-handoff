@@ -84,6 +84,7 @@ class CandidateFactory:
             candidate.region_label, candidate.region_specific, candidate.reasoning,
             candidate.conflict, candidate.basis, candidate.delta_value, candidate.delta_unit,
             processing_id, model_record, None,
+            scope=candidate.scope, horizon=candidate.horizon, qualifiers=candidate.qualifiers,
         )
 
 
@@ -193,7 +194,10 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
         source_infos: dict | None = None, segment_locators: dict[int, str] | None = None,
         visual_attempts: dict[int, tuple[str, int] | None] | None = None,
         checker_attempts: dict[str, tuple[str, int] | None] | None = None,
-        group_map: dict[str, str] | None = None) -> SourceRecords:
+        group_map: dict[str, str] | None = None,
+        validated_qualifiers: tuple[rc.ValidatedQualifier, ...] = (),
+        row_qualifiers: tuple[tuple[rc.ValidatedQualifier, ...], ...] = (),
+        ambiguous_qualifier_rows: frozenset[int] = frozenset()) -> SourceRecords:
     """Materialize stage facts captured before the legacy rows are rendered."""
     from .assemble import _Selected, validation_key
 
@@ -252,7 +256,7 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
                                              rc.ModelRecordRef(*event.model_attempt) if event.model_attempt else None))
 
     rows = []
-    for selected in survivors:
+    for row_index, selected in enumerate(survivors):
         held = [calls_by_object[id(selected.scored.candidate)].call_id]
         held.extend(calls_by_object[id(x.scored.candidate)].call_id for x in selected.merged_evidence)
         linked = [decision for decision in decision_records
@@ -287,6 +291,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
                     add("shared_evidence_kept_separate", decision_id=decision.decision_id)
                 if any(m.role == "dropped" for m in others):
                     add("shared_evidence_most_compelling", decision_id=decision.decision_id)
+        if row_index in ambiguous_qualifier_rows:
+            add("qualifier_attachment_ambiguous")
         group = (group_map or {}).get(selected.scored.candidate.source_id)
         group_dates = []
         for sid, info in (source_infos or {}).items():
@@ -296,7 +302,8 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
                     group_dates.append(parsed)
         rows.append(SourceRow(held[0], tuple(held), tuple(dict.fromkeys(displaced)),
                               tuple(d.decision_id for d in linked), tuple(reasons),
-                              max(group_dates, default=None)))
+                              max(group_dates, default=None),
+                              row_qualifiers[row_index] if row_qualifiers else ()))
 
     occurrences = Counter()
     failure_records = []
@@ -328,11 +335,13 @@ def source_records_from_assembly(*, processing: rc.ProcessingRef,
             document.title if document else source_info.source if source_info else failure.source_id, failure.sub_asset_class,
             failure.view or None, document.document_version_id if document else None, failure.chunk_id,
             record.candidate_id if record else None, call.call_id if call else None, None, False,
-            related_decision, failure.message, failure.checker_strength or None))
+            related_decision, failure.message, failure.checker_strength or None,
+            qualifiers=failure.qualifiers, rejected_qualifier=failure.rejected_qualifier))
     # Page-checked passages follow audit order; other validated calls follow extraction order.
     ordered_objects = [*checks, *(id(c) for c in candidates if id(c) not in checks)]
     passages = tuple(passages_by_object[key] for key in ordered_objects if key in passages_by_object)
     unique_processing = {item.processing_id: item for item in stage_processing.values()}
     return SourceRecords(tuple(unique_processing.values()), tuple(documents.values()), tuple(records),
                          tuple(calls_by_object[id(c)] for c in candidates if id(c) in calls_by_object),
-                         passages, tuple(decision_records), tuple(failure_records), tuple(rows))
+                         passages, tuple(decision_records), tuple(failure_records), tuple(rows),
+                         validated_qualifiers)
