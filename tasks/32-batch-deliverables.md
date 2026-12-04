@@ -68,9 +68,17 @@ The report shows 1,154 rows in and out, 431 review rows, 358 merged rows,
 | Firm page, one per firm | claude | `claude-sonnet-5-5` | high | 71 | 95 |
 | **Total** | | | | **176** | **235** |
 
-The caps cover two parse repairs per logical call, rate-limit retries and
-interrupted launches. The cap only allows some of those repairs and retries:
-a run that reaches the cap stops, records the cap, and waits for the owner.
+Each cap is a total launch limit for its stage. First attempts, parse
+repairs, rate-limit retries and interrupted launches all count against the
+same cap. The caps do not cover the worst case. Each logical call may use up
+to two parse repairs, so first attempts and repairs alone could reach 315
+digest launches (105 x 3) and 213 firm-page launches (71 x 3), 528 in total.
+Retries and interrupted launches are unbounded on top of that. After every
+first attempt, the caps leave 35 spare digest launches and 24 spare
+firm-page launches. That covers about one repair for every three calls. In
+the worst case the shortfall is 175 digest launches and 118 firm-page
+launches (293 in total), and the run stops before every item has an output.
+A run that reaches a cap stops, records the cap, and waits for the owner.
 Never raise a cap without new owner approval. Do not change
 `summarize_digest.md`, `summarize_firm_page.md`, the model pins or the
 efforts. Doing so is a separate prompt or model decision.
@@ -146,7 +154,10 @@ link working, and no leftover Markdown markers.
    final calls? Recommended: yes, as theme-only pages. `run_firmpages`
    includes every firm in the batch by default.
 3. **Caps.** 140 for digests and 95 for firm pages (235 in total), at US$0
-   incremental spend.
+   incremental spend. These are total launch limits shared by first
+   attempts, repairs, retries and interrupted launches. They allow 59 launches
+   beyond first attempts, against a worst case of 528 launches before retries
+   (a 293-launch shortfall). A run that needs more stops at the cap.
 4. **Where the live command runs.** The concurrency check counts a busy
    Remote Control `claude --print` worker as a running model process. The
    agent that runs the command is such a worker, so a live command started
