@@ -4,7 +4,10 @@ Run A's two regional real-estate outlooks put 27 calls into one cluster of relat
 
 Status: all nine shards extracted live (105 sources, zero source failures,
 673 of 1,294 shard launches). Qualifier page checks recovered offline with
-zero launches (below). Final reconciliation has not run. Branch
+zero launches (below). Final reconciliation ran on 2026-12-05 with 21 of 100
+launches and no failures: 1,154 final rows, 431 flagged for review.
+Results `69cd6925…` are bound to the plan by `completion-receipt.json`.
+Deliverables continue in [Task 32](32-batch-deliverables.md). Branch
 `task/31-batch-prep` starts at `3d9dc7d`. The flag fix is `8b703d3`.
 
 The current plan is `37a7fc72…` (below). The owner-only `authorization.json`

@@ -1,6 +1,6 @@
 # Markets Recon product - State
 
-_Last updated: 2026-12-04_
+_Last updated: 2026-12-05_
 
 ## Current State
 
@@ -42,6 +42,7 @@ production API adapter, dashboard and deployment are future milestones.
 
 ## Recent Changes
 
+- 2026-12-05: [Task 31](tasks/31-batch-prep.md) final reconciliation published 1,154 rows (431 flagged for review) in 21 of 100 launches. [Task 32](tasks/32-batch-deliverables.md) brief prepared.
 - 2026-12-04: [Task 31](tasks/31-batch-prep.md) visual verifiers now accept one JSON object amid prose. An offline replay of 16 sources recovered the discarded qualifier judgments (unchecked 49 → 2) with zero launches. Plan `37a7fc72…` is authorized.
 - 2026-12-04: [Task 31](tasks/31-batch-prep.md) extracted all 105 sources live with zero source failures in 673 of 1,294 shard launches. Reconciliation has not run.
 - 2026-12-04: [Task 31](tasks/31-batch-prep.md) tightened qualifier quote matching, merged duplicates within distinct stances, pinned all launcher scripts and re-sharded the batch into three rounds of three shards.
@@ -55,8 +56,8 @@ production API adapter, dashboard and deployment are future milestones.
 
 ## Next / Open
 
-- Task 31: run final reconciliation under plan `37a7fc72…` (cap 100
-  launches); inputs pass the dry run.
+- Task 32: build the deliverables launcher, verify the exports, get owner
+  authorization for digests and firm pages (cap 235), then make the Word binder.
 - Thirteen Task 31 sources produced no calls. Their saved responses show no
   house stance; spot-check during review rather than re-running.
 - The verifier prompt does not require JSON-only output. Changing it is a
