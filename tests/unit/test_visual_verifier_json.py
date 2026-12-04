@@ -92,6 +92,24 @@ def test_helper_rejects_two_top_level_objects(text):
         parse_single_json_object(text)
 
 
+@pytest.mark.parametrize("text", [
+    '{"envelope":{"judgment":"absent"},}',
+    '{"envelope": {"judgment": "absent"}',
+    'Result: {"envelope": {"judgment": "absent"}, oops} done',
+    '[{"judgment": "absent"},]',
+    '{"note": "a } in a string", "inner": {"judgment": "absent"},}',
+    'Use { carefully.\n```json\n{"judgment": "absent"}\n```',
+])
+def test_helper_never_takes_an_object_nested_in_a_malformed_container(text):
+    with pytest.raises(ValueError):
+        parse_single_json_object(text)
+
+
+def test_helper_skips_bracketed_prose_and_finds_the_later_object():
+    text = 'Format {judgment: "x"} and [see page] then {"judgment": "absent"} ok.'
+    assert parse_single_json_object(text) == {"judgment": "absent"}
+
+
 def test_helper_counts_nested_objects_and_braces_in_strings_once():
     text = 'Answer: {"outer": {"inner": {"x": "{not} {an object}"}}, "list": [{"y": 1}]} end'
     assert parse_single_json_object(text) == {

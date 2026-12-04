@@ -541,9 +541,13 @@ def parse_single_json_object(raw_response: str) -> dict[str, Any]:
     """Return the one top-level JSON object in a visual verifier response.
 
     The object may be fenced or bare, with any prose before or after it.
-    Braces in prose that do not decode as JSON are ignored, and values nested
-    inside a decoded JSON value are part of that value. Raises ValueError when
-    the text holds no top-level object or more than one.
+    Bracketed prose that does not decode as JSON is skipped whole, and values
+    nested inside a decoded JSON value are part of that value. Nothing nested
+    inside a bracketed span that fails to decode is ever taken as the object,
+    so a malformed wrapper such as ``{"envelope": {"judgment": "absent"},}``
+    is rejected rather than trusted for its inner object; an opening bracket
+    that never closes rejects everything after it. Raises ValueError when the
+    text holds no top-level object or more than one.
     """
     decoder = json.JSONDecoder()
     objects: list[dict[str, Any]] = []
@@ -555,7 +559,7 @@ def parse_single_json_object(raw_response: str) -> dict[str, Any]:
         try:
             value, end = decoder.raw_decode(raw_response, index)
         except json.JSONDecodeError:
-            index += 1
+            index = _bracketed_span_end(raw_response, index)
             continue
         if isinstance(value, dict):
             objects.append(value)
@@ -565,6 +569,34 @@ def parse_single_json_object(raw_response: str) -> dict[str, Any]:
     if len(objects) > 1:
         raise ValueError("response contains more than one JSON object")
     return objects[0]
+
+
+def _bracketed_span_end(text: str, start: int) -> int:
+    """Index just past the bracket that closes the one opened at ``start``.
+
+    Brackets inside double-quoted strings are ignored. Returns ``len(text)``
+    when the opening bracket never closes, so no later text is scanned.
+    """
+    depth = 0
+    in_string = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if char == "\\":
+                index += 1
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(text)
 
 
 def parse_quote_visual_verification(raw_response: str) -> str:
